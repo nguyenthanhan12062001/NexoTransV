@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "workflowVersion": "1.0.1",
+  "workflowVersion": "1.0.2",
   "tagPrefix": "workflow-v",
   "changeType": "patch",
   "description": "Independent lifecycle manifest for NexoTransV GitHub Actions workflows and CI/CD automation.",
@@ -39,6 +39,13 @@
       "changeType": "patch",
       "date": "2026-12-18",
       "summary": "Fix pinned commit SHAs for actions/setup-java (v4.7.1), gradle/actions/setup-gradle (v4.3.0), and actions/download-artifact (v4.2.1)."
+    },
+    {
+      "workflowVersion": "1.0.2",
+      "tag": "workflow-v1.0.2",
+      "changeType": "patch",
+      "date": "2026-12-18",
+      "summary": "Fix sdkmanager package identifiers to platforms;android-37.0 and build-tools;37.0.0 in _reusable-android-build.yml."
     }
   ]
 }
