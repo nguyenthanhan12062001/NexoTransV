@@ -156,6 +156,45 @@ class GitVersionValidatorTest {
     }
 
     @Test
+    fun `superseded historical collision and missing legacy tag do not block new 2_0_0 release`() {
+        val repo = initRepoWithInitialRelease()
+        // Simulate legacy commit that reused versionCode 2 for released 1.0.1 without creating tag v1.0.1
+        File(repo, "version.json").writeText(
+            manifestJson(
+                stableName = "1.0.1",
+                stableCode = 2,
+                stableStatus = "released",
+                betaName = "1.1.0-beta.2",
+                betaCode = 3,
+                betaStatus = "draft",
+            )
+        )
+        git(repo, "add", "version.json")
+        git(repo, "commit", "-m", "legacy commit with reused code 2 and no v1.0.1 tag")
+
+        // Advance cleanly to 2.0.0 (code 4) and 2.1.0-beta.1 (code 5)
+        File(repo, "version.json").writeText(
+            manifestJson(
+                stableName = "2.0.0",
+                stableCode = 4,
+                stableStatus = "draft",
+                betaName = "2.1.0-beta.1",
+                betaCode = 5,
+                betaStatus = "draft",
+            )
+        )
+        git(repo, "add", "version.json")
+        git(repo, "commit", "-m", "chore: bump major version to 2.0.0")
+
+        val stableRes = GitVersionValidator.validate(
+            repo,
+            options = VersionValidationOptions(releaseChannel = "stable", allowPendingTag = true),
+        )
+        assertTrue("Expected 2.0.0 valid despite superseded history, errors=${stableRes.errors}", stableRes.isValid)
+        assertTrue(stableRes.warnings.any { it.contains("v1.0.1") || it.contains("reused") })
+    }
+
+    @Test
     fun `duplicate versionCode fails validation`() {
         val repo = initRepoWithInitialRelease()
         File(repo, "version.json").writeText(

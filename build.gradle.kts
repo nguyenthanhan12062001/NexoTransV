@@ -36,11 +36,15 @@ tasks.register("validateVersionManifest") {
         checkTagsExist = checkTagsProvider.getOrElse(true),
       ),
     )
+    val logger = Logging.getLogger("validateVersionManifest")
+    result.warnings.forEach { warning ->
+      logger.warn("version.json warning: $warning")
+    }
     if (!result.isValid) {
       val details = result.errors.joinToString(separator = "\n - ", prefix = "\n - ")
       throw GradleException("version.json validation failed:$details")
     }
-    Logging.getLogger("validateVersionManifest").lifecycle(
+    logger.lifecycle(
       "version.json valid: channel=${result.activeChannel.channel}, " +
         "versionName=${result.activeChannel.versionName}, " +
         "versionCode=${result.activeChannel.versionCode}, " +

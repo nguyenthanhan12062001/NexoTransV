@@ -82,6 +82,8 @@ object GitVersionValidator {
             return VersionValidationResult(false, targetInfo, errors, warnings, 0)
         }
 
+        val latestVersionCommitSha = commits.last()
+
         // Track historical identities from oldest commit to newest commit.
         // Key: "channel:versionName" -> versionCode
         val seenCodeByIdentity = mutableMapOf<String, Int>()
@@ -93,27 +95,29 @@ object GitVersionValidator {
             val showRes = runGit(repoRoot, "show", "$sha:version.json")
             if (!showRes.success) continue
             val hist = runCatching { VersionManifest.parse(showRes.output) }.getOrNull() ?: continue
+            val isHistoricalSupersededCommit = sha != latestVersionCommitSha
+            val sink: MutableList<String> = if (isHistoricalSupersededCommit) warnings else errors
             for (ch in listOf(hist.stable, hist.beta)) {
                 val id = "${ch.channel}:${ch.versionName}"
                 val prevCodeForId = seenCodeByIdentity[id]
                 if (prevCodeForId != null && prevCodeForId != ch.versionCode) {
-                    errors.add(
+                    sink.add(
                         "History violation at commit ${sha.take(8)}: versionName '${ch.versionName}' (${ch.channel}) changed versionCode from $prevCodeForId to ${ch.versionCode}."
                     )
                 }
                 val prevIdForCode = seenIdentityByCode[ch.versionCode]
                 if (prevIdForCode != null && prevIdForCode != id) {
-                    errors.add(
+                    sink.add(
                         "History violation at commit ${sha.take(8)}: versionCode ${ch.versionCode} reused across '$prevIdForCode' and '$id'."
                     )
                 }
                 if (prevCodeForId == null && ch.versionCode <= maxCodeSeen) {
-                    errors.add(
+                    sink.add(
                         "History violation at commit ${sha.take(8)}: new version '$id' has versionCode ${ch.versionCode} <= previous max $maxCodeSeen."
                     )
                 }
-                seenCodeByIdentity[id] = ch.versionCode
-                seenIdentityByCode[ch.versionCode] = id
+                seenCodeByIdentity.putIfAbsent(id, ch.versionCode)
+                seenIdentityByCode.putIfAbsent(ch.versionCode, id)
                 if (ch.versionCode > maxCodeSeen) {
                     maxCodeSeen = ch.versionCode
                 }
@@ -182,6 +186,10 @@ object GitVersionValidator {
 
             for ((_, ch) in allToVerifyTags) {
                 val expectedTag = expectedTagFor(ch)
+                val currentChannel = manifest.resolveChannel(ch.channel)
+                val isSupersededHistorical =
+                    ch.versionName != currentChannel.versionName || ch.versionCode != currentChannel.versionCode
+                val tagSink: MutableList<String> = if (isSupersededHistorical) warnings else errors
                 val isCurrentTargetPendingRelease =
                     options.allowPendingTag && ch.channel == targetInfo.channel && ch.versionName == targetInfo.versionName
 
@@ -194,18 +202,18 @@ object GitVersionValidator {
                 }
 
                 if (!tagLookup.success || tagLookup.output.isBlank()) {
-                    errors.add("Missing release Git tag '$expectedTag' for released ${ch.channel} ${ch.versionName} (code ${ch.versionCode}).")
+                    tagSink.add("Missing release Git tag '$expectedTag' for released ${ch.channel} ${ch.versionName} (code ${ch.versionCode}).")
                     continue
                 }
 
                 val tagCommit = tagLookup.output.trim()
                 val ancestor = runGit(repoRoot, "merge-base", "--is-ancestor", tagCommit, headSha)
                 if (!ancestor.success) {
-                    errors.add("Release tag '$expectedTag' points to commit ${tagCommit.take(8)} which is not an ancestor of HEAD (${headSha.take(8)}).")
+                    tagSink.add("Release tag '$expectedTag' points to commit ${tagCommit.take(8)} which is not an ancestor of HEAD (${headSha.take(8)}).")
                 }
 
                 if (ch.commitSha.isNotBlank() && !tagCommit.startsWith(ch.commitSha) && !ch.commitSha.startsWith(tagCommit)) {
-                    errors.add("Release tag '$expectedTag' points to ${tagCommit.take(8)} but version.json specifies commitSha '${ch.commitSha}'.")
+                    tagSink.add("Release tag '$expectedTag' points to ${tagCommit.take(8)} but version.json specifies commitSha '${ch.commitSha}'.")
                 }
             }
         }
