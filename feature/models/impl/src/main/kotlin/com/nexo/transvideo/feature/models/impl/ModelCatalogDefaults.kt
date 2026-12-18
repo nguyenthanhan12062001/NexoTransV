@@ -26,10 +26,10 @@ object ModelCatalogDefaults {
             recommendedForLowRam = true,
             files = listOf(
                 ModelFileSpec(
-                    fileName = "silero_vad.onnx",
-                    downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
-                    relativePath = "silero_vad.onnx",
-                    expectedMinBytes = 500_000L,
+                    fileName = "silero_vad_v5.onnx",
+                    downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad_v5.onnx",
+                    relativePath = "silero_vad_v5.onnx",
+                    expectedMinBytes = 1_500_000L,
                 )
             ),
         ),

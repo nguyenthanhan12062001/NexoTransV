@@ -57,6 +57,12 @@ class DefaultModelCatalogRepository(
                     pack
                 } else {
                     val dir = File(modelsRootDir, pack.id)
+                    if (pack.id == ModelCatalogDefaults.PACK_VAD_SILERO) {
+                        val legacyFile = File(dir, "silero_vad.onnx")
+                        if (legacyFile.exists()) {
+                            legacyFile.delete()
+                        }
+                    }
                     val installed = pack.files.all { spec ->
                         val f = File(dir, spec.relativePath)
                         f.exists() && f.length() >= spec.expectedMinBytes

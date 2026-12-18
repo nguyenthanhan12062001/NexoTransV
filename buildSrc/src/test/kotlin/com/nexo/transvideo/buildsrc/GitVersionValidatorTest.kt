@@ -111,6 +111,51 @@ class GitVersionValidatorTest {
     }
 
     @Test
+    fun `major version bump to 2_0_0 and 2_1_0-beta_1 passes both stable and beta validation`() {
+        val repo = initRepoWithInitialRelease()
+        File(repo, "version.json").writeText(
+            manifestJson(
+                stableName = "1.0.0",
+                stableCode = 1,
+                stableStatus = "released",
+                betaName = "1.1.0-beta.2",
+                betaCode = 3,
+                betaStatus = "draft",
+            )
+        )
+        git(repo, "add", "version.json")
+        git(repo, "commit", "-m", "chore: beta 1.1.0-beta.2")
+
+        File(repo, "version.json").writeText(
+            manifestJson(
+                stableName = "2.0.0",
+                stableCode = 4,
+                stableStatus = "draft",
+                betaName = "2.1.0-beta.1",
+                betaCode = 5,
+                betaStatus = "draft",
+            )
+        )
+        git(repo, "add", "version.json")
+        git(repo, "commit", "-m", "chore: bump major version to 2.0.0")
+
+        val stableRes = GitVersionValidator.validate(
+            repo,
+            options = VersionValidationOptions(releaseChannel = "stable", allowPendingTag = true),
+        )
+        val betaRes = GitVersionValidator.validate(
+            repo,
+            options = VersionValidationOptions(releaseChannel = "beta", allowPendingTag = true),
+        )
+        assertTrue("Expected stable 2.0.0 valid, errors=${stableRes.errors}", stableRes.isValid)
+        assertEquals("2.0.0", stableRes.activeChannel.versionName)
+        assertEquals(4, stableRes.activeChannel.versionCode)
+        assertTrue("Expected beta 2.1.0-beta.1 valid, errors=${betaRes.errors}", betaRes.isValid)
+        assertEquals("2.1.0-beta.1", betaRes.activeChannel.versionName)
+        assertEquals(5, betaRes.activeChannel.versionCode)
+    }
+
+    @Test
     fun `duplicate versionCode fails validation`() {
         val repo = initRepoWithInitialRelease()
         File(repo, "version.json").writeText(

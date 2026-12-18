@@ -123,10 +123,64 @@ class DefaultDubbingRepositoryBackgroundTest {
         backgroundScope.cancel()
     }
 
+    @Test
+    fun `step 2 vad asr failure emits failure notification and marks project FAILED`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            vadResult = Result.failure(IllegalStateException("Silero VAD ORT error")),
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/vad_fail",
+            title = "Video_Vad_Fail",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+
+        val res = repo.runPhase1AnalyzeAndTranslate(created.id)
+        assertTrue(res.isFailure)
+        val failedProj = repo.observeProject(created.id).first()
+        assertEquals(ProjectStage.FAILED, failedProj?.stage)
+        assertEquals("Silero VAD ORT error", failedProj?.lastError)
+        assertEquals(1, notifier.failedMessages.size)
+        assertTrue(notifier.failedMessages.first().contains("Silero VAD ORT error"))
+        backgroundScope.cancel()
+    }
+
+    @Test
+    fun `phase 1 preserves Vietnamese diacritics and supplementary emoji segments`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            vadResult = Result.success(
+                listOf(RecognizedSpeechSegment(startMs = 0L, endMs = 2_500L, text = "你好 🎬"))
+            ),
+            translateResult = Result.success(listOf("Xin chào mọi người 🎬")),
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/unicode",
+            title = "Video_Unicode",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+
+        val updated = repo.runPhase1AnalyzeAndTranslate(created.id).getOrThrow()
+        assertEquals(ProjectStage.REVIEW_READY, updated.stage)
+        assertEquals("Xin chào mọi người 🎬", updated.segments.first().translatedText)
+        backgroundScope.cancel()
+    }
+
     private fun createRepo(
         notifier: RecordingLifecycleNotifier,
         backgroundScope: CoroutineScope,
         onVadTranscribed: suspend () -> Unit = {},
+        vadResult: Result<List<RecognizedSpeechSegment>> = Result.success(
+            listOf(RecognizedSpeechSegment(startMs = 0L, endMs = 3_000L, text = "大家好"))
+        ),
         translateResult: Result<List<String>> = Result.success(listOf("Xin chào mọi người")),
     ): DefaultDubbingRepository {
         val storage = JsonProjectStorage(tempFolder.newFolder("projects"))
@@ -183,7 +237,7 @@ class DefaultDubbingRepositoryBackgroundTest {
         val vadAsr = object : VadAsrEngine {
             override suspend fun transcribe(request: VadAsrRequest): Result<List<RecognizedSpeechSegment>> {
                 onVadTranscribed()
-                return Result.success(listOf(RecognizedSpeechSegment(startMs = 0L, endMs = 3_000L, text = "大家好")))
+                return vadResult
             }
 
             override fun cancel() = Unit

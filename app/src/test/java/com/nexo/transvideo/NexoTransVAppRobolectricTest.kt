@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,9 @@ class NexoTransVAppRobolectricTest {
 
     @Test
     fun `app launches into home screen and navigates to model manager and settings`() {
+        assertEquals("2.0.0", BuildConfig.VERSION_NAME)
+        assertEquals(4, BuildConfig.VERSION_CODE)
+
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("create_project_button").assertIsDisplayed()
         composeRule.onNodeWithTag("manage_models_button").assertIsDisplayed().performClick()

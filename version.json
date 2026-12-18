@@ -3,25 +3,48 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.1",
-    "versionCode": 2,
-    "status": "released",
-    "releasedAt": "2026-12-18",
-    "tag": "v1.0.1",
-    "commitSha": "",
-    "releaseNotes": "Updated Qwen translation model to Qwen2.5 0.5B GGUF and robust CMake header fetching."
-  },
-  "beta": {
-    "versionName": "1.1.0-beta.2",
-    "versionCode": 3,
-    "baseStableVersionCode": 2,
+    "versionName": "2.0.0",
+    "versionCode": 4,
     "status": "draft",
     "releasedAt": "2026-12-18",
-    "tag": "beta-v1.1.0-beta.2",
+    "tag": "v2.0.0",
     "commitSha": "",
-    "releaseNotes": "Preview build with Qwen2.5 translation model and enhanced CMake build configuration."
+    "releaseNotes": "Major v2.0.0 release: crash-proof Direct-ORT Silero VAD v5 engine with adaptive energy fallback, UTF-16 JNI string safety, and GPU-to-CPU translation fallback."
+  },
+  "beta": {
+    "versionName": "2.1.0-beta.1",
+    "versionCode": 5,
+    "baseStableVersionCode": 4,
+    "status": "draft",
+    "releasedAt": "2026-12-18",
+    "tag": "beta-v2.1.0-beta.1",
+    "commitSha": "",
+    "releaseNotes": "Beta v2.1.0-beta.1 preview built on v2.0.0 core with Direct-ORT Silero VAD v5, UTF-16 JNI bridge, and Vulkan fallback hardening."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.0",
+      "versionCode": 4,
+      "date": "2026-12-18",
+      "tag": "v2.0.0",
+      "notes": [
+        "Replaced sherpa-onnx VAD process-abort path with Direct-ORT Silero VAD runner (v4/v5/v6) and adaptive energy VAD fallback.",
+        "Pinned VAD catalog pack to silero_vad_v5.onnx and cleaned up legacy cached silero_vad.onnx files.",
+        "Replaced unsafe JNI NewStringUTF/GetStringUTFChars calls with UTF-16 conversion helpers for full Unicode/Vietnamese safety.",
+        "Added Vulkan-to-Hybrid-to-CPU context fallback and UTF-8 boundary sanitization in llama.cpp offline translation."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.1",
+      "versionCode": 5,
+      "date": "2026-12-18",
+      "tag": "beta-v2.1.0-beta.1",
+      "notes": [
+        "Aligned beta channel with v2.0.0 Phase 1 stability overhaul and Direct-ORT Silero VAD v5 pipeline."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "1.0.1",

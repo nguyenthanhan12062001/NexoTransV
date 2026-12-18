@@ -2,9 +2,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
+
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 #ifdef NEXO_HAS_LLAMA
 #include "ggml-backend.h"
@@ -27,6 +32,35 @@ std::string trimWhitespace(const std::string& s) {
     return s.substr(start, end - start);
 }
 
+std::string sanitizeUtf8Trailing(const std::string& s) {
+    if (s.empty()) return s;
+    size_t end = s.size();
+    size_t cont = 0;
+    while (end > 0 && cont < 3 && (static_cast<uint8_t>(s[end - 1]) & 0xC0u) == 0x80u) {
+        --end;
+        ++cont;
+    }
+    if (end > 0) {
+        const uint8_t lead = static_cast<uint8_t>(s[end - 1]);
+        size_t expectedLen = 1;
+        if ((lead & 0x80u) == 0) {
+            expectedLen = 1;
+        } else if ((lead & 0xE0u) == 0xC0u) {
+            expectedLen = 2;
+        } else if ((lead & 0xF0u) == 0xE0u) {
+            expectedLen = 3;
+        } else if ((lead & 0xF8u) == 0xF0u) {
+            expectedLen = 4;
+        } else {
+            return s.substr(0, end - 1);
+        }
+        if (cont + 1 < expectedLen) {
+            return s.substr(0, end - 1);
+        }
+    }
+    return s;
+}
+
 std::string buildTranslationPrompt(
     const std::string& sourceLang,
     const std::string& targetLang,
@@ -35,7 +69,7 @@ std::string buildTranslationPrompt(
     return "<|im_start|>system\n"
            "You are a concise subtitle translator for video dubbing. "
            "Translate from " + sourceLang + " to natural spoken " + targetLang + ". "
-           "Output ONLY the translated Vietnamese line without quotes, explanations, or notes.<|im_end|>\n"
+           "Output ONLY the translated " + targetLang + " line without quotes, explanations, or notes.<|im_end|>\n"
            "<|im_start|>user\n"
            "Translate the following segment into " + targetLang + ":\n" +
            sourceText + "<|im_end|>\n"
@@ -58,55 +92,102 @@ bool translateBatchWithLlama(
 
     ensureLlamaBackendInitialized();
 
-    auto mp = llama_model_default_params();
-    mp.load_mode = LLAMA_LOAD_MODE_MMAP;
-    ggml_backend_dev_t devs[2] = {nullptr, nullptr};
-    bool gpuActive = false;
+    struct OffloadPlan {
+        int n_gpu_layers;
+        bool offload_kqv;
+        bool op_offload;
+        std::string label;
+    };
+
+    ggml_backend_dev_t gpuDev = nullptr;
     if (request.use_gpu) {
         for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
             auto dev = ggml_backend_dev_get(i);
             const auto t = ggml_backend_dev_type(dev);
             if (t == GGML_BACKEND_DEVICE_TYPE_GPU || t == GGML_BACKEND_DEVICE_TYPE_IGPU) {
-                devs[0] = dev;
-                mp.devices = devs;
-                mp.n_gpu_layers = 999;
-                gpuActive = true;
+                gpuDev = dev;
                 break;
             }
         }
     }
-    if (!gpuActive) {
-        mp.n_gpu_layers = 0;
-    }
-
-    llama_model* model = llama_model_load_from_file(request.model_path.c_str(), mp);
-    if (!model && gpuActive) {
-        mp.devices = nullptr;
-        mp.n_gpu_layers = 0;
-        gpuActive = false;
-        model = llama_model_load_from_file(request.model_path.c_str(), mp);
-    }
-    if (!model) {
-        outError = "Failed to load GGUF translation model: " + request.model_path;
-        return false;
-    }
 
     const int threads = std::clamp(request.num_threads, 1, 6);
-    auto cp = llama_context_default_params();
-    cp.n_ctx = 1024;
-    cp.n_batch = 256;
-    cp.n_ubatch = 128;
-    cp.n_threads = threads;
-    cp.n_threads_batch = threads;
-    cp.offload_kqv = gpuActive;
-    cp.op_offload = gpuActive;
+    std::vector<OffloadPlan> plans;
+    if (gpuDev != nullptr) {
+        plans.push_back({999, true, true, "Vulkan GPU"});
+        plans.push_back({12, false, true, "Vulkan Hybrid 12L"});
+    }
+    plans.push_back({0, false, false, "CPU (" + std::to_string(threads) + "T)"});
 
-    llama_context* ctx = llama_init_from_model(model, cp);
-    if (!ctx) {
-        llama_model_free(model);
-        outError = "Failed to allocate context for offline translation model.";
+    llama_model* model = nullptr;
+    llama_context* ctx = nullptr;
+    int ctxSize = 1024;
+    std::string activePlanLabel;
+    std::string lastPlanError;
+
+    for (const auto& plan : plans) {
+        auto mp = llama_model_default_params();
+        mp.load_mode = LLAMA_LOAD_MODE_MMAP;
+        ggml_backend_dev_t devs[2] = {nullptr, nullptr};
+        if (plan.n_gpu_layers > 0 && gpuDev != nullptr) {
+            devs[0] = gpuDev;
+            mp.devices = devs;
+            mp.n_gpu_layers = plan.n_gpu_layers;
+        } else {
+            mp.n_gpu_layers = 0;
+        }
+
+        llama_model* candModel = llama_model_load_from_file(request.model_path.c_str(), mp);
+        if (!candModel) {
+            lastPlanError = "Model load failed for " + plan.label;
+            continue;
+        }
+
+        for (const int tryCtx : {1024, 512}) {
+            auto cp = llama_context_default_params();
+            cp.n_ctx = static_cast<uint32_t>(tryCtx);
+            cp.n_batch = 256;
+            cp.n_ubatch = 128;
+            cp.n_threads = threads;
+            cp.n_threads_batch = threads;
+            cp.offload_kqv = plan.offload_kqv;
+            cp.op_offload = plan.op_offload;
+
+            llama_context* candCtx = llama_init_from_model(candModel, cp);
+            if (candCtx) {
+                model = candModel;
+                ctx = candCtx;
+                ctxSize = tryCtx;
+                activePlanLabel = plan.label;
+                break;
+            }
+        }
+
+        if (ctx != nullptr) {
+            break;
+        }
+        lastPlanError = "Context allocation failed for " + plan.label;
+        llama_model_free(candModel);
+    }
+
+    if (!model || !ctx) {
+        outError = lastPlanError.empty()
+            ? ("Failed to initialize offline translation model: " + request.model_path)
+            : lastPlanError;
         return false;
     }
+
+#ifdef __ANDROID__
+    __android_log_print(
+        ANDROID_LOG_INFO,
+        "NexoTranslate",
+        "Loaded GGUF translator (ctx=%d, threads=%d, backend=%s)",
+        ctxSize,
+        threads,
+        activePlanLabel.c_str());
+#else
+    (void)activePlanLabel;
+#endif
 
     const auto* vocab = llama_model_get_vocab(model);
     if (!vocab) {
@@ -116,10 +197,14 @@ bool translateBatchWithLlama(
         return false;
     }
 
-    llama_set_abort_callback(ctx, translateAbortRequested, const_cast<std::atomic<bool>*>(request.external_cancelled));
+    llama_set_abort_callback(
+        ctx,
+        translateAbortRequested,
+        const_cast<std::atomic<bool>*>(request.external_cancelled));
 
     outTranslations.reserve(request.source_texts.size());
     bool failed = false;
+    const int maxPromptTokens = std::max(128, ctxSize - 192);
 
     for (const auto& src : request.source_texts) {
         if (request.external_cancelled != nullptr &&
@@ -138,9 +223,10 @@ bool translateBatchWithLlama(
         const std::string prompt = buildTranslationPrompt(
             request.source_language, request.target_language, trimmed);
 
-        int tokCount = -llama_tokenize(
+        const int rawEstimate = llama_tokenize(
             vocab, prompt.data(), static_cast<int>(prompt.size()), nullptr, 0, true, true);
-        if (tokCount <= 0 || tokCount >= 768) {
+        const int tokCount = rawEstimate < 0 ? -rawEstimate : rawEstimate;
+        if (tokCount <= 0 || tokCount >= maxPromptTokens) {
             outTranslations.push_back(trimmed);
             continue;
         }
@@ -163,21 +249,35 @@ bool translateBatchWithLlama(
             }
         }
         if (!prefillOk) {
-            outError = "Translation prefill failed or cancelled.";
+            outError = (request.external_cancelled != nullptr &&
+                        request.external_cancelled->load(std::memory_order_acquire))
+                ? "Translation cancelled."
+                : "Translation prefill failed.";
             failed = true;
             break;
         }
 
+        const int maxGen = std::min(220, ctxSize - tokCount - 4);
+        if (maxGen <= 0) {
+            outTranslations.push_back(trimmed);
+            continue;
+        }
+
         auto sparams = llama_sampler_chain_default_params();
         llama_sampler* sampler = llama_sampler_chain_init(sparams);
+        if (!sampler) {
+            outError = "Failed to initialize translation sampler.";
+            failed = true;
+            break;
+        }
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
 
         std::string generated;
         std::vector<char> pieceBuf(128);
-        const int maxGen = std::min(220, 1024 - tokCount - 4);
         for (int step = 0; step < maxGen; ++step) {
             if (request.external_cancelled != nullptr &&
                 request.external_cancelled->load(std::memory_order_acquire)) {
+                outError = "Translation cancelled.";
                 failed = true;
                 break;
             }
@@ -194,8 +294,9 @@ bool translateBatchWithLlama(
             }
             if (pieceLen > 0) {
                 generated.append(pieceBuf.data(), static_cast<size_t>(pieceLen));
-                if (generated.find("<|im_end|>") != std::string::npos) {
-                    generated.erase(generated.find("<|im_end|>"));
+                const size_t imEndPos = generated.find("<|im_end|>");
+                if (imEndPos != std::string::npos) {
+                    generated.erase(imEndPos);
                     break;
                 }
             }
@@ -208,7 +309,7 @@ bool translateBatchWithLlama(
 
         llama_sampler_free(sampler);
         if (failed) break;
-        const std::string cleanOut = trimWhitespace(generated);
+        const std::string cleanOut = trimWhitespace(sanitizeUtf8Trailing(generated));
         outTranslations.push_back(cleanOut.empty() ? trimmed : cleanOut);
     }
 

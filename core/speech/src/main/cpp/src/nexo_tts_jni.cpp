@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <iomanip>
 #include <jni.h>
@@ -47,11 +48,105 @@ std::string getLastError() {
 
 std::string toStdString(JNIEnv* env, jstring jstr) {
     if (!jstr || env->ExceptionCheck()) return "";
-    const char* chars = env->GetStringUTFChars(jstr, nullptr);
-    if (!chars) return "";
-    std::string result(chars);
-    env->ReleaseStringUTFChars(jstr, chars);
-    return result;
+    const jsize len = env->GetStringLength(jstr);
+    if (len <= 0) return "";
+    const jchar* chars = env->GetStringChars(jstr, nullptr);
+    if (!chars) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return "";
+    }
+    std::string out;
+    out.reserve(static_cast<size_t>(len) * 2);
+    for (jsize i = 0; i < len; ++i) {
+        uint32_t cp = chars[i];
+        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < len) {
+            const uint32_t low = chars[i + 1];
+            if (low >= 0xDC00 && low <= 0xDFFF) {
+                cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
+                ++i;
+            } else {
+                cp = 0xFFFDu;
+            }
+        } else if (cp >= 0xD800 && cp <= 0xDFFF) {
+            cp = 0xFFFDu;
+        }
+        if (cp <= 0x7Fu) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp <= 0x7FFu) {
+            out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else if (cp <= 0xFFFFu) {
+            out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else {
+            out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        }
+    }
+    env->ReleaseStringChars(jstr, chars);
+    return out;
+}
+
+jstring newJStringFromUtf8(JNIEnv* env, const std::string& utf8) {
+    static const jchar kEmptyChar = 0;
+    if (utf8.empty()) {
+        return env->NewString(&kEmptyChar, 0);
+    }
+    std::vector<jchar> utf16;
+    utf16.reserve(utf8.size());
+    const size_t n = utf8.size();
+    size_t i = 0;
+    while (i < n) {
+        const uint8_t b0 = static_cast<uint8_t>(utf8[i]);
+        uint32_t cp = 0xFFFDu;
+        size_t seqLen = 1;
+        if (b0 < 0x80u) {
+            cp = b0;
+            seqLen = 1;
+        } else if ((b0 & 0xE0u) == 0xC0u && i + 1 < n) {
+            const uint8_t b1 = static_cast<uint8_t>(utf8[i + 1]);
+            if ((b1 & 0xC0u) == 0x80u) {
+                const uint32_t cand = ((b0 & 0x1Fu) << 6) | (b1 & 0x3Fu);
+                if (cand >= 0x80u) {
+                    cp = cand;
+                    seqLen = 2;
+                }
+            }
+        } else if ((b0 & 0xF0u) == 0xE0u && i + 2 < n) {
+            const uint8_t b1 = static_cast<uint8_t>(utf8[i + 1]);
+            const uint8_t b2 = static_cast<uint8_t>(utf8[i + 2]);
+            if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u) {
+                const uint32_t cand = ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
+                if (cand >= 0x800u && (cand < 0xD800u || cand > 0xDFFFu)) {
+                    cp = cand;
+                    seqLen = 3;
+                }
+            }
+        } else if ((b0 & 0xF8u) == 0xF0u && i + 3 < n) {
+            const uint8_t b1 = static_cast<uint8_t>(utf8[i + 1]);
+            const uint8_t b2 = static_cast<uint8_t>(utf8[i + 2]);
+            const uint8_t b3 = static_cast<uint8_t>(utf8[i + 3]);
+            if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u && (b3 & 0xC0u) == 0x80u) {
+                const uint32_t cand = ((b0 & 0x07u) << 18) | ((b1 & 0x3Fu) << 12) | ((b2 & 0x3Fu) << 6) | (b3 & 0x3Fu);
+                if (cand >= 0x10000u && cand <= 0x10FFFFu) {
+                    cp = cand;
+                    seqLen = 4;
+                }
+            }
+        }
+        i += seqLen;
+        if (cp <= 0xFFFFu) {
+            utf16.push_back(static_cast<jchar>(cp));
+        } else {
+            const uint32_t u = cp - 0x10000u;
+            utf16.push_back(static_cast<jchar>(0xD800u | (u >> 10)));
+            utf16.push_back(static_cast<jchar>(0xDC00u | (u & 0x3FFu)));
+        }
+    }
+    return env->NewString(utf16.empty() ? &kEmptyChar : utf16.data(), static_cast<jsize>(utf16.size()));
 }
 
 std::string escapeJson(const std::string& s) {
@@ -116,7 +211,7 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeProbeHardwareJson(J
         << "\"gpuName\":\"" << escapeJson(info.gpu_name) << "\","
         << "\"vulkanVersion\":\"" << escapeJson(info.vulkan_version) << "\""
         << "}";
-    return env->NewStringUTF(oss.str().c_str());
+    return newJStringFromUtf8(env, oss.str());
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -375,7 +470,7 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeRunVadAsrJson(
             << ",\"text\":\"" << escapeJson(segments[i].text) << "\"}";
     }
     oss << "]";
-    return env->NewStringUTF(oss.str().c_str());
+    return newJStringFromUtf8(env, oss.str());
 }
 
 extern "C" JNIEXPORT jobjectArray JNICALL
@@ -416,11 +511,24 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeTranslateBatch(
     }
 
     jclass strClass = env->FindClass("java/lang/String");
+    if (!strClass) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        setLastError("Failed to locate java/lang/String class.");
+        return nullptr;
+    }
     jobjectArray outArr = env->NewObjectArray(static_cast<jsize>(results.size()), strClass, nullptr);
+    if (!outArr) {
+        env->DeleteLocalRef(strClass);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        setLastError("Failed to allocate String[] translation result array.");
+        return nullptr;
+    }
     for (size_t i = 0; i < results.size(); ++i) {
-        jstring s = env->NewStringUTF(results[i].c_str());
-        env->SetObjectArrayElement(outArr, static_cast<jsize>(i), s);
-        env->DeleteLocalRef(s);
+        jstring s = newJStringFromUtf8(env, results[i]);
+        if (s) {
+            env->SetObjectArrayElement(outArr, static_cast<jsize>(i), s);
+            env->DeleteLocalRef(s);
+        }
     }
     env->DeleteLocalRef(strClass);
     return outArr;
@@ -442,11 +550,11 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeActiveBackendName(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> lock(g_engine_mutex);
     const std::string name = g_active_engine ? g_active_engine->activeBackendName() : "";
-    return env->NewStringUTF(name.c_str());
+    return newJStringFromUtf8(env, name);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeLastError(JNIEnv* env, jobject) {
     const std::string err = getLastError();
-    return env->NewStringUTF(err.c_str());
+    return newJStringFromUtf8(env, err);
 }
