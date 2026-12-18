@@ -3,25 +3,46 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.0",
-    "versionCode": 4,
+    "versionName": "2.0.1",
+    "versionCode": 6,
     "status": "draft",
     "releasedAt": "2026-12-18",
-    "tag": "v2.0.0",
+    "tag": "v2.0.1",
     "commitSha": "",
-    "releaseNotes": "Major v2.0.0 release: crash-proof Direct-ORT Silero VAD v5 engine with adaptive energy fallback, UTF-16 JNI string safety, and GPU-to-CPU translation fallback."
+    "releaseNotes": "v2.0.1 hotfix: fixed SenseVoice tokens.txt false-positive HTML detection on <unk> headers and added download/cache HTML-JSON error payload verification."
   },
   "beta": {
-    "versionName": "2.1.0-beta.1",
-    "versionCode": 5,
-    "baseStableVersionCode": 4,
+    "versionName": "2.1.0-beta.2",
+    "versionCode": 7,
+    "baseStableVersionCode": 6,
     "status": "draft",
     "releasedAt": "2026-12-18",
-    "tag": "beta-v2.1.0-beta.1",
+    "tag": "beta-v2.1.0-beta.2",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.1 preview built on v2.0.0 core with Direct-ORT Silero VAD v5, UTF-16 JNI bridge, and Vulkan fallback hardening."
+    "releaseNotes": "Beta v2.1.0-beta.2 built on v2.0.1 with SenseVoice tokens.txt header validation fix and automatic cleanup of corrupted HTML/JSON model downloads."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.1",
+      "versionCode": 6,
+      "date": "2026-12-18",
+      "tag": "v2.0.1",
+      "notes": [
+        "Fixed sherpa_asr_engine and sherpa_engine misclassifying valid tokens.txt files starting with <unk>/<pad> as HTML.",
+        "Added HTML/JSON header detection and automatic cleanup of corrupted downloads in DefaultModelCatalogRepository."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.2",
+      "versionCode": 7,
+      "date": "2026-12-18",
+      "tag": "beta-v2.1.0-beta.2",
+      "notes": [
+        "Integrated v2.0.1 SenseVoice tokens.txt validation fix and download integrity checks."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.0",
