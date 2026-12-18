@@ -34,10 +34,66 @@ bool isValidEspeakDataDir(const std::string& dir) {
 bool looksLikeJsonOrHtml(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
-    char ch = 0;
-    while (in.get(ch)) {
-        if (!std::isspace(static_cast<unsigned char>(ch))) {
-            return ch == '{' || ch == '<';
+    std::string prefix(512, '\0');
+    in.read(&prefix[0], static_cast<std::streamsize>(prefix.size()));
+    prefix.resize(static_cast<size_t>(in.gcount()));
+    if (prefix.size() >= 3 &&
+        static_cast<unsigned char>(prefix[0]) == 0xEF &&
+        static_cast<unsigned char>(prefix[1]) == 0xBB &&
+        static_cast<unsigned char>(prefix[2]) == 0xBF) {
+        prefix.erase(0, 3);
+    }
+    size_t pos = 0;
+    while (pos < prefix.size() && std::isspace(static_cast<unsigned char>(prefix[pos]))) {
+        ++pos;
+    }
+    if (pos >= prefix.size()) return false;
+    std::string trimmed = prefix.substr(pos);
+    for (char& ch : trimmed) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+
+    auto startsWith = [&](const char* lit) {
+        const size_t len = std::strlen(lit);
+        return trimmed.size() >= len && trimmed.compare(0, len, lit) == 0;
+    };
+
+    if (startsWith("<!doctype") ||
+        startsWith("<!--") ||
+        startsWith("<?xml") ||
+        startsWith("<html") ||
+        startsWith("<head") ||
+        startsWith("<body") ||
+        startsWith("<title") ||
+        startsWith("<meta") ||
+        startsWith("<script") ||
+        startsWith("<style") ||
+        startsWith("<link") ||
+        startsWith("<div") ||
+        startsWith("<pre") ||
+        startsWith("<center") ||
+        startsWith("<error") ||
+        startsWith("<h1") ||
+        startsWith("<h2") ||
+        startsWith("<h3") ||
+        startsWith("<p>") ||
+        startsWith("<p ")) {
+        return true;
+    }
+
+    if (trimmed[0] == '{' || trimmed[0] == '[') {
+        size_t j = 1;
+        while (j < trimmed.size() && std::isspace(static_cast<unsigned char>(trimmed[j]))) {
+            ++j;
+        }
+        if (j < trimmed.size()) {
+            const char next = trimmed[j];
+            if (trimmed[0] == '{' && (next == '"' || next == '}')) {
+                return true;
+            }
+            if (trimmed[0] == '[' && (next == '"' || next == '{' || next == '[' || next == ']')) {
+                return true;
+            }
         }
     }
     return false;

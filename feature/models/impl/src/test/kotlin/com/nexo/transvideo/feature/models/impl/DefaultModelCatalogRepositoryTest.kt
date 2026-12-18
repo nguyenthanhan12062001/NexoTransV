@@ -91,4 +91,44 @@ class DefaultModelCatalogRepositoryTest {
         assertEquals("sensevoice", resolved.asrModelKind)
         assertTrue(repo.readiness.value.isPhase1Ready)
     }
+
+    @Test
+    fun `sensevoice tokens starting with unk tag stays installed while html error payload is purged`() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val root = File(context.filesDir, "offline_models")
+        root.deleteRecursively()
+
+        val asrModel = File(root, "${ModelCatalogDefaults.PACK_ASR_SENSEVOICE_MULTI}/model.int8.onnx")
+        writeSizedFile(asrModel, 51_000_000L)
+
+        val tokensFile = File(root, "${ModelCatalogDefaults.PACK_ASR_SENSEVOICE_MULTI}/tokens.txt")
+        tokensFile.parentFile?.mkdirs()
+        val validTokensContent = buildString {
+            appendLine("<unk> 0")
+            appendLine("<s> 1")
+            appendLine("</s> 2")
+            repeat(1500) { idx -> appendLine("tok_$idx ${idx + 3}") }
+        }
+        tokensFile.writeText(validTokensContent)
+        assertFalse(DefaultModelCatalogRepository.looksLikeHtmlOrJson(tokensFile))
+
+        val repo = DefaultModelCatalogRepository(context, probe, dispatchers)
+        repo.refreshState()
+        val installedAsr = repo.modelPacks.value.first { it.id == ModelCatalogDefaults.PACK_ASR_SENSEVOICE_MULTI }
+        assertEquals(ModelInstallState.INSTALLED, installedAsr.installState)
+        assertTrue(tokensFile.exists())
+
+        val htmlPadding = "x".repeat(11_000)
+        tokensFile.writeText("<!DOCTYPE html><html><body>Error $htmlPadding</body></html>")
+        assertTrue(DefaultModelCatalogRepository.looksLikeHtmlOrJson(tokensFile))
+
+        repo.refreshState()
+        val brokenAsr = repo.modelPacks.value.first { it.id == ModelCatalogDefaults.PACK_ASR_SENSEVOICE_MULTI }
+        assertEquals(ModelInstallState.NOT_INSTALLED, brokenAsr.installState)
+        assertFalse(tokensFile.exists())
+
+        val jsonPayloadFile = File(root, "tmp_error.json")
+        jsonPayloadFile.writeText("""{"error":"Entry not found"}""")
+        assertTrue(DefaultModelCatalogRepository.looksLikeHtmlOrJson(jsonPayloadFile))
+    }
 }

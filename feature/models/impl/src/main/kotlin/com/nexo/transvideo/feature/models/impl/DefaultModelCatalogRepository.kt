@@ -65,7 +65,14 @@ class DefaultModelCatalogRepository(
                     }
                     val installed = pack.files.all { spec ->
                         val f = File(dir, spec.relativePath)
-                        f.exists() && f.length() >= spec.expectedMinBytes
+                        if (!f.exists() || f.length() < spec.expectedMinBytes) {
+                            false
+                        } else if (!spec.fileName.endsWith(".json", ignoreCase = true) && looksLikeHtmlOrJson(f)) {
+                            f.delete()
+                            false
+                        } else {
+                            true
+                        }
                     }
                     pack.copy(
                         installState = if (installed) ModelInstallState.INSTALLED else ModelInstallState.NOT_INSTALLED,
@@ -107,6 +114,12 @@ class DefaultModelCatalogRepository(
                     if (!response.isSuccessful) {
                         throw IllegalStateException("Lỗi tải ${spec.fileName}: HTTP ${response.code}")
                     }
+                    val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+                    if (!spec.fileName.endsWith(".json", ignoreCase = true) &&
+                        (contentType.contains("text/html") || contentType.contains("application/xhtml"))
+                    ) {
+                        throw IllegalStateException("Lỗi tải ${spec.fileName}: máy chủ trả về trang HTML thay vì file model.")
+                    }
                     val body = response.body ?: throw IllegalStateException("Empty response body")
                     val contentLen = body.contentLength()
                     body.byteStream().use { input ->
@@ -129,8 +142,13 @@ class DefaultModelCatalogRepository(
                 }
 
                 if (partFile.length() < spec.expectedMinBytes) {
+                    val actualLen = partFile.length()
                     partFile.delete()
-                    throw IllegalStateException("File ${spec.fileName} tải về chưa đầy đủ (${partFile.length()} bytes).")
+                    throw IllegalStateException("File ${spec.fileName} tải về chưa đầy đủ ($actualLen bytes).")
+                }
+                if (!spec.fileName.endsWith(".json", ignoreCase = true) && looksLikeHtmlOrJson(partFile)) {
+                    partFile.delete()
+                    throw IllegalStateException("File ${spec.fileName} tải về không hợp lệ (HTML/JSON).")
                 }
                 if (targetFile.exists()) targetFile.delete()
                 if (!partFile.renameTo(targetFile)) {
@@ -284,5 +302,56 @@ class DefaultModelCatalogRepository(
             translationReady = hasInstalled(ModelCategory.TRANSLATION),
             ttsReady = hasInstalled(ModelCategory.TTS),
         )
+    }
+
+    internal companion object {
+        private val HTML_PREFIXES = listOf(
+            "<!doctype", "<!--", "<?xml", "<html", "<head", "<body", "<title",
+            "<meta", "<script", "<style", "<link", "<div", "<pre", "<center",
+            "<error", "<h1", "<h2", "<h3", "<p>", "<p ",
+        )
+
+        fun looksLikeHtmlOrJson(file: File): Boolean {
+            val raw = runCatching {
+                file.inputStream().use { stream ->
+                    val buf = ByteArray(512)
+                    val read = stream.read(buf)
+                    if (read <= 0) return false
+                    buf.copyOf(read)
+                }
+            }.getOrNull() ?: return false
+
+            var start = 0
+            if (raw.size >= 3 &&
+                raw[0] == 0xEF.toByte() &&
+                raw[1] == 0xBB.toByte() &&
+                raw[2] == 0xBF.toByte()
+            ) {
+                start = 3
+            }
+            while (start < raw.size && raw[start].toInt().toChar().isWhitespace()) {
+                start++
+            }
+            if (start >= raw.size) return false
+
+            val trimmed = String(raw, start, raw.size - start, Charsets.UTF_8).lowercase()
+            if (HTML_PREFIXES.any { trimmed.startsWith(it) }) {
+                return true
+            }
+
+            val first = trimmed[0]
+            if (first == '{' || first == '[') {
+                var j = 1
+                while (j < trimmed.length && trimmed[j].isWhitespace()) {
+                    j++
+                }
+                if (j < trimmed.length) {
+                    val next = trimmed[j]
+                    if (first == '{' && (next == '"' || next == '}')) return true
+                    if (first == '[' && (next == '"' || next == '{' || next == '[' || next == ']')) return true
+                }
+            }
+            return false
+        }
     }
 }
