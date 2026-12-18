@@ -281,6 +281,8 @@ class DefaultDubbingRepository(
             } catch (ce: CancellationException) {
                 markCancelled(projectId, current)
                 throw ce
+            } catch (t: Throwable) {
+                return@withContext failOrCancel(projectId, current, t)
             }
         }
 
@@ -601,6 +603,8 @@ class DefaultDubbingRepository(
             } catch (ce: CancellationException) {
                 markCancelled(projectId, current)
                 throw ce
+            } catch (t: Throwable) {
+                return@withContext failOrCancel(projectId, current, t)
             }
         }
 
