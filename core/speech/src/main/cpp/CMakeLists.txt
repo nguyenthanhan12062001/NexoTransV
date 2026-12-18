@@ -57,11 +57,9 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
 
     FetchContent_Declare(vulkan_headers
-        URL https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/v1.4.363
-        URL_HASH SHA256=cbaf687d3c59b9666fe080e7f8396b6b4f4d344a768ee6b337c59852f4526b68)
+        URL https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/v1.4.363)
     FetchContent_Declare(spirv_headers
-        URL https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0
-        URL_HASH SHA256=cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c)
+        URL https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0)
     FetchContent_MakeAvailable(vulkan_headers spirv_headers)
 
     set(Vulkan_INCLUDE_DIR "${vulkan_headers_SOURCE_DIR}/include" CACHE PATH "" FORCE)

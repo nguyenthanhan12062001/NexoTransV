@@ -1,0 +1,1622 @@
+﻿2026-12-18T17:04:36.6763915Z ##[group]Run TASK="assembleRelease"
+2026-12-18T17:04:36.6764277Z [36;1mTASK="assembleRelease"[0m
+2026-12-18T17:04:36.6764565Z [36;1mif [[ "release" == "debug" ]]; then[0m
+2026-12-18T17:04:36.6765043Z [36;1m  TASK="assembleDebug"[0m
+2026-12-18T17:04:36.6765283Z [36;1mfi[0m
+2026-12-18T17:04:36.6765495Z [36;1m./gradlew ":app:${TASK}" \[0m
+2026-12-18T17:04:36.6765779Z [36;1m  -PreleaseChannel="stable" \[0m
+2026-12-18T17:04:36.6766092Z [36;1m  -PnexoEnableNativeBuild="true" \[0m
+2026-12-18T17:04:36.6766393Z [36;1m  --no-daemon[0m
+2026-12-18T17:04:36.6799618Z shell: /usr/bin/bash -e {0}
+2026-12-18T17:04:36.6799873Z env:
+2026-12-18T17:04:36.6800188Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-18T17:04:36.6800701Z   JAVA_HOME_21_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-18T17:04:36.6801124Z   GRADLE_ACTION_ID: gradle/actions/setup-gradle
+2026-12-18T17:04:36.6801438Z   GRADLE_USER_HOME: /home/runner/.gradle
+2026-12-18T17:04:36.6801759Z   GRADLE_BUILD_ACTION_SETUP_COMPLETED: true
+2026-12-18T17:04:36.6802053Z   GRADLE_BUILD_ACTION_CACHE_RESTORED: true
+2026-12-18T17:04:36.6802490Z   DEVELOCITY_INJECTION_INIT_SCRIPT_NAME: gradle-actions.inject-develocity.init.gradle
+2026-12-18T17:04:36.6802993Z   DEVELOCITY_AUTO_INJECTION_CUSTOM_VALUE: gradle-actions
+2026-12-18T17:04:36.6803411Z   GITHUB_DEPENDENCY_GRAPH_ENABLED: false
+2026-12-18T17:04:36.6803866Z   KEYSTORE_PATH: /home/runner/work/NexoTransV/NexoTransV/my-***-key.jks
+2026-12-18T17:04:36.6804263Z   STORE_PASSWORD: ***
+2026-12-18T17:04:36.6804513Z   KEY_PASSWORD: ***
+2026-12-18T17:04:36.6804725Z ##[endgroup]
+2026-12-18T17:04:37.5370414Z To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+2026-12-18T17:04:38.9356324Z Daemon will be stopped at the end of the build 
+2026-12-18T17:04:40.5362850Z Calculating task graph as no cached configuration is available for tasks: :app:assembleRelease
+2026-12-18T17:04:45.6362892Z > Task :buildSrc:checkKotlinGradlePluginConfigurationErrors SKIPPED
+2026-12-18T17:04:45.8357165Z > Task :buildSrc:compileKotlin FROM-CACHE
+2026-12-18T17:04:45.8380210Z > Task :buildSrc:compileJava NO-SOURCE
+2026-12-18T17:04:45.8381464Z > Task :buildSrc:compileGroovy NO-SOURCE
+2026-12-18T17:04:45.8382240Z > Task :buildSrc:pluginDescriptors
+2026-12-18T17:04:45.8382944Z > Task :buildSrc:processResources NO-SOURCE
+2026-12-18T17:04:45.8383676Z > Task :buildSrc:classes UP-TO-DATE
+2026-12-18T17:04:45.9375315Z 
+2026-12-18T17:04:45.9384273Z > Task :buildSrc:jar
+2026-12-18T17:04:45.9385395Z :jar: No valid plugin descriptors were found in META-INF/gradle-plugins
+2026-12-18T17:04:51.8353965Z 
+2026-12-18T17:04:51.8354631Z > Configure project :core:speech
+2026-12-18T17:04:51.8355449Z Checking the license for package NDK (Side by side) 28.2.13676358 in /usr/local/lib/android/sdk/licenses
+2026-12-18T17:04:51.8356228Z License for package NDK (Side by side) 28.2.13676358 accepted.
+2026-12-18T17:04:51.8356715Z Preparing "Install NDK (Side by side) 28.2.13676358 v.28.2.13676358".
+2026-12-18T17:05:07.2355276Z "Install NDK (Side by side) 28.2.13676358 v.28.2.13676358" ready.
+2026-12-18T17:05:07.2356554Z Installing NDK (Side by side) 28.2.13676358 in /usr/local/lib/android/sdk/ndk/28.2.13676358
+2026-12-18T17:05:07.2368034Z "Install NDK (Side by side) 28.2.13676358 v.28.2.13676358" complete.
+2026-12-18T17:05:07.4355264Z "Install NDK (Side by side) 28.2.13676358 v.28.2.13676358" finished.
+2026-12-18T17:05:15.1368023Z 
+2026-12-18T17:05:15.1398627Z > Task :core:common:checkKotlinGradlePluginConfigurationErrors SKIPPED
+2026-12-18T17:05:15.1428132Z > Task :core:model:checkKotlinGradlePluginConfigurationErrors SKIPPED
+2026-12-18T17:05:15.2388706Z > Task :app:preBuild UP-TO-DATE
+2026-12-18T17:05:15.2446693Z > Task :core:model:processResources NO-SOURCE
+2026-12-18T17:05:15.2460222Z > Task :core:common:processResources NO-SOURCE
+2026-12-18T17:05:15.2492924Z > Task :app:preReleaseBuild UP-TO-DATE
+2026-12-18T17:05:15.2558363Z > Task :core:media:preBuild UP-TO-DATE
+2026-12-18T17:05:15.2588224Z > Task :core:media:preReleaseBuild UP-TO-DATE
+2026-12-18T17:05:15.2589578Z > Task :core:speech:preBuild UP-TO-DATE
+2026-12-18T17:05:15.2634053Z > Task :core:speech:preReleaseBuild UP-TO-DATE
+2026-12-18T17:05:15.3371496Z > Task :core:model:compileKotlin FROM-CACHE
+2026-12-18T17:05:15.3439845Z > Task :core:model:compileJava NO-SOURCE
+2026-12-18T17:05:15.3468355Z > Task :core:model:classes UP-TO-DATE
+2026-12-18T17:05:15.3498232Z > Task :app:mergeReleaseJniLibFolders
+2026-12-18T17:05:15.3530169Z > Task :core:media:mergeReleaseJniLibFolders
+2026-12-18T17:05:15.3538255Z > Task :core:media:mergeReleaseNativeLibs NO-SOURCE
+2026-12-18T17:05:15.3578154Z > Task :core:media:copyReleaseJniLibsProjectOnly
+2026-12-18T17:05:15.4388652Z > Task :core:model:jar
+2026-12-18T17:05:15.4389403Z > Task :core:common:compileKotlin FROM-CACHE
+2026-12-18T17:05:15.4418271Z > Task :core:common:compileJava NO-SOURCE
+2026-12-18T17:05:15.4442485Z > Task :core:common:classes UP-TO-DATE
+2026-12-18T17:05:15.5369907Z > Task :core:common:jar
+2026-12-18T17:05:15.9359581Z > Task :core:speech:configureCMakeRelWithDebInfo[armeabi-v7a]
+2026-12-18T17:05:15.9368227Z > Task :core:speech:configureCMakeRelWithDebInfo[x86]
+2026-12-18T17:05:16.0428911Z > Task :core:speech:buildCMakeRelWithDebInfo[armeabi-v7a]
+2026-12-18T17:05:16.0438411Z > Task :core:speech:buildCMakeRelWithDebInfo[x86]
+2026-12-18T17:05:16.0467083Z > Task :core:translate:preBuild UP-TO-DATE
+2026-12-18T17:05:16.0468076Z > Task :core:translate:preReleaseBuild UP-TO-DATE
+2026-12-18T17:05:16.0473312Z > Task :core:speech:mergeReleaseJniLibFolders
+2026-12-18T17:05:16.0474508Z > Task :feature:dubbing:api:preBuild UP-TO-DATE
+2026-12-18T17:05:16.0475425Z > Task :feature:dubbing:api:preReleaseBuild UP-TO-DATE
+2026-12-18T17:05:16.0485708Z > Task :core:translate:mergeReleaseJniLibFolders
+2026-12-18T17:05:16.0486609Z > Task :core:translate:mergeReleaseNativeLibs NO-SOURCE
+2026-12-18T17:05:16.0487508Z > Task :feature:dubbing:api:mergeReleaseJniLibFolders
+2026-12-18T17:05:16.0488597Z > Task :feature:dubbing:api:mergeReleaseNativeLibs NO-SOURCE
+2026-12-18T17:05:16.0489621Z > Task :core:translate:copyReleaseJniLibsProjectOnly
+2026-12-18T17:05:16.0490736Z > Task :feature:dubbing:impl:preBuild UP-TO-DATE
+2026-12-18T17:05:16.0491551Z > Task :feature:dubbing:impl:preReleaseBuild UP-TO-DATE
+2026-12-18T17:05:16.0492439Z > Task :feature:dubbing:api:copyReleaseJniLibsProjectOnly
+2026-12-18T17:05:16.0493278Z > Task :feature:models:api:preBuild UP-TO-DATE
+2026-12-18T17:05:16.0494060Z > Task :feature:models:api:preReleaseBuild UP-TO-DATE
+2026-12-18T17:05:16.0494895Z > Task :feature:dubbing:impl:mergeReleaseJniLibFolders
+2026-12-18T17:05:16.0495779Z > Task :feature:dubbing:impl:mergeReleaseNativeLibs NO-SOURCE
+2026-12-18T17:05:16.0496631Z > Task :feature:models:api:mergeReleaseJniLibFolders
+2026-12-18T17:05:16.0497486Z > Task :feature:dubbing:impl:copyReleaseJniLibsProjectOnly
+2026-12-18T17:05:16.0498587Z > Task :feature:models:api:mergeReleaseNativeLibs NO-SOURCE
+2026-12-18T17:05:16.0499394Z > Task :feature:models:impl:preBuild UP-TO-DATE
+2026-12-18T17:05:16.0500202Z > Task :feature:models:impl:preReleaseBuild UP-TO-DATE
+2026-12-18T17:05:16.0501025Z > Task :feature:models:api:copyReleaseJniLibsProjectOnly
+2026-12-18T17:05:16.0501820Z > Task :feature:settings:api:preBuild UP-TO-DATE
+2026-12-18T17:05:16.0502605Z > Task :feature:settings:api:preReleaseBuild UP-TO-DATE
+2026-12-18T17:05:16.0503404Z > Task :feature:settings:api:mergeReleaseJniLibFolders
+2026-12-18T17:05:16.0504236Z > Task :feature:models:impl:mergeReleaseJniLibFolders
+2026-12-18T17:05:16.0505075Z > Task :feature:settings:api:mergeReleaseNativeLibs NO-SOURCE
+2026-12-18T17:05:16.0506028Z > Task :feature:models:impl:mergeReleaseNativeLibs NO-SOURCE
+2026-12-18T17:05:16.0506937Z > Task :feature:settings:api:copyReleaseJniLibsProjectOnly
+2026-12-18T17:05:16.0507923Z > Task :feature:settings:impl:preBuild UP-TO-DATE
+2026-12-18T17:05:16.0509150Z > Task :feature:settings:impl:preReleaseBuild UP-TO-DATE
+2026-12-18T17:05:16.0510007Z > Task :feature:models:impl:copyReleaseJniLibsProjectOnly
+2026-12-18T17:05:16.0511098Z > Task :feature:settings:impl:mergeReleaseJniLibFolders
+2026-12-18T17:05:16.0511969Z > Task :feature:settings:impl:mergeReleaseNativeLibs NO-SOURCE
+2026-12-18T17:05:16.0512834Z > Task :core:media:generateReleaseResources FROM-CACHE
+2026-12-18T17:05:16.0513665Z > Task :feature:settings:impl:copyReleaseJniLibsProjectOnly
+2026-12-18T17:05:16.0514565Z > Task :core:media:processReleaseNavigationResources FROM-CACHE
+2026-12-18T17:05:16.1355380Z > Task :core:media:javaPreCompileRelease FROM-CACHE
+2026-12-18T17:05:16.1356251Z > Task :core:media:packageReleaseResources FROM-CACHE
+2026-12-18T17:05:16.1356777Z > Task :core:speech:generateReleaseResources FROM-CACHE
+2026-12-18T17:05:16.9408817Z > Task :core:media:parseReleaseLocalResources FROM-CACHE
+2026-12-18T17:05:16.9433021Z > Task :core:speech:packageReleaseResources FROM-CACHE
+2026-12-18T17:05:16.9468261Z > Task :core:speech:processReleaseNavigationResources FROM-CACHE
+2026-12-18T17:05:16.9469080Z > Task :core:speech:parseReleaseLocalResources FROM-CACHE
+2026-12-18T17:05:17.0369607Z > Task :core:media:generateReleaseRFile
+2026-12-18T17:05:17.0399805Z > Task :core:speech:generateReleaseRFile
+2026-12-18T17:05:18.5468001Z 
+2026-12-18T17:05:18.5511695Z > Task :core:speech:configureCMakeRelWithDebInfo[arm64-v8a]
+2026-12-18T17:05:18.5512536Z C/C++: [1/9] Creating directories for 'spirv_headers-populate'
+2026-12-18T17:05:18.5516027Z C/C++: [1/9] Performing download step (download, verify and extract) for 'spirv_headers-populate'
+2026-12-18T17:05:18.5518276Z C/C++: -- Downloading...
+2026-12-18T17:05:18.5519864Z C/C++:    dst='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.5521552Z C/C++:    timeout='none'
+2026-12-18T17:05:18.5522175Z C/C++:    inactivity timeout='none'
+2026-12-18T17:05:18.5523147Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.5524235Z C/C++: -- verifying file...
+2026-12-18T17:05:18.5525778Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.5527404Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.5529115Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.5545472Z C/C++:   does not match expected value
+2026-12-18T17:05:18.5588518Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.5618546Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.5635603Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.5636794Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.5642804Z C/C++: -- [download 2% complete]
+2026-12-18T17:05:18.5644478Z C/C++: -- [download 3% complete]
+2026-12-18T17:05:18.5645131Z C/C++: -- [download 6% complete]
+2026-12-18T17:05:18.5645901Z C/C++: -- [download 15% complete]
+2026-12-18T17:05:18.5646533Z C/C++: -- [download 21% complete]
+2026-12-18T17:05:18.5647140Z C/C++: -- [download 22% complete]
+2026-12-18T17:05:18.5647914Z C/C++: -- [download 33% complete]
+2026-12-18T17:05:18.5648527Z C/C++: -- [download 35% complete]
+2026-12-18T17:05:18.5649134Z C/C++: -- [download 36% complete]
+2026-12-18T17:05:18.5649692Z C/C++: -- [download 38% complete]
+2026-12-18T17:05:18.5650270Z C/C++: -- [download 40% complete]
+2026-12-18T17:05:18.5650828Z C/C++: -- [download 44% complete]
+2026-12-18T17:05:18.5651416Z C/C++: -- [download 45% complete]
+2026-12-18T17:05:18.5652011Z C/C++: -- [download 58% complete]
+2026-12-18T17:05:18.5678168Z C/C++: -- [download 67% complete]
+2026-12-18T17:05:18.5708223Z C/C++: -- [download 84% complete]
+2026-12-18T17:05:18.5718114Z C/C++: -- [download 88% complete]
+2026-12-18T17:05:18.5738247Z C/C++: -- [download 91% complete]
+2026-12-18T17:05:18.5768143Z C/C++: -- [download 100% complete]
+2026-12-18T17:05:18.5798039Z C/C++: -- verifying file...
+2026-12-18T17:05:18.5820288Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.5835016Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.5836503Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.5838137Z C/C++:   does not match expected value
+2026-12-18T17:05:18.5839025Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.5840145Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.5841035Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.5842021Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.5843014Z C/C++: -- [download 2% complete]
+2026-12-18T17:05:18.5843569Z C/C++: -- [download 7% complete]
+2026-12-18T17:05:18.5844137Z C/C++: -- [download 16% complete]
+2026-12-18T17:05:18.5844709Z C/C++: -- [download 18% complete]
+2026-12-18T17:05:18.5845267Z C/C++: -- [download 31% complete]
+2026-12-18T17:05:18.5845844Z C/C++: -- [download 33% complete]
+2026-12-18T17:05:18.5846426Z C/C++: -- [download 58% complete]
+2026-12-18T17:05:18.5846997Z C/C++: -- [download 61% complete]
+2026-12-18T17:05:18.5847713Z C/C++: -- [download 70% complete]
+2026-12-18T17:05:18.5848308Z C/C++: -- [download 71% complete]
+2026-12-18T17:05:18.5848947Z C/C++: -- [download 95% complete]
+2026-12-18T17:05:18.5849536Z C/C++: -- [download 100% complete]
+2026-12-18T17:05:18.5850113Z C/C++: -- verifying file...
+2026-12-18T17:05:18.5851523Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.5852987Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.5854313Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.5855762Z C/C++:   does not match expected value
+2026-12-18T17:05:18.5856612Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.5857883Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.5858754Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.5888628Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.5909519Z C/C++: -- [download 2% complete]
+2026-12-18T17:05:18.5938093Z C/C++: -- [download 3% complete]
+2026-12-18T17:05:18.5948231Z C/C++: -- [download 6% complete]
+2026-12-18T17:05:18.5950380Z C/C++: -- [download 7% complete]
+2026-12-18T17:05:18.5951033Z C/C++: -- [download 8% complete]
+2026-12-18T17:05:18.5951638Z C/C++: -- [download 10% complete]
+2026-12-18T17:05:18.5952330Z C/C++: -- [download 11% complete]
+2026-12-18T17:05:18.5952960Z C/C++: -- [download 16% complete]
+2026-12-18T17:05:18.5953553Z C/C++: -- [download 17% complete]
+2026-12-18T17:05:18.5954124Z C/C++: -- [download 19% complete]
+2026-12-18T17:05:18.5954745Z C/C++: -- [download 21% complete]
+2026-12-18T17:05:18.5955330Z C/C++: -- [download 22% complete]
+2026-12-18T17:05:18.5955899Z C/C++: -- [download 23% complete]
+2026-12-18T17:05:18.5956449Z C/C++: -- [download 24% complete]
+2026-12-18T17:05:18.5956991Z C/C++: -- [download 26% complete]
+2026-12-18T17:05:18.5958080Z C/C++: -- [download 27% complete]
+2026-12-18T17:05:18.5958740Z C/C++: -- [download 36% complete]
+2026-12-18T17:05:18.5959310Z C/C++: -- [download 47% complete]
+2026-12-18T17:05:18.5960147Z C/C++: -- [download 49% complete]
+2026-12-18T17:05:18.5960717Z C/C++: -- [download 58% complete]
+2026-12-18T17:05:18.5961274Z C/C++: -- [download 75% complete]
+2026-12-18T17:05:18.5961820Z C/C++: -- [download 82% complete]
+2026-12-18T17:05:18.5962378Z C/C++: -- [download 98% complete]
+2026-12-18T17:05:18.5962933Z C/C++: -- [download 100% complete]
+2026-12-18T17:05:18.5963496Z C/C++: -- verifying file...
+2026-12-18T17:05:18.5964891Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.5966492Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.5968047Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.5971030Z C/C++:   does not match expected value
+2026-12-18T17:05:18.5971939Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.5973353Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.5974224Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.5975183Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.5976281Z C/C++: -- [download 2% complete]
+2026-12-18T17:05:18.5976870Z C/C++: -- [download 3% complete]
+2026-12-18T17:05:18.5977472Z C/C++: -- [download 7% complete]
+2026-12-18T17:05:18.5978202Z C/C++: -- [download 9% complete]
+2026-12-18T17:05:18.5978760Z C/C++: -- [download 16% complete]
+2026-12-18T17:05:18.5979323Z C/C++: -- [download 20% complete]
+2026-12-18T17:05:18.5979888Z C/C++: -- [download 23% complete]
+2026-12-18T17:05:18.5980449Z C/C++: -- [download 36% complete]
+2026-12-18T17:05:18.5983091Z C/C++: -- [download 44% complete]
+2026-12-18T17:05:18.5983814Z C/C++: -- [download 46% complete]
+2026-12-18T17:05:18.5984431Z C/C++: -- [download 47% complete]
+2026-12-18T17:05:18.5985004Z C/C++: -- [download 48% complete]
+2026-12-18T17:05:18.5985568Z C/C++: -- [download 77% complete]
+2026-12-18T17:05:18.5986114Z C/C++: -- [download 96% complete]
+2026-12-18T17:05:18.5986683Z C/C++: -- [download 100% complete]
+2026-12-18T17:05:18.5987259Z C/C++: -- verifying file...
+2026-12-18T17:05:18.5988827Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.6001642Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.6003124Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.6004594Z C/C++:   does not match expected value
+2026-12-18T17:05:18.6005464Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6006545Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6007422Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.6008594Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.6009583Z C/C++: -- [download 2% complete]
+2026-12-18T17:05:18.6010185Z C/C++: -- [download 3% complete]
+2026-12-18T17:05:18.6010764Z C/C++: -- [download 6% complete]
+2026-12-18T17:05:18.6011362Z C/C++: -- [download 7% complete]
+2026-12-18T17:05:18.6011929Z C/C++: -- [download 9% complete]
+2026-12-18T17:05:18.6012491Z C/C++: -- [download 10% complete]
+2026-12-18T17:05:18.6013120Z C/C++: -- [download 15% complete]
+2026-12-18T17:05:18.6013679Z C/C++: -- [download 16% complete]
+2026-12-18T17:05:18.6014566Z C/C++: -- [download 23% complete]
+2026-12-18T17:05:18.6015146Z C/C++: -- [download 26% complete]
+2026-12-18T17:05:18.6015725Z C/C++: -- [download 31% complete]
+2026-12-18T17:05:18.6016517Z C/C++: -- [download 32% complete]
+2026-12-18T17:05:18.6017086Z C/C++: -- [download 34% complete]
+2026-12-18T17:05:18.6017843Z C/C++: -- [download 40% complete]
+2026-12-18T17:05:18.6018486Z C/C++: -- [download 48% complete]
+2026-12-18T17:05:18.6019098Z C/C++: -- [download 49% complete]
+2026-12-18T17:05:18.6019911Z C/C++: -- [download 70% complete]
+2026-12-18T17:05:18.6024218Z C/C++: -- [download 94% complete]
+2026-12-18T17:05:18.6024867Z C/C++: -- [download 96% complete]
+2026-12-18T17:05:18.6025463Z C/C++: -- [download 100% complete]
+2026-12-18T17:05:18.6026048Z C/C++: -- verifying file...
+2026-12-18T17:05:18.6027456Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.6033904Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.6035334Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.6036796Z C/C++:   does not match expected value
+2026-12-18T17:05:18.6037855Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6038977Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6039846Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.6041197Z C/C++: CMake Error at spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake:170 (message):
+2026-12-18T17:05:18.6045624Z C/C++:   Each download failed!
+2026-12-18T17:05:18.6046241Z C/C++:     
+2026-12-18T17:05:18.6046712Z C/C++:     
+2026-12-18T17:05:18.6418518Z C/C++: FAILED: spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download 
+2026-12-18T17:05:18.6508789Z C/C++: cd /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/verify-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/extract-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -E touch /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download
+2026-12-18T17:05:18.6528082Z C/C++: ninja: build stopped: subcommand failed.
+2026-12-18T17:05:18.6542187Z C/C++: CMake Error at /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1087 (message):
+2026-12-18T17:05:18.6543482Z C/C++:   Build step for spirv_headers failed: 1
+2026-12-18T17:05:18.6544180Z C/C++: Call Stack (most recent call first):
+2026-12-18T17:05:18.6545337Z C/C++:   /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216:EVAL:2 (__FetchContent_directPopulate)
+2026-12-18T17:05:18.6547215Z C/C++:   /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216 (cmake_language)
+2026-12-18T17:05:18.6549065Z C/C++:   /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1259 (FetchContent_Populate)
+2026-12-18T17:05:18.6550165Z C/C++:   CMakeLists.txt:65 (FetchContent_MakeAvailable)
+2026-12-18T17:05:18.6550667Z 
+2026-12-18T17:05:18.6551104Z > Task :core:speech:configureCMakeRelWithDebInfo[arm64-v8a] FAILED
+2026-12-18T17:05:18.6551880Z 
+2026-12-18T17:05:18.6552277Z > Task :core:speech:configureCMakeRelWithDebInfo[x86_64] FAILED
+2026-12-18T17:05:18.6553077Z C/C++: [1/9] Creating directories for 'spirv_headers-populate'
+2026-12-18T17:05:18.6554022Z C/C++: [1/9] Performing download step (download, verify and extract) for 'spirv_headers-populate'
+2026-12-18T17:05:18.6554896Z C/C++: -- Downloading...
+2026-12-18T17:05:18.6556249Z C/C++:    dst='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.6557780Z C/C++:    timeout='none'
+2026-12-18T17:05:18.6558324Z C/C++:    inactivity timeout='none'
+2026-12-18T17:05:18.6559298Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.6560286Z C/C++: -- verifying file...
+2026-12-18T17:05:18.6561663Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.6563095Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.6564390Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.6565787Z C/C++:   does not match expected value
+2026-12-18T17:05:18.6566637Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6567875Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6568747Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.6569962Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.6570956Z C/C++: -- [download 2% complete]
+2026-12-18T17:05:18.6571527Z C/C++: -- [download 3% complete]
+2026-12-18T17:05:18.6572101Z C/C++: -- [download 6% complete]
+2026-12-18T17:05:18.6572661Z C/C++: -- [download 7% complete]
+2026-12-18T17:05:18.6573216Z C/C++: -- [download 9% complete]
+2026-12-18T17:05:18.6573780Z C/C++: -- [download 15% complete]
+2026-12-18T17:05:18.6574446Z C/C++: -- [download 16% complete]
+2026-12-18T17:05:18.6575141Z C/C++: -- [download 17% complete]
+2026-12-18T17:05:18.6575708Z C/C++: -- [download 23% complete]
+2026-12-18T17:05:18.6576267Z C/C++: -- [download 24% complete]
+2026-12-18T17:05:18.6576840Z C/C++: -- [download 26% complete]
+2026-12-18T17:05:18.6577400Z C/C++: -- [download 32% complete]
+2026-12-18T17:05:18.6578201Z C/C++: -- [download 34% complete]
+2026-12-18T17:05:18.6578791Z C/C++: -- [download 47% complete]
+2026-12-18T17:05:18.6579374Z C/C++: -- [download 49% complete]
+2026-12-18T17:05:18.6579948Z C/C++: -- [download 50% complete]
+2026-12-18T17:05:18.6580532Z C/C++: -- [download 67% complete]
+2026-12-18T17:05:18.6581107Z C/C++: -- [download 70% complete]
+2026-12-18T17:05:18.6581673Z C/C++: -- [download 71% complete]
+2026-12-18T17:05:18.6582245Z C/C++: -- [download 95% complete]
+2026-12-18T17:05:18.6582806Z C/C++: -- [download 99% complete]
+2026-12-18T17:05:18.6583377Z C/C++: -- [download 100% complete]
+2026-12-18T17:05:18.6583956Z C/C++: -- verifying file...
+2026-12-18T17:05:18.6585337Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.6587208Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.6588725Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.6590417Z C/C++:   does not match expected value
+2026-12-18T17:05:18.6591300Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6592437Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6593332Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.6594319Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.6595318Z C/C++: -- [download 2% complete]
+2026-12-18T17:05:18.6595902Z C/C++: -- [download 7% complete]
+2026-12-18T17:05:18.6596455Z C/C++: -- [download 17% complete]
+2026-12-18T17:05:18.6597017Z C/C++: -- [download 18% complete]
+2026-12-18T17:05:18.6597744Z C/C++: -- [download 31% complete]
+2026-12-18T17:05:18.6598326Z C/C++: -- [download 32% complete]
+2026-12-18T17:05:18.6600622Z C/C++: -- [download 37% complete]
+2026-12-18T17:05:18.6601405Z C/C++: -- [download 61% complete]
+2026-12-18T17:05:18.6602113Z C/C++: -- [download 64% complete]
+2026-12-18T17:05:18.6602797Z C/C++: -- [download 92% complete]
+2026-12-18T17:05:18.6603493Z C/C++: -- [download 100% complete]
+2026-12-18T17:05:18.6604420Z C/C++: -- verifying file...
+2026-12-18T17:05:18.6607012Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.6608795Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.6610360Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.6611955Z C/C++:   does not match expected value
+2026-12-18T17:05:18.6612844Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6613978Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6614872Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.6615852Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.6616865Z C/C++: -- [download 0% complete]
+2026-12-18T17:05:18.6617449Z C/C++: -- [download 2% complete]
+2026-12-18T17:05:18.6618201Z C/C++: -- [download 3% complete]
+2026-12-18T17:05:18.6618798Z C/C++: -- [download 7% complete]
+2026-12-18T17:05:18.6619370Z C/C++: -- [download 9% complete]
+2026-12-18T17:05:18.6622438Z C/C++: -- [download 16% complete]
+2026-12-18T17:05:18.6623091Z C/C++: -- [download 17% complete]
+2026-12-18T17:05:18.6623692Z C/C++: -- [download 18% complete]
+2026-12-18T17:05:18.6624284Z C/C++: -- [download 23% complete]
+2026-12-18T17:05:18.6624862Z C/C++: -- [download 24% complete]
+2026-12-18T17:05:18.6625466Z C/C++: -- [download 26% complete]
+2026-12-18T17:05:18.6626043Z C/C++: -- [download 33% complete]
+2026-12-18T17:05:18.6626608Z C/C++: -- [download 47% complete]
+2026-12-18T17:05:18.6627173Z C/C++: -- [download 49% complete]
+2026-12-18T17:05:18.6627946Z C/C++: -- [download 54% complete]
+2026-12-18T17:05:18.6628528Z C/C++: -- [download 70% complete]
+2026-12-18T17:05:18.6629094Z C/C++: -- [download 95% complete]
+2026-12-18T17:05:18.6629667Z C/C++: -- [download 100% complete]
+2026-12-18T17:05:18.6630234Z C/C++: -- verifying file...
+2026-12-18T17:05:18.6631650Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.6633334Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.6634677Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.6636401Z C/C++:   does not match expected value
+2026-12-18T17:05:18.6637275Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6639003Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6645204Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.6646165Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.6647124Z C/C++: -- [download 2% complete]
+2026-12-18T17:05:18.6647892Z C/C++: -- [download 3% complete]
+2026-12-18T17:05:18.6648458Z C/C++: -- [download 7% complete]
+2026-12-18T17:05:18.6649006Z C/C++: -- [download 9% complete]
+2026-12-18T17:05:18.6649556Z C/C++: -- [download 10% complete]
+2026-12-18T17:05:18.6650134Z C/C++: -- [download 16% complete]
+2026-12-18T17:05:18.6650687Z C/C++: -- [download 23% complete]
+2026-12-18T17:05:18.6651232Z C/C++: -- [download 24% complete]
+2026-12-18T17:05:18.6651801Z C/C++: -- [download 26% complete]
+2026-12-18T17:05:18.6652365Z C/C++: -- [download 34% complete]
+2026-12-18T17:05:18.6652916Z C/C++: -- [download 40% complete]
+2026-12-18T17:05:18.6653464Z C/C++: -- [download 42% complete]
+2026-12-18T17:05:18.6654005Z C/C++: -- [download 54% complete]
+2026-12-18T17:05:18.6654538Z C/C++: -- [download 56% complete]
+2026-12-18T17:05:18.6655155Z C/C++: -- [download 58% complete]
+2026-12-18T17:05:18.6655695Z C/C++: -- [download 68% complete]
+2026-12-18T17:05:18.6656226Z C/C++: -- [download 92% complete]
+2026-12-18T17:05:18.6656749Z C/C++: -- [download 100% complete]
+2026-12-18T17:05:18.6657292Z C/C++: -- verifying file...
+2026-12-18T17:05:18.6658765Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.6660141Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.6661383Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.6662806Z C/C++:   does not match expected value
+2026-12-18T17:05:18.6663659Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6664767Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6665633Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.6666591Z C/C++: -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:18.6667705Z C/C++: -- [download 2% complete]
+2026-12-18T17:05:18.6668409Z C/C++: -- [download 3% complete]
+2026-12-18T17:05:18.6668967Z C/C++: -- [download 7% complete]
+2026-12-18T17:05:18.6669521Z C/C++: -- [download 9% complete]
+2026-12-18T17:05:18.6670072Z C/C++: -- [download 16% complete]
+2026-12-18T17:05:18.6670613Z C/C++: -- [download 23% complete]
+2026-12-18T17:05:18.6671159Z C/C++: -- [download 36% complete]
+2026-12-18T17:05:18.6671696Z C/C++: -- [download 44% complete]
+2026-12-18T17:05:18.6672264Z C/C++: -- [download 76% complete]
+2026-12-18T17:05:18.6672841Z C/C++: -- [download 92% complete]
+2026-12-18T17:05:18.6673392Z C/C++: -- [download 100% complete]
+2026-12-18T17:05:18.6673953Z C/C++: -- verifying file...
+2026-12-18T17:05:18.6675277Z C/C++:        file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:18.6676693Z C/C++: -- SHA256 hash of
+2026-12-18T17:05:18.6678160Z C/C++:     /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:18.6679641Z C/C++:   does not match expected value
+2026-12-18T17:05:18.6680509Z C/C++:     expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6681935Z C/C++:       actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:18.6682822Z C/C++: -- Hash mismatch, removing...
+2026-12-18T17:05:18.6684714Z C/C++: CMake Error at spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake:170 (message):
+2026-12-18T17:05:18.6686228Z C/C++:   Each download failed!
+2026-12-18T17:05:18.6687247Z C/C++:     
+2026-12-18T17:05:18.6687918Z C/C++:     
+2026-12-18T17:05:18.6690327Z C/C++: FAILED: spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download 
+2026-12-18T17:05:18.6701435Z C/C++: cd /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/verify-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/extract-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -E touch /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download
+2026-12-18T17:05:18.6710988Z C/C++: ninja: build stopped: subcommand failed.
+2026-12-18T17:05:18.6712181Z C/C++: CMake Error at /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1087 (message):
+2026-12-18T17:05:18.6713608Z C/C++:   Build step for spirv_headers failed: 1
+2026-12-18T17:05:18.6714394Z C/C++: Call Stack (most recent call first):
+2026-12-18T17:05:18.6715620Z C/C++:   /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216:EVAL:2 (__FetchContent_directPopulate)
+2026-12-18T17:05:18.6717790Z C/C++:   /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216 (cmake_language)
+2026-12-18T17:05:18.6719208Z C/C++:   /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1259 (FetchContent_Populate)
+2026-12-18T17:05:18.6720264Z C/C++:   CMakeLists.txt:65 (FetchContent_MakeAvailable)
+2026-12-18T17:05:29.0358181Z 
+2026-12-18T17:05:29.0388100Z 
+2026-12-18T17:05:29.0388695Z > Task :core:media:compileReleaseKotlin
+2026-12-18T17:05:29.0389727Z > Task :core:speech:compileReleaseKotlin
+2026-12-18T17:05:29.0398074Z FAILURE: Build completed with 2 failures.
+2026-12-18T17:05:29.0409611Z 
+2026-12-18T17:05:29.0418622Z gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797613481670.json
+2026-12-18T17:05:29.0448214Z 1: Task failed with an exception.
+2026-12-18T17:05:29.0478118Z -----------
+2026-12-18T17:05:29.0508110Z * What went wrong:
+2026-12-18T17:05:29.0522024Z Execution failed for task ':core:speech:configureCMakeRelWithDebInfo[arm64-v8a]'.
+2026-12-18T17:05:29.0549029Z > [CXX1429] error when building with cmake using /home/runner/work/NexoTransV/NexoTransV/core/speech/src/main/cpp/CMakeLists.txt: -- The C compiler identification is Clang 19.0.1
+2026-12-18T17:05:29.0550728Z   -- The CXX compiler identification is Clang 19.0.1
+2026-12-18T17:05:29.0551519Z   -- Detecting C compiler ABI info
+2026-12-18T17:05:29.0552693Z   -- Detecting C compiler ABI info - done
+2026-12-18T17:05:29.0554156Z   -- Check for working C compiler: /usr/local/lib/android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang - skipped
+2026-12-18T17:05:29.0555815Z   -- Detecting C compile features
+2026-12-18T17:05:29.0556554Z   -- Detecting C compile features - done
+2026-12-18T17:05:29.1355770Z   -- Detecting CXX compiler ABI info
+2026-12-18T17:05:29.1363427Z   -- Detecting CXX compiler ABI info - done
+2026-12-18T17:05:29.1364842Z   -- Check for working CXX compiler: /usr/local/lib/android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ - skipped
+2026-12-18T17:05:29.1366210Z   -- Detecting CXX compile features
+2026-12-18T17:05:29.1366926Z   -- Detecting CXX compile features - done
+2026-12-18T17:05:29.1367873Z   -- Configuring incomplete, errors occurred!
+2026-12-18T17:05:29.1369204Z   See also "/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/CMakeFiles/CMakeOutput.log".
+2026-12-18T17:05:29.1370467Z   
+2026-12-18T17:05:29.1371094Z   C++ build system [configure] failed while executing:
+2026-12-18T17:05:29.1371919Z       /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake \
+2026-12-18T17:05:29.1372893Z         -H/home/runner/work/NexoTransV/NexoTransV/core/speech/src/main/cpp \
+2026-12-18T17:05:29.1373796Z         -DCMAKE_SYSTEM_NAME=Android \
+2026-12-18T17:05:29.1374531Z         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+2026-12-18T17:05:29.1375239Z         -DCMAKE_SYSTEM_VERSION=24 \
+2026-12-18T17:05:29.1375918Z         -DANDROID_PLATFORM=android-24 \
+2026-12-18T17:05:29.1376618Z         -DANDROID_ABI=arm64-v8a \
+2026-12-18T17:05:29.1377278Z         -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a \
+2026-12-18T17:05:29.1378274Z         -DANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 \
+2026-12-18T17:05:29.1379270Z         -DCMAKE_ANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 \
+2026-12-18T17:05:29.1381390Z         -DCMAKE_TOOLCHAIN_FILE=/usr/local/lib/android/sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake \
+2026-12-18T17:05:29.1382822Z         -DCMAKE_MAKE_PROGRAM=/usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+2026-12-18T17:05:29.1383898Z         "-DCMAKE_CXX_FLAGS=-std=c++17 -fexceptions -frtti" \
+2026-12-18T17:05:29.1385451Z         -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/arm64-v8a \
+2026-12-18T17:05:29.1387870Z         -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/arm64-v8a \
+2026-12-18T17:05:29.1391339Z         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+2026-12-18T17:05:29.1392403Z         -B/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a \
+2026-12-18T17:05:29.1393419Z         -GNinja \
+2026-12-18T17:05:29.1393962Z         -DANDROID_STL=c++_shared \
+2026-12-18T17:05:29.1394611Z         -DNEXO_BUILD_FULL_ENGINES=ON
+2026-12-18T17:05:29.1395404Z     from /home/runner/work/NexoTransV/NexoTransV/core/speech
+2026-12-18T17:05:29.1396260Z   [1/9] Creating directories for 'spirv_headers-populate'
+2026-12-18T17:05:29.1397273Z   [1/9] Performing download step (download, verify and extract) for 'spirv_headers-populate'
+2026-12-18T17:05:29.1398484Z   -- Downloading...
+2026-12-18T17:05:29.1399949Z      dst='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1401598Z      timeout='none'
+2026-12-18T17:05:29.1402228Z      inactivity timeout='none'
+2026-12-18T17:05:29.1403296Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1404420Z   -- verifying file...
+2026-12-18T17:05:29.1405933Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1408193Z   -- SHA256 hash of
+2026-12-18T17:05:29.1409598Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1411388Z     does not match expected value
+2026-12-18T17:05:29.1412301Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1413485Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1414410Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1438404Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1444731Z   -- [download 2% complete]
+2026-12-18T17:05:29.1468197Z   -- [download 3% complete]
+2026-12-18T17:05:29.1498223Z   -- [download 6% complete]
+2026-12-18T17:05:29.1498737Z   -- [download 15% complete]
+2026-12-18T17:05:29.1499188Z   -- [download 21% complete]
+2026-12-18T17:05:29.1499632Z   -- [download 22% complete]
+2026-12-18T17:05:29.1500062Z   -- [download 33% complete]
+2026-12-18T17:05:29.1500481Z   -- [download 35% complete]
+2026-12-18T17:05:29.1500919Z   -- [download 36% complete]
+2026-12-18T17:05:29.1501348Z   -- [download 38% complete]
+2026-12-18T17:05:29.1501765Z   -- [download 40% complete]
+2026-12-18T17:05:29.1502184Z   -- [download 44% complete]
+2026-12-18T17:05:29.1502603Z   -- [download 45% complete]
+2026-12-18T17:05:29.1503033Z   -- [download 58% complete]
+2026-12-18T17:05:29.1503441Z   -- [download 67% complete]
+2026-12-18T17:05:29.1503857Z   -- [download 84% complete]
+2026-12-18T17:05:29.1504280Z   -- [download 88% complete]
+2026-12-18T17:05:29.1504691Z   -- [download 91% complete]
+2026-12-18T17:05:29.1505102Z   -- [download 100% complete]
+2026-12-18T17:05:29.1505532Z   -- verifying file...
+2026-12-18T17:05:29.1506803Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1508324Z   -- SHA256 hash of
+2026-12-18T17:05:29.1509545Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1510875Z     does not match expected value
+2026-12-18T17:05:29.1511600Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1512586Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1513326Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1528553Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1532007Z   -- [download 2% complete]
+2026-12-18T17:05:29.1558340Z   -- [download 7% complete]
+2026-12-18T17:05:29.1559024Z   -- [download 16% complete]
+2026-12-18T17:05:29.1559798Z   -- [download 18% complete]
+2026-12-18T17:05:29.1560501Z   -- [download 31% complete]
+2026-12-18T17:05:29.1561123Z   -- [download 33% complete]
+2026-12-18T17:05:29.1561733Z   -- [download 58% complete]
+2026-12-18T17:05:29.1562381Z   -- [download 61% complete]
+2026-12-18T17:05:29.1562996Z   -- [download 70% complete]
+2026-12-18T17:05:29.1563627Z   -- [download 71% complete]
+2026-12-18T17:05:29.1564237Z   -- [download 95% complete]
+2026-12-18T17:05:29.1564837Z   -- [download 100% complete]
+2026-12-18T17:05:29.1565437Z   -- verifying file...
+2026-12-18T17:05:29.1566909Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1568634Z   -- SHA256 hash of
+2026-12-18T17:05:29.1570049Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1571581Z     does not match expected value
+2026-12-18T17:05:29.1573018Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1574227Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1575461Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1576517Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1577740Z   -- [download 2% complete]
+2026-12-18T17:05:29.1578370Z   -- [download 3% complete]
+2026-12-18T17:05:29.1578970Z   -- [download 6% complete]
+2026-12-18T17:05:29.1579550Z   -- [download 7% complete]
+2026-12-18T17:05:29.1580187Z   -- [download 8% complete]
+2026-12-18T17:05:29.1580784Z   -- [download 10% complete]
+2026-12-18T17:05:29.1581373Z   -- [download 11% complete]
+2026-12-18T17:05:29.1581956Z   -- [download 16% complete]
+2026-12-18T17:05:29.1582601Z   -- [download 17% complete]
+2026-12-18T17:05:29.1583232Z   -- [download 19% complete]
+2026-12-18T17:05:29.1583885Z   -- [download 21% complete]
+2026-12-18T17:05:29.1584527Z   -- [download 22% complete]
+2026-12-18T17:05:29.1585144Z   -- [download 23% complete]
+2026-12-18T17:05:29.1585785Z   -- [download 24% complete]
+2026-12-18T17:05:29.1586400Z   -- [download 26% complete]
+2026-12-18T17:05:29.1587016Z   -- [download 27% complete]
+2026-12-18T17:05:29.1587826Z   -- [download 36% complete]
+2026-12-18T17:05:29.1588478Z   -- [download 47% complete]
+2026-12-18T17:05:29.1589101Z   -- [download 49% complete]
+2026-12-18T17:05:29.1589723Z   -- [download 58% complete]
+2026-12-18T17:05:29.1590326Z   -- [download 75% complete]
+2026-12-18T17:05:29.1590918Z   -- [download 82% complete]
+2026-12-18T17:05:29.1591509Z   -- [download 98% complete]
+2026-12-18T17:05:29.1592101Z   -- [download 100% complete]
+2026-12-18T17:05:29.1592695Z   -- verifying file...
+2026-12-18T17:05:29.1594154Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1595696Z   -- SHA256 hash of
+2026-12-18T17:05:29.1597082Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1598798Z     does not match expected value
+2026-12-18T17:05:29.1599698Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1600875Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1601804Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1602832Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1603928Z   -- [download 2% complete]
+2026-12-18T17:05:29.1604542Z   -- [download 3% complete]
+2026-12-18T17:05:29.1605135Z   -- [download 7% complete]
+2026-12-18T17:05:29.1605710Z   -- [download 9% complete]
+2026-12-18T17:05:29.1606305Z   -- [download 16% complete]
+2026-12-18T17:05:29.1606934Z   -- [download 20% complete]
+2026-12-18T17:05:29.1607686Z   -- [download 23% complete]
+2026-12-18T17:05:29.1608314Z   -- [download 36% complete]
+2026-12-18T17:05:29.1608909Z   -- [download 44% complete]
+2026-12-18T17:05:29.1609481Z   -- [download 46% complete]
+2026-12-18T17:05:29.1610049Z   -- [download 47% complete]
+2026-12-18T17:05:29.1610686Z   -- [download 48% complete]
+2026-12-18T17:05:29.1611287Z   -- [download 77% complete]
+2026-12-18T17:05:29.1611991Z   -- [download 96% complete]
+2026-12-18T17:05:29.1616884Z   -- [download 100% complete]
+2026-12-18T17:05:29.1617824Z   -- verifying file...
+2026-12-18T17:05:29.1619342Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1620901Z   -- SHA256 hash of
+2026-12-18T17:05:29.1622305Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1624080Z     does not match expected value
+2026-12-18T17:05:29.1625175Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1626315Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1627221Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1628374Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1629440Z   -- [download 2% complete]
+2026-12-18T17:05:29.1630045Z   -- [download 3% complete]
+2026-12-18T17:05:29.1630639Z   -- [download 6% complete]
+2026-12-18T17:05:29.1631238Z   -- [download 7% complete]
+2026-12-18T17:05:29.1631824Z   -- [download 9% complete]
+2026-12-18T17:05:29.1632423Z   -- [download 10% complete]
+2026-12-18T17:05:29.1633050Z   -- [download 15% complete]
+2026-12-18T17:05:29.1633658Z   -- [download 16% complete]
+2026-12-18T17:05:29.1634276Z   -- [download 23% complete]
+2026-12-18T17:05:29.1634893Z   -- [download 26% complete]
+2026-12-18T17:05:29.1635515Z   -- [download 31% complete]
+2026-12-18T17:05:29.1636351Z   -- [download 32% complete]
+2026-12-18T17:05:29.1637134Z   -- [download 34% complete]
+2026-12-18T17:05:29.1638281Z   -- [download 40% complete]
+2026-12-18T17:05:29.1639106Z   -- [download 48% complete]
+2026-12-18T17:05:29.1639900Z   -- [download 49% complete]
+2026-12-18T17:05:29.1640741Z   -- [download 70% complete]
+2026-12-18T17:05:29.1641480Z   -- [download 94% complete]
+2026-12-18T17:05:29.1712791Z   -- [download 96% complete]
+2026-12-18T17:05:29.1713436Z   -- [download 100% complete]
+2026-12-18T17:05:29.1714084Z   -- verifying file...
+2026-12-18T17:05:29.1715542Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1717062Z   -- SHA256 hash of
+2026-12-18T17:05:29.1718564Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1720052Z     does not match expected value
+2026-12-18T17:05:29.1720906Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1722302Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1723245Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1724651Z   CMake Error at spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake:170 (message):
+2026-12-18T17:05:29.1726062Z     Each download failed!
+2026-12-18T17:05:29.1726608Z   
+2026-12-18T17:05:29.1727077Z       
+2026-12-18T17:05:29.1727775Z       
+2026-12-18T17:05:29.1728278Z   
+2026-12-18T17:05:29.1728737Z   
+2026-12-18T17:05:29.1731068Z   FAILED: spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download 
+2026-12-18T17:05:29.1740957Z   cd /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/verify-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/extract-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -E touch /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download
+2026-12-18T17:05:29.1750118Z   ninja: build stopped: subcommand failed.
+2026-12-18T17:05:29.1750826Z   
+2026-12-18T17:05:29.1751827Z   CMake Error at /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1087 (message):
+2026-12-18T17:05:29.1753076Z     Build step for spirv_headers failed: 1
+2026-12-18T17:05:29.1753878Z   Call Stack (most recent call first):
+2026-12-18T17:05:29.1755207Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216:EVAL:2 (__FetchContent_directPopulate)
+2026-12-18T17:05:29.1762035Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216 (cmake_language)
+2026-12-18T17:05:29.1763669Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1259 (FetchContent_Populate)
+2026-12-18T17:05:29.1765509Z     CMakeLists.txt:65 (FetchContent_MakeAvailable) : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 19.0.1
+2026-12-18T17:05:29.1767017Z   -- The CXX compiler identification is Clang 19.0.1
+2026-12-18T17:05:29.1767995Z   -- Detecting C compiler ABI info
+2026-12-18T17:05:29.1768688Z   -- Detecting C compiler ABI info - done
+2026-12-18T17:05:29.1770006Z   -- Check for working C compiler: /usr/local/lib/android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang - skipped
+2026-12-18T17:05:29.1771310Z   -- Detecting C compile features
+2026-12-18T17:05:29.1772009Z   -- Detecting C compile features - done
+2026-12-18T17:05:29.1772739Z   -- Detecting CXX compiler ABI info
+2026-12-18T17:05:29.1773436Z   -- Detecting CXX compiler ABI info - done
+2026-12-18T17:05:29.1774762Z   -- Check for working CXX compiler: /usr/local/lib/android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ - skipped
+2026-12-18T17:05:29.1776107Z   -- Detecting CXX compile features
+2026-12-18T17:05:29.1776807Z   -- Detecting CXX compile features - done
+2026-12-18T17:05:29.1777731Z   -- Configuring incomplete, errors occurred!
+2026-12-18T17:05:29.1779066Z   See also "/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/CMakeFiles/CMakeOutput.log".
+2026-12-18T17:05:29.1780420Z   
+2026-12-18T17:05:29.1781032Z   C++ build system [configure] failed while executing:
+2026-12-18T17:05:29.1781871Z       /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake \
+2026-12-18T17:05:29.1782836Z         -H/home/runner/work/NexoTransV/NexoTransV/core/speech/src/main/cpp \
+2026-12-18T17:05:29.1783859Z         -DCMAKE_SYSTEM_NAME=Android \
+2026-12-18T17:05:29.1784588Z         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+2026-12-18T17:05:29.1785311Z         -DCMAKE_SYSTEM_VERSION=24 \
+2026-12-18T17:05:29.1786008Z         -DANDROID_PLATFORM=android-24 \
+2026-12-18T17:05:29.1786694Z         -DANDROID_ABI=arm64-v8a \
+2026-12-18T17:05:29.1787363Z         -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a \
+2026-12-18T17:05:29.1788439Z         -DANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 \
+2026-12-18T17:05:29.1789546Z         -DCMAKE_ANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 \
+2026-12-18T17:05:29.1790860Z         -DCMAKE_TOOLCHAIN_FILE=/usr/local/lib/android/sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake \
+2026-12-18T17:05:29.1792204Z         -DCMAKE_MAKE_PROGRAM=/usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+2026-12-18T17:05:29.1793192Z         "-DCMAKE_CXX_FLAGS=-std=c++17 -fexceptions -frtti" \
+2026-12-18T17:05:29.1794682Z         -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/arm64-v8a \
+2026-12-18T17:05:29.1797122Z         -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/arm64-v8a \
+2026-12-18T17:05:29.1799041Z         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+2026-12-18T17:05:29.1800132Z         -B/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a \
+2026-12-18T17:05:29.1801179Z         -GNinja \
+2026-12-18T17:05:29.1801781Z         -DANDROID_STL=c++_shared \
+2026-12-18T17:05:29.1802485Z         -DNEXO_BUILD_FULL_ENGINES=ON
+2026-12-18T17:05:29.1803268Z     from /home/runner/work/NexoTransV/NexoTransV/core/speech
+2026-12-18T17:05:29.1804127Z   [1/9] Creating directories for 'spirv_headers-populate'
+2026-12-18T17:05:29.1805182Z   [1/9] Performing download step (download, verify and extract) for 'spirv_headers-populate'
+2026-12-18T17:05:29.1806179Z   -- Downloading...
+2026-12-18T17:05:29.1807965Z      dst='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1809625Z      timeout='none'
+2026-12-18T17:05:29.1810220Z      inactivity timeout='none'
+2026-12-18T17:05:29.1811244Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1812289Z   -- verifying file...
+2026-12-18T17:05:29.1813819Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1815367Z   -- SHA256 hash of
+2026-12-18T17:05:29.1816749Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1818477Z     does not match expected value
+2026-12-18T17:05:29.1819394Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1820566Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1821499Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1822489Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1823523Z   -- [download 2% complete]
+2026-12-18T17:05:29.1824120Z   -- [download 3% complete]
+2026-12-18T17:05:29.1824713Z   -- [download 6% complete]
+2026-12-18T17:05:29.1825311Z   -- [download 15% complete]
+2026-12-18T17:05:29.1825902Z   -- [download 21% complete]
+2026-12-18T17:05:29.1826500Z   -- [download 22% complete]
+2026-12-18T17:05:29.1827104Z   -- [download 33% complete]
+2026-12-18T17:05:29.1827894Z   -- [download 35% complete]
+2026-12-18T17:05:29.1832569Z   -- [download 36% complete]
+2026-12-18T17:05:29.1833223Z   -- [download 38% complete]
+2026-12-18T17:05:29.1833856Z   -- [download 40% complete]
+2026-12-18T17:05:29.1834494Z   -- [download 44% complete]
+2026-12-18T17:05:29.1835106Z   -- [download 45% complete]
+2026-12-18T17:05:29.1835722Z   -- [download 58% complete]
+2026-12-18T17:05:29.1836332Z   -- [download 67% complete]
+2026-12-18T17:05:29.1836924Z   -- [download 84% complete]
+2026-12-18T17:05:29.1837691Z   -- [download 88% complete]
+2026-12-18T17:05:29.1838317Z   -- [download 91% complete]
+2026-12-18T17:05:29.1838920Z   -- [download 100% complete]
+2026-12-18T17:05:29.1839522Z   -- verifying file...
+2026-12-18T17:05:29.1840978Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1842539Z   -- SHA256 hash of
+2026-12-18T17:05:29.1843931Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1845442Z     does not match expected value
+2026-12-18T17:05:29.1846566Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1847878Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1849008Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1849975Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1850984Z   -- [download 2% complete]
+2026-12-18T17:05:29.1851580Z   -- [download 7% complete]
+2026-12-18T17:05:29.1852169Z   -- [download 16% complete]
+2026-12-18T17:05:29.1852774Z   -- [download 18% complete]
+2026-12-18T17:05:29.1853404Z   -- [download 31% complete]
+2026-12-18T17:05:29.1854008Z   -- [download 33% complete]
+2026-12-18T17:05:29.1855657Z   -- [download 58% complete]
+2026-12-18T17:05:29.1856343Z   -- [download 61% complete]
+2026-12-18T17:05:29.1857029Z   -- [download 70% complete]
+2026-12-18T17:05:29.1857941Z   -- [download 71% complete]
+2026-12-18T17:05:29.1858645Z   -- [download 95% complete]
+2026-12-18T17:05:29.1859332Z   -- [download 100% complete]
+2026-12-18T17:05:29.1860026Z   -- verifying file...
+2026-12-18T17:05:29.1861587Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1863292Z   -- SHA256 hash of
+2026-12-18T17:05:29.1864766Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1866675Z     does not match expected value
+2026-12-18T17:05:29.1867825Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1869064Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1870075Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1871178Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1872332Z   -- [download 2% complete]
+2026-12-18T17:05:29.1872997Z   -- [download 3% complete]
+2026-12-18T17:05:29.1873655Z   -- [download 6% complete]
+2026-12-18T17:05:29.1874419Z   -- [download 7% complete]
+2026-12-18T17:05:29.1875149Z   -- [download 8% complete]
+2026-12-18T17:05:29.1875870Z   -- [download 10% complete]
+2026-12-18T17:05:29.1876562Z   -- [download 11% complete]
+2026-12-18T17:05:29.1877271Z   -- [download 16% complete]
+2026-12-18T17:05:29.1878218Z   -- [download 17% complete]
+2026-12-18T17:05:29.1878944Z   -- [download 19% complete]
+2026-12-18T17:05:29.1879658Z   -- [download 21% complete]
+2026-12-18T17:05:29.1880472Z   -- [download 22% complete]
+2026-12-18T17:05:29.1881199Z   -- [download 23% complete]
+2026-12-18T17:05:29.1881909Z   -- [download 24% complete]
+2026-12-18T17:05:29.1882631Z   -- [download 26% complete]
+2026-12-18T17:05:29.1883350Z   -- [download 27% complete]
+2026-12-18T17:05:29.1884061Z   -- [download 36% complete]
+2026-12-18T17:05:29.1884781Z   -- [download 47% complete]
+2026-12-18T17:05:29.1885426Z   -- [download 49% complete]
+2026-12-18T17:05:29.1886068Z   -- [download 58% complete]
+2026-12-18T17:05:29.1886728Z   -- [download 75% complete]
+2026-12-18T17:05:29.1887374Z   -- [download 82% complete]
+2026-12-18T17:05:29.1888352Z   -- [download 98% complete]
+2026-12-18T17:05:29.1888983Z   -- [download 100% complete]
+2026-12-18T17:05:29.1889607Z   -- verifying file...
+2026-12-18T17:05:29.1891082Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1892672Z   -- SHA256 hash of
+2026-12-18T17:05:29.1894091Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1895657Z     does not match expected value
+2026-12-18T17:05:29.1896592Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1898255Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1899420Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1900422Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1901465Z   -- [download 2% complete]
+2026-12-18T17:05:29.1902110Z   -- [download 3% complete]
+2026-12-18T17:05:29.1902724Z   -- [download 7% complete]
+2026-12-18T17:05:29.1903339Z   -- [download 9% complete]
+2026-12-18T17:05:29.1903967Z   -- [download 16% complete]
+2026-12-18T17:05:29.1904594Z   -- [download 20% complete]
+2026-12-18T17:05:29.1905200Z   -- [download 23% complete]
+2026-12-18T17:05:29.1905811Z   -- [download 36% complete]
+2026-12-18T17:05:29.1906410Z   -- [download 44% complete]
+2026-12-18T17:05:29.1907014Z   -- [download 46% complete]
+2026-12-18T17:05:29.1907816Z   -- [download 47% complete]
+2026-12-18T17:05:29.1908473Z   -- [download 48% complete]
+2026-12-18T17:05:29.1909078Z   -- [download 77% complete]
+2026-12-18T17:05:29.1909667Z   -- [download 96% complete]
+2026-12-18T17:05:29.1910274Z   -- [download 100% complete]
+2026-12-18T17:05:29.1910894Z   -- verifying file...
+2026-12-18T17:05:29.1917753Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1919210Z 44 actionable tasks: 32 executed, 12 from cache
+2026-12-18T17:05:29.1920043Z   -- SHA256 hash of
+2026-12-18T17:05:29.1920435Z Configuration cache entry stored.
+2026-12-18T17:05:29.1921985Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1923502Z     does not match expected value
+2026-12-18T17:05:29.1924384Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1925540Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1926427Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1927381Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.1928598Z   -- [download 2% complete]
+2026-12-18T17:05:29.1929272Z   -- [download 3% complete]
+2026-12-18T17:05:29.1929881Z   -- [download 6% complete]
+2026-12-18T17:05:29.1930504Z   -- [download 7% complete]
+2026-12-18T17:05:29.1931113Z   -- [download 9% complete]
+2026-12-18T17:05:29.1931712Z   -- [download 10% complete]
+2026-12-18T17:05:29.1932386Z   -- [download 15% complete]
+2026-12-18T17:05:29.1933076Z   -- [download 16% complete]
+2026-12-18T17:05:29.1933772Z   -- [download 23% complete]
+2026-12-18T17:05:29.1934440Z   -- [download 26% complete]
+2026-12-18T17:05:29.1935136Z   -- [download 31% complete]
+2026-12-18T17:05:29.1935856Z   -- [download 32% complete]
+2026-12-18T17:05:29.1936733Z   -- [download 34% complete]
+2026-12-18T17:05:29.1937709Z   -- [download 40% complete]
+2026-12-18T17:05:29.1938464Z   -- [download 48% complete]
+2026-12-18T17:05:29.1939204Z   -- [download 49% complete]
+2026-12-18T17:05:29.1939909Z   -- [download 70% complete]
+2026-12-18T17:05:29.1940613Z   -- [download 94% complete]
+2026-12-18T17:05:29.1941334Z   -- [download 96% complete]
+2026-12-18T17:05:29.1942048Z   -- [download 100% complete]
+2026-12-18T17:05:29.1942768Z   -- verifying file...
+2026-12-18T17:05:29.1944346Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.1946037Z   -- SHA256 hash of
+2026-12-18T17:05:29.1947474Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.1949300Z     does not match expected value
+2026-12-18T17:05:29.1950511Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1951729Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.1952928Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.1954360Z   CMake Error at spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake:170 (message):
+2026-12-18T17:05:29.1955823Z     Each download failed!
+2026-12-18T17:05:29.1956419Z   
+2026-12-18T17:05:29.1956947Z       
+2026-12-18T17:05:29.1957461Z       
+2026-12-18T17:05:29.1958186Z   
+2026-12-18T17:05:29.1958728Z   
+2026-12-18T17:05:29.1961145Z   FAILED: spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download 
+2026-12-18T17:05:29.1971540Z   cd /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/verify-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/extract-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -E touch /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download
+2026-12-18T17:05:29.1980716Z   ninja: build stopped: subcommand failed.
+2026-12-18T17:05:29.1981431Z   
+2026-12-18T17:05:29.1982405Z   CMake Error at /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1087 (message):
+2026-12-18T17:05:29.1983576Z     Build step for spirv_headers failed: 1
+2026-12-18T17:05:29.1984304Z   Call Stack (most recent call first):
+2026-12-18T17:05:29.1985529Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216:EVAL:2 (__FetchContent_directPopulate)
+2026-12-18T17:05:29.1987143Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216 (cmake_language)
+2026-12-18T17:05:29.1988909Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1259 (FetchContent_Populate)
+2026-12-18T17:05:29.1990183Z     CMakeLists.txt:65 (FetchContent_MakeAvailable)
+2026-12-18T17:05:29.1991371Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:271)
+2026-12-18T17:05:29.1993100Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt$executeProcess$1.invoke(ExecuteProcess.kt:98)
+2026-12-18T17:05:29.1994882Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt$executeProcess$1.invoke(ExecuteProcess.kt:96)
+2026-12-18T17:05:29.1996504Z   	at com.android.build.gradle.internal.cxx.timing.TimingEnvironmentKt.time(TimingEnvironment.kt:28)
+2026-12-18T17:05:29.1998341Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.executeProcess(ExecuteProcess.kt:96)
+2026-12-18T17:05:29.2000115Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.executeProcess$default(ExecuteProcess.kt:73)
+2026-12-18T17:05:29.2001928Z   	at com.android.build.gradle.tasks.CmakeQueryMetadataGenerator.executeProcess(CmakeFileApiMetadataGenerator.kt:55)
+2026-12-18T17:05:29.2004275Z   	at com.android.build.gradle.tasks.ExternalNativeJsonGenerator$configureOneAbi$1$1$3.invoke(ExternalNativeJsonGenerator.kt:225)
+2026-12-18T17:05:29.2006422Z   	at com.android.build.gradle.tasks.ExternalNativeJsonGenerator$configureOneAbi$1$1$3.invoke(ExternalNativeJsonGenerator.kt:225)
+2026-12-18T17:05:29.2008396Z   	at com.android.build.gradle.internal.cxx.timing.TimingEnvironmentKt.time(TimingEnvironment.kt:28)
+2026-12-18T17:05:29.2010129Z   	at com.android.build.gradle.tasks.ExternalNativeJsonGenerator.configureOneAbi(ExternalNativeJsonGenerator.kt:225)
+2026-12-18T17:05:29.2011942Z   	at com.android.build.gradle.tasks.ExternalNativeJsonGenerator.configure(ExternalNativeJsonGenerator.kt:107)
+2026-12-18T17:05:29.2013696Z   	at com.android.build.gradle.tasks.ExternalNativeBuildJsonTask.doTaskAction(ExternalNativeBuildJsonTask.kt:76)
+2026-12-18T17:05:29.2015529Z   	at com.android.build.gradle.internal.tasks.UnsafeOutputsTask$taskAction$$inlined$recordTaskAction$1.invoke(BaseTask.kt:71)
+2026-12-18T17:05:29.2017118Z   	at com.android.build.gradle.internal.tasks.Blocks.recordSpan(Blocks.java:51)
+2026-12-18T17:05:29.2018700Z   	at com.android.build.gradle.internal.tasks.UnsafeOutputsTask.taskAction(UnsafeOutputsTask.kt:72)
+2026-12-18T17:05:29.2021124Z   	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+2026-12-18T17:05:29.2022631Z   	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+2026-12-18T17:05:29.2023786Z   	at org.gradle.internal.reflect.JavaMethod.invoke(JavaMethod.java:125)
+2026-12-18T17:05:29.2025333Z   	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.doExecute(StandardTaskAction.java:58)
+2026-12-18T17:05:29.2027021Z   	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:51)
+2026-12-18T17:05:29.2028851Z   	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:29)
+2026-12-18T17:05:29.2030364Z   	at org.gradle.api.internal.tasks.execution.TaskExecution$3.run(TaskExecution.java:259)
+2026-12-18T17:05:29.2031913Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:29)
+2026-12-18T17:05:29.2033688Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:26)
+2026-12-18T17:05:29.2035433Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+2026-12-18T17:05:29.2037143Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.2039116Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+2026-12-18T17:05:29.2040873Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.2042543Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:47)
+2026-12-18T17:05:29.2044123Z   	at org.gradle.api.internal.tasks.execution.TaskExecution.executeAction(TaskExecution.java:244)
+2026-12-18T17:05:29.2045713Z   	at org.gradle.api.internal.tasks.execution.TaskExecution.executeActions(TaskExecution.java:227)
+2026-12-18T17:05:29.2047427Z   	at org.gradle.api.internal.tasks.execution.TaskExecution.executeWithPreviousOutputFiles(TaskExecution.java:210)
+2026-12-18T17:05:29.2049266Z   	at org.gradle.api.internal.tasks.execution.TaskExecution.execute(TaskExecution.java:176)
+2026-12-18T17:05:29.2050669Z   	at org.gradle.internal.execution.steps.ExecuteStep.executeInternal(ExecuteStep.java:110)
+2026-12-18T17:05:29.2052105Z   	at org.gradle.internal.execution.steps.ExecuteStep.access$000(ExecuteStep.java:47)
+2026-12-18T17:05:29.2059041Z   	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:64)
+2026-12-18T17:05:29.2068640Z   	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:61)
+2026-12-18T17:05:29.2072128Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+2026-12-18T17:05:29.2076231Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+2026-12-18T17:05:29.2078698Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+2026-12-18T17:05:29.2080914Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.2082751Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+2026-12-18T17:05:29.2084512Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.2086322Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+2026-12-18T17:05:29.2088139Z   	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:61)
+2026-12-18T17:05:29.2089713Z   	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:47)
+2026-12-18T17:05:29.2091254Z   	at org.gradle.internal.execution.steps.CancelExecutionStep.execute(CancelExecutionStep.java:42)
+2026-12-18T17:05:29.2092793Z   	at org.gradle.internal.execution.steps.TimeoutStep.executeWithoutTimeout(TimeoutStep.java:75)
+2026-12-18T17:05:29.2094321Z   	at org.gradle.internal.execution.steps.TimeoutStep.execute(TimeoutStep.java:55)
+2026-12-18T17:05:29.2095931Z   	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:51)
+2026-12-18T17:05:29.2097968Z   	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:29)
+2026-12-18T17:05:29.2100095Z   	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:70)
+2026-12-18T17:05:29.2102151Z   	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:40)
+2026-12-18T17:05:29.2103913Z   	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-18T17:05:29.2105495Z   	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:62)
+2026-12-18T17:05:29.2107359Z   	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:27)
+2026-12-18T17:05:29.2109709Z   	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:69)
+2026-12-18T17:05:29.2111926Z   	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:46)
+2026-12-18T17:05:29.2113881Z   	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:39)
+2026-12-18T17:05:29.2115705Z   	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:28)
+2026-12-18T17:05:29.2117239Z   	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-18T17:05:29.2119252Z   	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:192)
+2026-12-18T17:05:29.2120894Z   	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$1(BuildCacheStep.java:76)
+2026-12-18T17:05:29.2122078Z   	at org.gradle.internal.Either$Right.fold(Either.java:176)
+2026-12-18T17:05:29.2123177Z   	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
+2026-12-18T17:05:29.2124524Z   	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:74)
+2026-12-18T17:05:29.2125970Z   	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:49)
+2026-12-18T17:05:29.2128257Z   	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:46)
+2026-12-18T17:05:29.2130115Z   	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:35)
+2026-12-18T17:05:29.2132239Z   	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:75)
+2026-12-18T17:05:29.2133934Z   	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:53)
+2026-12-18T17:05:29.2135320Z   	at java.base/java.util.Optional.orElseGet(Optional.java:364)
+2026-12-18T17:05:29.2136620Z   	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:53)
+2026-12-18T17:05:29.2138559Z   	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:35)
+2026-12-18T17:05:29.2140538Z   	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
+2026-12-18T17:05:29.2142880Z   	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
+2026-12-18T17:05:29.2145342Z   	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:49)
+2026-12-18T17:05:29.2147924Z   	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:27)
+2026-12-18T17:05:29.2150180Z   	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:71)
+2026-12-18T17:05:29.2152296Z   	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:39)
+2026-12-18T17:05:29.2154474Z   	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:63)
+2026-12-18T17:05:29.2156160Z   	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:34)
+2026-12-18T17:05:29.2157994Z   	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-18T17:05:29.2159323Z   	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:64)
+2026-12-18T17:05:29.2160694Z   	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:42)
+2026-12-18T17:05:29.2162482Z   	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:77)
+2026-12-18T17:05:29.2164846Z   	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:46)
+2026-12-18T17:05:29.2167106Z   	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.executeWithNonEmptySources(AbstractSkipEmptyWorkStep.java:133)
+2026-12-18T17:05:29.2169553Z   	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:59)
+2026-12-18T17:05:29.2171377Z   	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:36)
+2026-12-18T17:05:29.2173415Z   	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+2026-12-18T17:05:29.2175437Z   	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:36)
+2026-12-18T17:05:29.2177418Z   	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:23)
+2026-12-18T17:05:29.2179475Z   	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:77)
+2026-12-18T17:05:29.2181447Z   	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:43)
+2026-12-18T17:05:29.2182983Z   	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-18T17:05:29.2184565Z   	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$execute$0(AssignMutableWorkspaceStep.java:35)
+2026-12-18T17:05:29.2186472Z   	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:305)
+2026-12-18T17:05:29.2188526Z   	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:31)
+2026-12-18T17:05:29.2190318Z   	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:22)
+2026-12-18T17:05:29.2192221Z   	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+2026-12-18T17:05:29.2193767Z   	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+2026-12-18T17:05:29.2195726Z   	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+2026-12-18T17:05:29.2197394Z   	at java.base/java.util.Optional.orElseGet(Optional.java:364)
+2026-12-18T17:05:29.2199228Z   	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+2026-12-18T17:05:29.2201362Z   	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+2026-12-18T17:05:29.2203233Z   	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+2026-12-18T17:05:29.2204707Z   	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+2026-12-18T17:05:29.2206163Z   	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:44)
+2026-12-18T17:05:29.2207460Z   	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:31)
+2026-12-18T17:05:29.2209151Z   	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:68)
+2026-12-18T17:05:29.2210931Z   	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:132)
+2026-12-18T17:05:29.2212922Z   	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+2026-12-18T17:05:29.2215000Z   	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+2026-12-18T17:05:29.2217208Z   	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+2026-12-18T17:05:29.2219410Z   	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+2026-12-18T17:05:29.2221470Z   	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+2026-12-18T17:05:29.2223294Z   	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+2026-12-18T17:05:29.2225176Z   	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+2026-12-18T17:05:29.2227038Z   	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+2026-12-18T17:05:29.2229119Z   	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+2026-12-18T17:05:29.2230759Z   	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+2026-12-18T17:05:29.2232649Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+2026-12-18T17:05:29.2234778Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+2026-12-18T17:05:29.2236817Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+2026-12-18T17:05:29.2239083Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.2240865Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+2026-12-18T17:05:29.2242796Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.2244575Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+2026-12-18T17:05:29.2246272Z   	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+2026-12-18T17:05:29.2248210Z   	at org.gradle.execution.plan.DefaultNodeExecutor.executeLocalTaskNode(DefaultNodeExecutor.java:55)
+2026-12-18T17:05:29.2249693Z   	at org.gradle.execution.plan.DefaultNodeExecutor.execute(DefaultNodeExecutor.java:34)
+2026-12-18T17:05:29.2251450Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:355)
+2026-12-18T17:05:29.2253469Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:343)
+2026-12-18T17:05:29.2255734Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:339)
+2026-12-18T17:05:29.2257850Z   	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:84)
+2026-12-18T17:05:29.2259786Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:339)
+2026-12-18T17:05:29.2261942Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:328)
+2026-12-18T17:05:29.2263976Z   	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+2026-12-18T17:05:29.2265512Z   	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+2026-12-18T17:05:29.2267047Z   	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+2026-12-18T17:05:29.2268853Z   	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+2026-12-18T17:05:29.2270343Z   	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+2026-12-18T17:05:29.2271747Z   	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+2026-12-18T17:05:29.2272850Z   	at java.base/java.lang.Thread.run(Thread.java:1583)
+2026-12-18T17:05:29.2281397Z   Caused by: com.android.ide.common.process.ProcessException: Error while executing process /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake with arguments {-H/home/runner/work/NexoTransV/NexoTransV/core/speech/src/main/cpp -DCMAKE_SYSTEM_NAME=Android -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_SYSTEM_VERSION=24 -DANDROID_PLATFORM=android-24 -DANDROID_ABI=arm64-v8a -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a -DANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 -DCMAKE_ANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 -DCMAKE_TOOLCHAIN_FILE=/usr/local/lib/android/sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake -DCMAKE_MAKE_PROGRAM=/usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja -DCMAKE_CXX_FLAGS=-std=c++17 -fexceptions -frtti -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/arm64-v8a -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/arm64-v8a -DCMAKE_BUILD_TYPE=RelWithDebInfo -B/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/arm64-v8a -GNinja -DANDROID_STL=c++_shared -DNEXO_BUILD_FULL_ENGINES=ON}
+2026-12-18T17:05:29.2290767Z   	at com.android.build.gradle.internal.process.GradleProcessResult.buildProcessException(GradleProcessResult.java:73)
+2026-12-18T17:05:29.2293118Z   	at com.android.build.gradle.internal.process.GradleProcessResult.assertNormalExitValue(GradleProcessResult.java:48)
+2026-12-18T17:05:29.2295094Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:258)
+2026-12-18T17:05:29.2296124Z   	... 145 more
+2026-12-18T17:05:29.2297476Z   Caused by: org.gradle.process.ProcessExecutionException: Process 'command '/usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake'' finished with non-zero exit value 1
+2026-12-18T17:05:29.2299527Z   	at org.gradle.process.internal.DefaultExecHandle$ExecResultImpl.assertNormalExitValue(DefaultExecHandle.java:454)
+2026-12-18T17:05:29.2301142Z   	at com.android.build.gradle.internal.process.GradleProcessResult.assertNormalExitValue(GradleProcessResult.java:46)
+2026-12-18T17:05:29.2302202Z   	... 146 more
+2026-12-18T17:05:29.2302416Z 
+2026-12-18T17:05:29.2302425Z 
+2026-12-18T17:05:29.2302574Z * Try:
+2026-12-18T17:05:29.2302992Z > Run with --stacktrace option to get the stack trace.
+2026-12-18T17:05:29.2303638Z > Run with --info or --debug option to get more log output.
+2026-12-18T17:05:29.2304439Z > Run with --scan to get full insights from a Build Scan (powered by Develocity).
+2026-12-18T17:05:29.2305202Z > Get more help at https://help.gradle.org.
+2026-12-18T17:05:29.2305782Z ==============================================================================
+2026-12-18T17:05:29.2306195Z 
+2026-12-18T17:05:29.2306395Z 2: Task failed with an exception.
+2026-12-18T17:05:29.2306838Z -----------
+2026-12-18T17:05:29.2307196Z * What went wrong:
+2026-12-18T17:05:29.2307968Z Execution failed for task ':core:speech:configureCMakeRelWithDebInfo[x86_64]'.
+2026-12-18T17:05:29.2309543Z > [CXX1429] error when building with cmake using /home/runner/work/NexoTransV/NexoTransV/core/speech/src/main/cpp/CMakeLists.txt: -- The C compiler identification is Clang 19.0.1
+2026-12-18T17:05:29.2310975Z   -- The CXX compiler identification is Clang 19.0.1
+2026-12-18T17:05:29.2311563Z   -- Detecting C compiler ABI info
+2026-12-18T17:05:29.2312059Z   -- Detecting C compiler ABI info - done
+2026-12-18T17:05:29.2313140Z   -- Check for working C compiler: /usr/local/lib/android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang - skipped
+2026-12-18T17:05:29.2314215Z   -- Detecting C compile features
+2026-12-18T17:05:29.2314682Z   -- Detecting C compile features - done
+2026-12-18T17:05:29.2315179Z   -- Detecting CXX compiler ABI info
+2026-12-18T17:05:29.2315673Z   -- Detecting CXX compiler ABI info - done
+2026-12-18T17:05:29.2316745Z   -- Check for working CXX compiler: /usr/local/lib/android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ - skipped
+2026-12-18T17:05:29.2320606Z   -- Detecting CXX compile features
+2026-12-18T17:05:29.2321143Z   -- Detecting CXX compile features - done
+2026-12-18T17:05:29.2321681Z   -- Configuring incomplete, errors occurred!
+2026-12-18T17:05:29.2322751Z   See also "/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/CMakeFiles/CMakeOutput.log".
+2026-12-18T17:05:29.2323752Z   
+2026-12-18T17:05:29.2324154Z   C++ build system [configure] failed while executing:
+2026-12-18T17:05:29.2324759Z       /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake \
+2026-12-18T17:05:29.2325616Z         -H/home/runner/work/NexoTransV/NexoTransV/core/speech/src/main/cpp \
+2026-12-18T17:05:29.2326296Z         -DCMAKE_SYSTEM_NAME=Android \
+2026-12-18T17:05:29.2326789Z         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+2026-12-18T17:05:29.2327283Z         -DCMAKE_SYSTEM_VERSION=24 \
+2026-12-18T17:05:29.2358059Z         -DANDROID_PLATFORM=android-24 \
+2026-12-18T17:05:29.2358697Z         -DANDROID_ABI=x86_64 \
+2026-12-18T17:05:29.2359166Z         -DCMAKE_ANDROID_ARCH_ABI=x86_64 \
+2026-12-18T17:05:29.2359788Z         -DANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 \
+2026-12-18T17:05:29.2360576Z         -DCMAKE_ANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 \
+2026-12-18T17:05:29.2361908Z         -DCMAKE_TOOLCHAIN_FILE=/usr/local/lib/android/sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake \
+2026-12-18T17:05:29.2363153Z         -DCMAKE_MAKE_PROGRAM=/usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+2026-12-18T17:05:29.2363914Z         "-DCMAKE_CXX_FLAGS=-std=c++17 -fexceptions -frtti" \
+2026-12-18T17:05:29.2365153Z         -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/x86_64 \
+2026-12-18T17:05:29.2367050Z         -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/x86_64 \
+2026-12-18T17:05:29.2368470Z         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+2026-12-18T17:05:29.2369327Z         -B/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64 \
+2026-12-18T17:05:29.2370165Z         -GNinja \
+2026-12-18T17:05:29.2370565Z         -DANDROID_STL=c++_shared \
+2026-12-18T17:05:29.2371059Z         -DNEXO_BUILD_FULL_ENGINES=ON
+2026-12-18T17:05:29.2371638Z     from /home/runner/work/NexoTransV/NexoTransV/core/speech
+2026-12-18T17:05:29.2372343Z   [1/9] Creating directories for 'spirv_headers-populate'
+2026-12-18T17:05:29.2373218Z   [1/9] Performing download step (download, verify and extract) for 'spirv_headers-populate'
+2026-12-18T17:05:29.2373992Z   -- Downloading...
+2026-12-18T17:05:29.2375203Z      dst='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2376466Z      timeout='none'
+2026-12-18T17:05:29.2376843Z      inactivity timeout='none'
+2026-12-18T17:05:29.2407865Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2408867Z   -- verifying file...
+2026-12-18T17:05:29.2410202Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2411649Z   -- SHA256 hash of
+2026-12-18T17:05:29.2412907Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2414323Z     does not match expected value
+2026-12-18T17:05:29.2415077Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2416115Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2416907Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2417963Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2418887Z   -- [download 2% complete]
+2026-12-18T17:05:29.2419314Z   -- [download 3% complete]
+2026-12-18T17:05:29.2419748Z   -- [download 6% complete]
+2026-12-18T17:05:29.2420204Z   -- [download 7% complete]
+2026-12-18T17:05:29.2420652Z   -- [download 9% complete]
+2026-12-18T17:05:29.2421100Z   -- [download 15% complete]
+2026-12-18T17:05:29.2421563Z   -- [download 16% complete]
+2026-12-18T17:05:29.2422014Z   -- [download 17% complete]
+2026-12-18T17:05:29.2422477Z   -- [download 23% complete]
+2026-12-18T17:05:29.2422928Z   -- [download 24% complete]
+2026-12-18T17:05:29.2423379Z   -- [download 26% complete]
+2026-12-18T17:05:29.2423848Z   -- [download 32% complete]
+2026-12-18T17:05:29.2424289Z   -- [download 34% complete]
+2026-12-18T17:05:29.2424735Z   -- [download 47% complete]
+2026-12-18T17:05:29.2425201Z   -- [download 49% complete]
+2026-12-18T17:05:29.2425676Z   -- [download 50% complete]
+2026-12-18T17:05:29.2426126Z   -- [download 67% complete]
+2026-12-18T17:05:29.2426597Z   -- [download 70% complete]
+2026-12-18T17:05:29.2427046Z   -- [download 71% complete]
+2026-12-18T17:05:29.2427476Z   -- [download 95% complete]
+2026-12-18T17:05:29.2428200Z   -- [download 99% complete]
+2026-12-18T17:05:29.2429028Z   -- [download 100% complete]
+2026-12-18T17:05:29.2429492Z   -- verifying file...
+2026-12-18T17:05:29.2430776Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2489517Z   -- SHA256 hash of
+2026-12-18T17:05:29.2490737Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2492050Z     does not match expected value
+2026-12-18T17:05:29.2492758Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2493750Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2494502Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2495330Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2496210Z   -- [download 2% complete]
+2026-12-18T17:05:29.2496649Z   -- [download 7% complete]
+2026-12-18T17:05:29.2497095Z   -- [download 17% complete]
+2026-12-18T17:05:29.2497731Z   -- [download 18% complete]
+2026-12-18T17:05:29.2498173Z   -- [download 31% complete]
+2026-12-18T17:05:29.2498594Z   -- [download 32% complete]
+2026-12-18T17:05:29.2499014Z   -- [download 37% complete]
+2026-12-18T17:05:29.2499426Z   -- [download 61% complete]
+2026-12-18T17:05:29.2499861Z   -- [download 64% complete]
+2026-12-18T17:05:29.2500283Z   -- [download 92% complete]
+2026-12-18T17:05:29.2500704Z   -- [download 100% complete]
+2026-12-18T17:05:29.2501142Z   -- verifying file...
+2026-12-18T17:05:29.2502404Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2503702Z   -- SHA256 hash of
+2026-12-18T17:05:29.2504920Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2506250Z     does not match expected value
+2026-12-18T17:05:29.2506954Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2508111Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2508838Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2509640Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2510495Z   -- [download 0% complete]
+2026-12-18T17:05:29.2510919Z   -- [download 2% complete]
+2026-12-18T17:05:29.2511335Z   -- [download 3% complete]
+2026-12-18T17:05:29.2511765Z   -- [download 7% complete]
+2026-12-18T17:05:29.2512175Z   -- [download 9% complete]
+2026-12-18T17:05:29.2512598Z   -- [download 16% complete]
+2026-12-18T17:05:29.2513034Z   -- [download 17% complete]
+2026-12-18T17:05:29.2513467Z   -- [download 18% complete]
+2026-12-18T17:05:29.2513887Z   -- [download 23% complete]
+2026-12-18T17:05:29.2514313Z   -- [download 24% complete]
+2026-12-18T17:05:29.2514732Z   -- [download 26% complete]
+2026-12-18T17:05:29.2515151Z   -- [download 33% complete]
+2026-12-18T17:05:29.2515564Z   -- [download 47% complete]
+2026-12-18T17:05:29.2515975Z   -- [download 49% complete]
+2026-12-18T17:05:29.2516386Z   -- [download 54% complete]
+2026-12-18T17:05:29.2516803Z   -- [download 70% complete]
+2026-12-18T17:05:29.2517218Z   -- [download 95% complete]
+2026-12-18T17:05:29.2538097Z   -- [download 100% complete]
+2026-12-18T17:05:29.2538621Z   -- verifying file...
+2026-12-18T17:05:29.2539925Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2541291Z   -- SHA256 hash of
+2026-12-18T17:05:29.2542496Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2544136Z     does not match expected value
+2026-12-18T17:05:29.2545145Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2546131Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2546869Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2547891Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2548829Z   -- [download 2% complete]
+2026-12-18T17:05:29.2549294Z   -- [download 3% complete]
+2026-12-18T17:05:29.2549725Z   -- [download 7% complete]
+2026-12-18T17:05:29.2550154Z   -- [download 9% complete]
+2026-12-18T17:05:29.2550585Z   -- [download 10% complete]
+2026-12-18T17:05:29.2551033Z   -- [download 16% complete]
+2026-12-18T17:05:29.2551467Z   -- [download 23% complete]
+2026-12-18T17:05:29.2551926Z   -- [download 24% complete]
+2026-12-18T17:05:29.2552360Z   -- [download 26% complete]
+2026-12-18T17:05:29.2552790Z   -- [download 34% complete]
+2026-12-18T17:05:29.2553235Z   -- [download 40% complete]
+2026-12-18T17:05:29.2553665Z   -- [download 42% complete]
+2026-12-18T17:05:29.2554082Z   -- [download 54% complete]
+2026-12-18T17:05:29.2554508Z   -- [download 56% complete]
+2026-12-18T17:05:29.2554970Z   -- [download 58% complete]
+2026-12-18T17:05:29.2555381Z   -- [download 68% complete]
+2026-12-18T17:05:29.2555805Z   -- [download 92% complete]
+2026-12-18T17:05:29.2556235Z   -- [download 100% complete]
+2026-12-18T17:05:29.2556674Z   -- verifying file...
+2026-12-18T17:05:29.2558179Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2559547Z   -- SHA256 hash of
+2026-12-18T17:05:29.2560732Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2562085Z     does not match expected value
+2026-12-18T17:05:29.2562828Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2563782Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2564565Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2565377Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2566223Z   -- [download 2% complete]
+2026-12-18T17:05:29.2566649Z   -- [download 3% complete]
+2026-12-18T17:05:29.2567058Z   -- [download 7% complete]
+2026-12-18T17:05:29.2597787Z   -- [download 9% complete]
+2026-12-18T17:05:29.2598396Z   -- [download 16% complete]
+2026-12-18T17:05:29.2598868Z   -- [download 23% complete]
+2026-12-18T17:05:29.2599317Z   -- [download 36% complete]
+2026-12-18T17:05:29.2599764Z   -- [download 44% complete]
+2026-12-18T17:05:29.2600203Z   -- [download 76% complete]
+2026-12-18T17:05:29.2600614Z   -- [download 92% complete]
+2026-12-18T17:05:29.2601034Z   -- [download 100% complete]
+2026-12-18T17:05:29.2601467Z   -- verifying file...
+2026-12-18T17:05:29.2602735Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2604089Z   -- SHA256 hash of
+2026-12-18T17:05:29.2605265Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2606595Z     does not match expected value
+2026-12-18T17:05:29.2607320Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2608513Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2609252Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2610755Z   CMake Error at spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake:170 (message):
+2026-12-18T17:05:29.2612254Z     Each download failed!
+2026-12-18T17:05:29.2612660Z   
+2026-12-18T17:05:29.2612971Z       
+2026-12-18T17:05:29.2613290Z       
+2026-12-18T17:05:29.2613585Z   
+2026-12-18T17:05:29.2613878Z   
+2026-12-18T17:05:29.2616073Z   FAILED: spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download 
+2026-12-18T17:05:29.2656111Z   cd /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/verify-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/extract-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -E touch /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download
+2026-12-18T17:05:29.2664466Z   ninja: build stopped: subcommand failed.
+2026-12-18T17:05:29.2665001Z   
+2026-12-18T17:05:29.2665820Z   CMake Error at /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1087 (message):
+2026-12-18T17:05:29.2666832Z     Build step for spirv_headers failed: 1
+2026-12-18T17:05:29.2713030Z   Call Stack (most recent call first):
+2026-12-18T17:05:29.2714135Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216:EVAL:2 (__FetchContent_directPopulate)
+2026-12-18T17:05:29.2715588Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216 (cmake_language)
+2026-12-18T17:05:29.2716921Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1259 (FetchContent_Populate)
+2026-12-18T17:05:29.2718767Z     CMakeLists.txt:65 (FetchContent_MakeAvailable) : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 19.0.1
+2026-12-18T17:05:29.2720055Z   -- The CXX compiler identification is Clang 19.0.1
+2026-12-18T17:05:29.2720641Z   -- Detecting C compiler ABI info
+2026-12-18T17:05:29.2721142Z   -- Detecting C compiler ABI info - done
+2026-12-18T17:05:29.2722216Z   -- Check for working C compiler: /usr/local/lib/android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang - skipped
+2026-12-18T17:05:29.2723285Z   -- Detecting C compile features
+2026-12-18T17:05:29.2723782Z   -- Detecting C compile features - done
+2026-12-18T17:05:29.2724310Z   -- Detecting CXX compiler ABI info
+2026-12-18T17:05:29.2724821Z   -- Detecting CXX compiler ABI info - done
+2026-12-18T17:05:29.2725912Z   -- Check for working CXX compiler: /usr/local/lib/android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ - skipped
+2026-12-18T17:05:29.2727008Z   -- Detecting CXX compile features
+2026-12-18T17:05:29.2727511Z   -- Detecting CXX compile features - done
+2026-12-18T17:05:29.2728240Z   -- Configuring incomplete, errors occurred!
+2026-12-18T17:05:29.2729312Z   See also "/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/CMakeFiles/CMakeOutput.log".
+2026-12-18T17:05:29.2730627Z   
+2026-12-18T17:05:29.2731250Z   C++ build system [configure] failed while executing:
+2026-12-18T17:05:29.2731918Z       /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake \
+2026-12-18T17:05:29.2732690Z         -H/home/runner/work/NexoTransV/NexoTransV/core/speech/src/main/cpp \
+2026-12-18T17:05:29.2733389Z         -DCMAKE_SYSTEM_NAME=Android \
+2026-12-18T17:05:29.2733893Z         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+2026-12-18T17:05:29.2734394Z         -DCMAKE_SYSTEM_VERSION=24 \
+2026-12-18T17:05:29.2734875Z         -DANDROID_PLATFORM=android-24 \
+2026-12-18T17:05:29.2735370Z         -DANDROID_ABI=x86_64 \
+2026-12-18T17:05:29.2735822Z         -DCMAKE_ANDROID_ARCH_ABI=x86_64 \
+2026-12-18T17:05:29.2736436Z         -DANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 \
+2026-12-18T17:05:29.2737218Z         -DCMAKE_ANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 \
+2026-12-18T17:05:29.2760635Z         -DCMAKE_TOOLCHAIN_FILE=/usr/local/lib/android/sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake \
+2026-12-18T17:05:29.2761857Z         -DCMAKE_MAKE_PROGRAM=/usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+2026-12-18T17:05:29.2762711Z         "-DCMAKE_CXX_FLAGS=-std=c++17 -fexceptions -frtti" \
+2026-12-18T17:05:29.2764082Z         -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/x86_64 \
+2026-12-18T17:05:29.2766045Z         -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/x86_64 \
+2026-12-18T17:05:29.2767379Z         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+2026-12-18T17:05:29.2768528Z         -B/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64 \
+2026-12-18T17:05:29.2769331Z         -GNinja \
+2026-12-18T17:05:29.2769713Z         -DANDROID_STL=c++_shared \
+2026-12-18T17:05:29.2770205Z         -DNEXO_BUILD_FULL_ENGINES=ON
+2026-12-18T17:05:29.2770782Z     from /home/runner/work/NexoTransV/NexoTransV/core/speech
+2026-12-18T17:05:29.2771470Z   [1/9] Creating directories for 'spirv_headers-populate'
+2026-12-18T17:05:29.2772301Z   [1/9] Performing download step (download, verify and extract) for 'spirv_headers-populate'
+2026-12-18T17:05:29.2773104Z   -- Downloading...
+2026-12-18T17:05:29.2774285Z      dst='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2775516Z      timeout='none'
+2026-12-18T17:05:29.2775894Z      inactivity timeout='none'
+2026-12-18T17:05:29.2776712Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2777759Z   -- verifying file...
+2026-12-18T17:05:29.2779006Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2780376Z   -- SHA256 hash of
+2026-12-18T17:05:29.2781701Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2783042Z     does not match expected value
+2026-12-18T17:05:29.2783781Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2784790Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2785549Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2786381Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2787272Z   -- [download 2% complete]
+2026-12-18T17:05:29.2787977Z   -- [download 3% complete]
+2026-12-18T17:05:29.2788422Z   -- [download 6% complete]
+2026-12-18T17:05:29.2789202Z   -- [download 7% complete]
+2026-12-18T17:05:29.2789637Z   -- [download 9% complete]
+2026-12-18T17:05:29.2790063Z   -- [download 15% complete]
+2026-12-18T17:05:29.2790734Z   -- [download 16% complete]
+2026-12-18T17:05:29.2791181Z   -- [download 17% complete]
+2026-12-18T17:05:29.2791634Z   -- [download 23% complete]
+2026-12-18T17:05:29.2792074Z   -- [download 24% complete]
+2026-12-18T17:05:29.2792518Z   -- [download 26% complete]
+2026-12-18T17:05:29.2792954Z   -- [download 32% complete]
+2026-12-18T17:05:29.2793385Z   -- [download 34% complete]
+2026-12-18T17:05:29.2793817Z   -- [download 47% complete]
+2026-12-18T17:05:29.2794253Z   -- [download 49% complete]
+2026-12-18T17:05:29.2794682Z   -- [download 50% complete]
+2026-12-18T17:05:29.2795120Z   -- [download 67% complete]
+2026-12-18T17:05:29.2795543Z   -- [download 70% complete]
+2026-12-18T17:05:29.2795956Z   -- [download 71% complete]
+2026-12-18T17:05:29.2796373Z   -- [download 95% complete]
+2026-12-18T17:05:29.2796783Z   -- [download 99% complete]
+2026-12-18T17:05:29.2797200Z   -- [download 100% complete]
+2026-12-18T17:05:29.2797818Z   -- verifying file...
+2026-12-18T17:05:29.2799095Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2800435Z   -- SHA256 hash of
+2026-12-18T17:05:29.2801634Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2802989Z     does not match expected value
+2026-12-18T17:05:29.2803718Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2804702Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2805437Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2806246Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2807117Z   -- [download 2% complete]
+2026-12-18T17:05:29.2807773Z   -- [download 7% complete]
+2026-12-18T17:05:29.2808226Z   -- [download 17% complete]
+2026-12-18T17:05:29.2808677Z   -- [download 18% complete]
+2026-12-18T17:05:29.2809120Z   -- [download 31% complete]
+2026-12-18T17:05:29.2809544Z   -- [download 32% complete]
+2026-12-18T17:05:29.2809956Z   -- [download 37% complete]
+2026-12-18T17:05:29.2810381Z   -- [download 61% complete]
+2026-12-18T17:05:29.2810816Z   -- [download 64% complete]
+2026-12-18T17:05:29.2811233Z   -- [download 92% complete]
+2026-12-18T17:05:29.2811643Z   -- [download 100% complete]
+2026-12-18T17:05:29.2812076Z   -- verifying file...
+2026-12-18T17:05:29.2813355Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2814716Z   -- SHA256 hash of
+2026-12-18T17:05:29.2815933Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2817263Z     does not match expected value
+2026-12-18T17:05:29.2818224Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2819263Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2820035Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2820899Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2821794Z   -- [download 0% complete]
+2026-12-18T17:05:29.2822248Z   -- [download 2% complete]
+2026-12-18T17:05:29.2822682Z   -- [download 3% complete]
+2026-12-18T17:05:29.2823121Z   -- [download 7% complete]
+2026-12-18T17:05:29.2823559Z   -- [download 9% complete]
+2026-12-18T17:05:29.2823995Z   -- [download 16% complete]
+2026-12-18T17:05:29.2824451Z   -- [download 17% complete]
+2026-12-18T17:05:29.2825167Z   -- [download 18% complete]
+2026-12-18T17:05:29.2825616Z   -- [download 23% complete]
+2026-12-18T17:05:29.2826066Z   -- [download 24% complete]
+2026-12-18T17:05:29.2826712Z   -- [download 26% complete]
+2026-12-18T17:05:29.2827157Z   -- [download 33% complete]
+2026-12-18T17:05:29.2827781Z   -- [download 47% complete]
+2026-12-18T17:05:29.2828225Z   -- [download 49% complete]
+2026-12-18T17:05:29.2828660Z   -- [download 54% complete]
+2026-12-18T17:05:29.2829107Z   -- [download 70% complete]
+2026-12-18T17:05:29.2829542Z   -- [download 95% complete]
+2026-12-18T17:05:29.2829981Z   -- [download 100% complete]
+2026-12-18T17:05:29.2830418Z   -- verifying file...
+2026-12-18T17:05:29.2831713Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2833066Z   -- SHA256 hash of
+2026-12-18T17:05:29.2834289Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2835632Z     does not match expected value
+2026-12-18T17:05:29.2836376Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2837394Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2838348Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2839187Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2840080Z   -- [download 2% complete]
+2026-12-18T17:05:29.2840535Z   -- [download 3% complete]
+2026-12-18T17:05:29.2840976Z   -- [download 7% complete]
+2026-12-18T17:05:29.2841410Z   -- [download 9% complete]
+2026-12-18T17:05:29.2841846Z   -- [download 10% complete]
+2026-12-18T17:05:29.2842286Z   -- [download 16% complete]
+2026-12-18T17:05:29.2842724Z   -- [download 23% complete]
+2026-12-18T17:05:29.2843167Z   -- [download 24% complete]
+2026-12-18T17:05:29.2843612Z   -- [download 26% complete]
+2026-12-18T17:05:29.2844049Z   -- [download 34% complete]
+2026-12-18T17:05:29.2844501Z   -- [download 40% complete]
+2026-12-18T17:05:29.2844940Z   -- [download 42% complete]
+2026-12-18T17:05:29.2845372Z   -- [download 54% complete]
+2026-12-18T17:05:29.2845824Z   -- [download 56% complete]
+2026-12-18T17:05:29.2846260Z   -- [download 58% complete]
+2026-12-18T17:05:29.2846698Z   -- [download 68% complete]
+2026-12-18T17:05:29.2847144Z   -- [download 92% complete]
+2026-12-18T17:05:29.2847744Z   -- [download 100% complete]
+2026-12-18T17:05:29.2848233Z   -- verifying file...
+2026-12-18T17:05:29.2849509Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2850872Z   -- SHA256 hash of
+2026-12-18T17:05:29.2852071Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2853420Z     does not match expected value
+2026-12-18T17:05:29.2854165Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2855159Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2855908Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2856748Z   -- Using src='https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0'
+2026-12-18T17:05:29.2857802Z   -- [download 2% complete]
+2026-12-18T17:05:29.2858255Z   -- [download 3% complete]
+2026-12-18T17:05:29.2858687Z   -- [download 7% complete]
+2026-12-18T17:05:29.2859111Z   -- [download 9% complete]
+2026-12-18T17:05:29.2859536Z   -- [download 16% complete]
+2026-12-18T17:05:29.2859987Z   -- [download 23% complete]
+2026-12-18T17:05:29.2860427Z   -- [download 36% complete]
+2026-12-18T17:05:29.2860849Z   -- [download 44% complete]
+2026-12-18T17:05:29.2861545Z   -- [download 76% complete]
+2026-12-18T17:05:29.2861990Z   -- [download 92% complete]
+2026-12-18T17:05:29.2862420Z   -- [download 100% complete]
+2026-12-18T17:05:29.2863054Z   -- verifying file...
+2026-12-18T17:05:29.2864306Z          file='/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar'
+2026-12-18T17:05:29.2865520Z   -- SHA256 hash of
+2026-12-18T17:05:29.2866634Z       /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/archive.tar
+2026-12-18T17:05:29.2868104Z     does not match expected value
+2026-12-18T17:05:29.2868809Z       expected: 'cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2869771Z         actual: 'cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c'
+2026-12-18T17:05:29.2870479Z   -- Hash mismatch, removing...
+2026-12-18T17:05:29.2871678Z   CMake Error at spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake:170 (message):
+2026-12-18T17:05:29.2872930Z     Each download failed!
+2026-12-18T17:05:29.2873305Z   
+2026-12-18T17:05:29.2873598Z       
+2026-12-18T17:05:29.2873898Z       
+2026-12-18T17:05:29.2874191Z   
+2026-12-18T17:05:29.2874476Z   
+2026-12-18T17:05:29.2876621Z   FAILED: spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download 
+2026-12-18T17:05:29.2887254Z   cd /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/download-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/verify-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -P /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/extract-spirv_headers-populate.cmake && /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake -E touch /home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64/_deps/spirv_headers-subbuild/spirv_headers-populate-prefix/src/spirv_headers-populate-stamp/spirv_headers-populate-download
+2026-12-18T17:05:29.2895490Z   ninja: build stopped: subcommand failed.
+2026-12-18T17:05:29.2895992Z   
+2026-12-18T17:05:29.2896683Z   CMake Error at /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1087 (message):
+2026-12-18T17:05:29.2897997Z     Build step for spirv_headers failed: 1
+2026-12-18T17:05:29.2898557Z   Call Stack (most recent call first):
+2026-12-18T17:05:29.2899556Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216:EVAL:2 (__FetchContent_directPopulate)
+2026-12-18T17:05:29.2900978Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1216 (cmake_language)
+2026-12-18T17:05:29.2902258Z     /usr/local/lib/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/FetchContent.cmake:1259 (FetchContent_Populate)
+2026-12-18T17:05:29.2903217Z     CMakeLists.txt:65 (FetchContent_MakeAvailable)
+2026-12-18T17:05:29.2904162Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:271)
+2026-12-18T17:05:29.2905596Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt$executeProcess$1.invoke(ExecuteProcess.kt:98)
+2026-12-18T17:05:29.2907751Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt$executeProcess$1.invoke(ExecuteProcess.kt:96)
+2026-12-18T17:05:29.2909439Z   	at com.android.build.gradle.internal.cxx.timing.TimingEnvironmentKt.time(TimingEnvironment.kt:28)
+2026-12-18T17:05:29.2910864Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.executeProcess(ExecuteProcess.kt:96)
+2026-12-18T17:05:29.2912397Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.executeProcess$default(ExecuteProcess.kt:73)
+2026-12-18T17:05:29.2914030Z   	at com.android.build.gradle.tasks.CmakeQueryMetadataGenerator.executeProcess(CmakeFileApiMetadataGenerator.kt:55)
+2026-12-18T17:05:29.2915748Z   	at com.android.build.gradle.tasks.ExternalNativeJsonGenerator$configureOneAbi$1$1$3.invoke(ExternalNativeJsonGenerator.kt:225)
+2026-12-18T17:05:29.2917697Z   	at com.android.build.gradle.tasks.ExternalNativeJsonGenerator$configureOneAbi$1$1$3.invoke(ExternalNativeJsonGenerator.kt:225)
+2026-12-18T17:05:29.2919309Z   	at com.android.build.gradle.internal.cxx.timing.TimingEnvironmentKt.time(TimingEnvironment.kt:28)
+2026-12-18T17:05:29.2920866Z   	at com.android.build.gradle.tasks.ExternalNativeJsonGenerator.configureOneAbi(ExternalNativeJsonGenerator.kt:225)
+2026-12-18T17:05:29.2922513Z   	at com.android.build.gradle.tasks.ExternalNativeJsonGenerator.configure(ExternalNativeJsonGenerator.kt:107)
+2026-12-18T17:05:29.2924104Z   	at com.android.build.gradle.tasks.ExternalNativeBuildJsonTask.doTaskAction(ExternalNativeBuildJsonTask.kt:76)
+2026-12-18T17:05:29.2925756Z   	at com.android.build.gradle.internal.tasks.UnsafeOutputsTask$taskAction$$inlined$recordTaskAction$1.invoke(BaseTask.kt:71)
+2026-12-18T17:05:29.2927143Z   	at com.android.build.gradle.internal.tasks.Blocks.recordSpan(Blocks.java:51)
+2026-12-18T17:05:29.2928490Z   	at com.android.build.gradle.internal.tasks.UnsafeOutputsTask.taskAction(UnsafeOutputsTask.kt:72)
+2026-12-18T17:05:29.2929931Z   	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+2026-12-18T17:05:29.2931089Z   	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+2026-12-18T17:05:29.2931943Z   	at org.gradle.internal.reflect.JavaMethod.invoke(JavaMethod.java:125)
+2026-12-18T17:05:29.2933130Z   	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.doExecute(StandardTaskAction.java:58)
+2026-12-18T17:05:29.2934580Z   	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:51)
+2026-12-18T17:05:29.2936038Z   	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:29)
+2026-12-18T17:05:29.2937323Z   	at org.gradle.api.internal.tasks.execution.TaskExecution$3.run(TaskExecution.java:259)
+2026-12-18T17:05:29.2938841Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:29)
+2026-12-18T17:05:29.2940384Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:26)
+2026-12-18T17:05:29.2941893Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+2026-12-18T17:05:29.2943370Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.2944896Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+2026-12-18T17:05:29.2946457Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.2948201Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:47)
+2026-12-18T17:05:29.2949627Z   	at org.gradle.api.internal.tasks.execution.TaskExecution.executeAction(TaskExecution.java:244)
+2026-12-18T17:05:29.2950982Z   	at org.gradle.api.internal.tasks.execution.TaskExecution.executeActions(TaskExecution.java:227)
+2026-12-18T17:05:29.2952689Z   	at org.gradle.api.internal.tasks.execution.TaskExecution.executeWithPreviousOutputFiles(TaskExecution.java:210)
+2026-12-18T17:05:29.2954474Z   	at org.gradle.api.internal.tasks.execution.TaskExecution.execute(TaskExecution.java:176)
+2026-12-18T17:05:29.2955755Z   	at org.gradle.internal.execution.steps.ExecuteStep.executeInternal(ExecuteStep.java:110)
+2026-12-18T17:05:29.2956887Z   	at org.gradle.internal.execution.steps.ExecuteStep.access$000(ExecuteStep.java:47)
+2026-12-18T17:05:29.2958227Z   	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:64)
+2026-12-18T17:05:29.2959285Z   	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:61)
+2026-12-18T17:05:29.2960823Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+2026-12-18T17:05:29.2962880Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+2026-12-18T17:05:29.2964675Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+2026-12-18T17:05:29.2966275Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.2968103Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+2026-12-18T17:05:29.2969672Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.2971188Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+2026-12-18T17:05:29.2972467Z   	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:61)
+2026-12-18T17:05:29.2973543Z   	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:47)
+2026-12-18T17:05:29.2974755Z   	at org.gradle.internal.execution.steps.CancelExecutionStep.execute(CancelExecutionStep.java:42)
+2026-12-18T17:05:29.2976412Z   	at org.gradle.internal.execution.steps.TimeoutStep.executeWithoutTimeout(TimeoutStep.java:75)
+2026-12-18T17:05:29.2977772Z   	at org.gradle.internal.execution.steps.TimeoutStep.execute(TimeoutStep.java:55)
+2026-12-18T17:05:29.2979128Z   	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:51)
+2026-12-18T17:05:29.2980861Z   	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:29)
+2026-12-18T17:05:29.2982518Z   	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:70)
+2026-12-18T17:05:29.2984201Z   	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:40)
+2026-12-18T17:05:29.2985581Z   	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-18T17:05:29.2986964Z   	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:62)
+2026-12-18T17:05:29.2988786Z   	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:27)
+2026-12-18T17:05:29.2990506Z   	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:69)
+2026-12-18T17:05:29.2992253Z   	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:46)
+2026-12-18T17:05:29.2993937Z   	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:39)
+2026-12-18T17:05:29.2995543Z   	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:28)
+2026-12-18T17:05:29.2996891Z   	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-18T17:05:29.2998575Z   	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:192)
+2026-12-18T17:05:29.3000210Z   	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$1(BuildCacheStep.java:76)
+2026-12-18T17:05:29.3001270Z   	at org.gradle.internal.Either$Right.fold(Either.java:176)
+2026-12-18T17:05:29.3002211Z   	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
+2026-12-18T17:05:29.3003405Z   	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:74)
+2026-12-18T17:05:29.3004623Z   	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:49)
+2026-12-18T17:05:29.3005995Z   	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:46)
+2026-12-18T17:05:29.3007786Z   	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:35)
+2026-12-18T17:05:29.3009252Z   	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:75)
+2026-12-18T17:05:29.3010618Z   	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:53)
+2026-12-18T17:05:29.3011685Z   	at java.base/java.util.Optional.orElseGet(Optional.java:364)
+2026-12-18T17:05:29.3012666Z   	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:53)
+2026-12-18T17:05:29.3013886Z   	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:35)
+2026-12-18T17:05:29.3015503Z   	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
+2026-12-18T17:05:29.3017410Z   	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
+2026-12-18T17:05:29.3019539Z   	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:49)
+2026-12-18T17:05:29.3021528Z   	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:27)
+2026-12-18T17:05:29.3023353Z   	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:71)
+2026-12-18T17:05:29.3025091Z   	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:39)
+2026-12-18T17:05:29.3026673Z   	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:63)
+2026-12-18T17:05:29.3028284Z   	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:34)
+2026-12-18T17:05:29.3029615Z   	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-18T17:05:29.3030759Z   	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:64)
+2026-12-18T17:05:29.3031915Z   	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:42)
+2026-12-18T17:05:29.3033570Z   	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:77)
+2026-12-18T17:05:29.3035732Z   	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:46)
+2026-12-18T17:05:29.3038043Z   	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.executeWithNonEmptySources(AbstractSkipEmptyWorkStep.java:133)
+2026-12-18T17:05:29.3039888Z   	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:59)
+2026-12-18T17:05:29.3041518Z   	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:36)
+2026-12-18T17:05:29.3043353Z   	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+2026-12-18T17:05:29.3045559Z   	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:36)
+2026-12-18T17:05:29.3047732Z   	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:23)
+2026-12-18T17:05:29.3049361Z   	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:77)
+2026-12-18T17:05:29.3050921Z   	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:43)
+2026-12-18T17:05:29.3052221Z   	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-18T17:05:29.3053635Z   	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$execute$0(AssignMutableWorkspaceStep.java:35)
+2026-12-18T17:05:29.3055128Z   	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:305)
+2026-12-18T17:05:29.3056701Z   	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:31)
+2026-12-18T17:05:29.3058593Z   	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:22)
+2026-12-18T17:05:29.3060031Z   	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+2026-12-18T17:05:29.3061334Z   	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+2026-12-18T17:05:29.3062981Z   	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+2026-12-18T17:05:29.3064368Z   	at java.base/java.util.Optional.orElseGet(Optional.java:364)
+2026-12-18T17:05:29.3065726Z   	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+2026-12-18T17:05:29.3067850Z   	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+2026-12-18T17:05:29.3069520Z   	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+2026-12-18T17:05:29.3070856Z   	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+2026-12-18T17:05:29.3072080Z   	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:44)
+2026-12-18T17:05:29.3073199Z   	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:31)
+2026-12-18T17:05:29.3074487Z   	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:68)
+2026-12-18T17:05:29.3076078Z   	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:132)
+2026-12-18T17:05:29.3077996Z   	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+2026-12-18T17:05:29.3079947Z   	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+2026-12-18T17:05:29.3082010Z   	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+2026-12-18T17:05:29.3083942Z   	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+2026-12-18T17:05:29.3085688Z   	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+2026-12-18T17:05:29.3087425Z   	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+2026-12-18T17:05:29.3089281Z   	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+2026-12-18T17:05:29.3090932Z   	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+2026-12-18T17:05:29.3092322Z   	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+2026-12-18T17:05:29.3094153Z   	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+2026-12-18T17:05:29.3095958Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+2026-12-18T17:05:29.3098114Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+2026-12-18T17:05:29.3099838Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+2026-12-18T17:05:29.3101357Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.3102856Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+2026-12-18T17:05:29.3104383Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.3105894Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+2026-12-18T17:05:29.3107417Z   	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+2026-12-18T17:05:29.3115263Z   	at org.gradle.execution.plan.DefaultNodeExecutor.executeLocalTaskNode(DefaultNodeExecutor.java:55)
+2026-12-18T17:05:29.3116528Z   	at org.gradle.execution.plan.DefaultNodeExecutor.execute(DefaultNodeExecutor.java:34)
+2026-12-18T17:05:29.3118105Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:355)
+2026-12-18T17:05:29.3119781Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:343)
+2026-12-18T17:05:29.3121734Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:339)
+2026-12-18T17:05:29.3123463Z   	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:84)
+2026-12-18T17:05:29.3125227Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:339)
+2026-12-18T17:05:29.3127190Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:328)
+2026-12-18T17:05:29.3129027Z   	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+2026-12-18T17:05:29.3130321Z   	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+2026-12-18T17:05:29.3131571Z   	at org.gradle.execution.plan.DefaultPlanExecutor.process(DefaultPlanExecutor.java:111)
+2026-12-18T17:05:29.3133010Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph.executeWithServices(DefaultTaskExecutionGraph.java:146)
+2026-12-18T17:05:29.3134592Z   	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph.execute(DefaultTaskExecutionGraph.java:131)
+2026-12-18T17:05:29.3135883Z   	at org.gradle.execution.SelectedTaskExecutionAction.execute(SelectedTaskExecutionAction.java:35)
+2026-12-18T17:05:29.3137480Z   	at org.gradle.execution.BuildOperationFiringBuildWorkerExecutor$ExecuteTasks.call(BuildOperationFiringBuildWorkerExecutor.java:54)
+2026-12-18T17:05:29.3139873Z   	at org.gradle.execution.BuildOperationFiringBuildWorkerExecutor$ExecuteTasks.call(BuildOperationFiringBuildWorkerExecutor.java:43)
+2026-12-18T17:05:29.3141880Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+2026-12-18T17:05:29.3143777Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+2026-12-18T17:05:29.3171878Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+2026-12-18T17:05:29.3173205Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.3174107Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+2026-12-18T17:05:29.3174961Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+2026-12-18T17:05:29.3175781Z   	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+2026-12-18T17:05:29.3176674Z   	at org.gradle.execution.BuildOperationFiringBuildWorkerExecutor.execute(BuildOperationFiringBuildWorkerExecutor.java:40)
+2026-12-18T17:05:29.3177910Z   	at org.gradle.internal.build.DefaultBuildLifecycleController.lambda$executeTasks$10(DefaultBuildLifecycleController.java:313)
+2026-12-18T17:05:29.3178830Z   	at org.gradle.internal.model.StateTransitionController.doTransition(StateTransitionController.java:276)
+2026-12-18T17:05:29.3179653Z   	at org.gradle.internal.model.StateTransitionController.lambda$tryTransition$8(StateTransitionController.java:187)
+2026-12-18T17:05:29.3180412Z   	at org.gradle.internal.work.DefaultSynchronizer.withLock(DefaultSynchronizer.java:45)
+2026-12-18T17:05:29.3181171Z   	at org.gradle.internal.model.StateTransitionController.tryTransition(StateTransitionController.java:187)
+2026-12-18T17:05:29.3182034Z   	at org.gradle.internal.build.DefaultBuildLifecycleController.executeTasks(DefaultBuildLifecycleController.java:304)
+2026-12-18T17:05:29.3183009Z   	at org.gradle.internal.build.DefaultBuildWorkGraphController$DefaultBuildWorkGraph.runWork(DefaultBuildWorkGraphController.java:220)
+2026-12-18T17:05:29.3183967Z   	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$withLocksAcquired$0(DefaultWorkerLeaseService.java:269)
+2026-12-18T17:05:29.3184748Z   	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:42)
+2026-12-18T17:05:29.3185512Z   	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:267)
+2026-12-18T17:05:29.3186310Z   	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:259)
+2026-12-18T17:05:29.3187111Z   	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:127)
+2026-12-18T17:05:29.3194517Z   	at org.gradle.composite.internal.DefaultBuildController.doRun(DefaultBuildController.java:181)
+2026-12-18T17:05:29.3195302Z   	at org.gradle.composite.internal.DefaultBuildController.access$000(DefaultBuildController.java:50)
+2026-12-18T17:05:29.3196141Z   	at org.gradle.composite.internal.DefaultBuildController$BuildOpRunnable.lambda$run$0(DefaultBuildController.java:198)
+2026-12-18T17:05:29.3196977Z   	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:84)
+2026-12-18T17:05:29.3198069Z   	at org.gradle.composite.internal.DefaultBuildController$BuildOpRunnable.run(DefaultBuildController.java:198)
+2026-12-18T17:05:29.3198809Z   	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
+2026-12-18T17:05:29.3199368Z   	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
+2026-12-18T17:05:29.3200019Z   	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+2026-12-18T17:05:29.3200783Z   	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+2026-12-18T17:05:29.3201500Z   	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+2026-12-18T17:05:29.3202182Z   	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+2026-12-18T17:05:29.3202698Z   	at java.base/java.lang.Thread.run(Thread.java:1583)
+2026-12-18T17:05:29.3207035Z   Caused by: com.android.ide.common.process.ProcessException: Error while executing process /usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake with arguments {-H/home/runner/work/NexoTransV/NexoTransV/core/speech/src/main/cpp -DCMAKE_SYSTEM_NAME=Android -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_SYSTEM_VERSION=24 -DANDROID_PLATFORM=android-24 -DANDROID_ABI=x86_64 -DCMAKE_ANDROID_ARCH_ABI=x86_64 -DANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 -DCMAKE_ANDROID_NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 -DCMAKE_TOOLCHAIN_FILE=/usr/local/lib/android/sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake -DCMAKE_MAKE_PROGRAM=/usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja -DCMAKE_CXX_FLAGS=-std=c++17 -fexceptions -frtti -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/x86_64 -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/home/runner/work/NexoTransV/NexoTransV/core/speech/build/intermediates/cxx/RelWithDebInfo/3i2n5b2d/obj/x86_64 -DCMAKE_BUILD_TYPE=RelWithDebInfo -B/home/runner/work/NexoTransV/NexoTransV/core/speech/.cxx/RelWithDebInfo/3i2n5b2d/x86_64 -GNinja -DANDROID_STL=c++_shared -DNEXO_BUILD_FULL_ENGINES=ON}
+2026-12-18T17:05:29.3212392Z   	at com.android.build.gradle.internal.process.GradleProcessResult.buildProcessException(GradleProcessResult.java:73)
+2026-12-18T17:05:29.3213495Z   	at com.android.build.gradle.internal.process.GradleProcessResult.assertNormalExitValue(GradleProcessResult.java:48)
+2026-12-18T17:05:29.3214357Z   	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:258)
+2026-12-18T17:05:29.3214874Z   	... 178 more
+2026-12-18T17:05:29.3215525Z   Caused by: org.gradle.process.ProcessExecutionException: Process 'command '/usr/local/lib/android/sdk/cmake/3.22.1/bin/cmake'' finished with non-zero exit value 1
+2026-12-18T17:05:29.3216528Z   	at org.gradle.process.internal.DefaultExecHandle$ExecResultImpl.assertNormalExitValue(DefaultExecHandle.java:454)
+2026-12-18T17:05:29.3217417Z   	at com.android.build.gradle.internal.process.GradleProcessResult.assertNormalExitValue(GradleProcessResult.java:46)
+2026-12-18T17:05:29.3218233Z   	... 179 more
+2026-12-18T17:05:29.3218366Z 
+2026-12-18T17:05:29.3218373Z 
+2026-12-18T17:05:29.3218459Z * Try:
+2026-12-18T17:05:29.3218719Z > Run with --stacktrace option to get the stack trace.
+2026-12-18T17:05:29.3219100Z > Run with --info or --debug option to get more log output.
+2026-12-18T17:05:29.3219558Z > Run with --scan to get full insights from a Build Scan (powered by Develocity).
+2026-12-18T17:05:29.3220009Z > Get more help at https://help.gradle.org.
+2026-12-18T17:05:29.3220357Z ==============================================================================
+2026-12-18T17:05:29.3220590Z 
+2026-12-18T17:05:29.3220691Z BUILD FAILED in 52s
+2026-12-18T17:05:29.4905752Z ##[error]Process completed with exit code 1.
