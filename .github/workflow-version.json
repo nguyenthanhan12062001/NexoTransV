@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "workflowVersion": "1.0.0",
+  "workflowVersion": "1.0.1",
   "tagPrefix": "workflow-v",
-  "changeType": "compatible",
+  "changeType": "patch",
   "description": "Independent lifecycle manifest for NexoTransV GitHub Actions workflows and CI/CD automation.",
   "compatibilityRules": {
     "reusableWorkflowContract": "_reusable-android-build.yml@v1",
@@ -32,6 +32,13 @@
       "changeType": "compatible",
       "date": "2026-12-18",
       "summary": "Initial modular CI, validation, build, Beta/Stable release, governance, and provenance workflows."
+    },
+    {
+      "workflowVersion": "1.0.1",
+      "tag": "workflow-v1.0.1",
+      "changeType": "patch",
+      "date": "2026-12-18",
+      "summary": "Fix pinned commit SHAs for actions/setup-java (v4.7.1), gradle/actions/setup-gradle (v4.3.0), and actions/download-artifact (v4.2.1)."
     }
   ]
 }

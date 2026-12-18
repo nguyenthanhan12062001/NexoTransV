@@ -40,13 +40,13 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 21
-        uses: actions/setup-java@0132de5e595493037e428c04ec5626d24606b29f # v4.7.0
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@94baf225fe0a508e5b1a532e0e17c091390fe633 # v4.3.0
+        uses: gradle/actions/setup-gradle@94baf225fe0a508e581a564467443d0e2379123b # v4.3.0
 
       - name: Validate version.json
         run: ./gradlew validateVersionManifest -PreleaseChannel="${{ inputs.release_channel }}" -PallowPendingTag=true --no-daemon
