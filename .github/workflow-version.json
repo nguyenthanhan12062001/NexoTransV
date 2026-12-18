@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "workflowVersion": "1.0.3",
+  "workflowVersion": "1.0.4",
   "tagPrefix": "workflow-v",
   "changeType": "patch",
   "description": "Independent lifecycle manifest for NexoTransV GitHub Actions workflows and CI/CD automation.",
@@ -53,6 +53,13 @@
       "changeType": "patch",
       "date": "2026-12-18",
       "summary": "Fix truncated SHA256 checksum for SPIRV-Headers vulkan-sdk-1.4.341.0 in core/speech/src/main/cpp/CMakeLists.txt."
+    },
+    {
+      "workflowVersion": "1.0.4",
+      "tag": "workflow-v1.0.4",
+      "changeType": "patch",
+      "date": "2026-12-18",
+      "summary": "Update SPIRV-Headers SHA256 checksum to match actual download hash cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c."
     }
   ]
 }
