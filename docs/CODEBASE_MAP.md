@@ -6,7 +6,7 @@
 - **UI & Architecture:** Jetpack Compose + Material 3 (`NexoTransVTheme` supporting `ThemeMode.SYSTEM`, `LIGHT`, and `DARK` KineMaster-inspired landscape studio), Navigation Compose (type-safe `@Serializable` routes), MVI (`StateFlow` + sealed `UiEvent` + `Channel` `Effect`), manual constructor DI via `AppContainer`, pure-Kotlin `:core:model` & `:core:common`.
 - **Media & Native Offline AI:**
   - `androidx.media3:{media3-exoplayer, media3-transformer, media3-ui, media3-common}:1.11.1` (`SonicAudioProcessor` pitch-preserving stretch, `Transformer` `Composition` remux).
-  - Native C++20/C++17 library `libnexo_tts.so` (`:core:speech`, built via CMake/NDK on GitHub Actions when `-PnexoEnableNativeBuild=true`): `sherpa-onnx` (`v1.11.5`: Silero VAD + SenseVoice/Paraformer ASR + Piper VITS TTS), `llama.cpp` (rev `19cce69`: Vulkan/CPU GGUF offline translation `HY-MT1.5-1.8B` / `Qwen3-0.6B` & `VieNeu-TTS-Turbo` 48kHz), `hardware_probe.cpp`.
+  - Native C++20/C++17 library `libnexo_tts.so` (`:core:speech`, built via CMake/NDK on GitHub Actions when `-PnexoEnableNativeBuild=true`): `sherpa-onnx` (`v1.11.5`: Silero VAD + SenseVoice/Paraformer ASR + Piper VITS TTS), `llama.cpp` (rev `19cce69`: Vulkan/CPU GGUF offline translation `HY-MT1.5-1.8B` / `Qwen2.5-0.5B` & `VieNeu-TTS-Turbo` 48kHz), `hardware_probe.cpp`.
 - **Testing (JVM-only in container):** JUnit 4, `kotlinx-coroutines-test`, Robolectric `4.16.1` (`@Config(sdk = [36])`), Compose UI Test.
 
 ## 2. Module & Folder Map

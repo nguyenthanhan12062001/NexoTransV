@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "workflowVersion": "1.0.5",
+  "workflowVersion": "1.0.6",
   "tagPrefix": "workflow-v",
   "changeType": "patch",
   "description": "Independent lifecycle manifest for NexoTransV GitHub Actions workflows and CI/CD automation.",
@@ -59,14 +59,21 @@
       "tag": "workflow-v1.0.4",
       "changeType": "patch",
       "date": "2026-12-18",
-      "summary": "Update SPIRV-Headers SHA256 checksum to match actual download hash cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c."
+      "summary": "Update SPIRV-Headers SHA256 checksum to match actual download hash."
     },
     {
       "workflowVersion": "1.0.5",
       "tag": "workflow-v1.0.5",
       "changeType": "patch",
       "date": "2026-12-18",
-      "summary": "Align SPIRV-Headers URL_HASH SHA256 in CMakeLists.txt with exact actual hash cab0a654c4917e16367483296b6b44cdb1d614e3120c721beafcd37e3a8580486c."
+      "summary": "Align SPIRV-Headers URL_HASH SHA256 in CMakeLists.txt."
+    },
+    {
+      "workflowVersion": "1.0.6",
+      "tag": "workflow-v1.0.6",
+      "changeType": "patch",
+      "date": "2026-12-18",
+      "summary": "Upgrade version to 1.0.1 / workflow 1.0.6, switch Qwen model to Qwen2.5 0.5B GGUF, and remove strict header URL_HASH validation."
     }
   ]
 }

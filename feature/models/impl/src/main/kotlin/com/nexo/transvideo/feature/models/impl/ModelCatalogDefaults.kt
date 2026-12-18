@@ -10,7 +10,7 @@ object ModelCatalogDefaults {
     const val PACK_VAD_SILERO = "vad-silero-v5"
     const val PACK_ASR_SENSEVOICE_MULTI = "asr-sensevoice-multi"
     const val PACK_MT_HYMT_1_8B = "mt-hymt-1.5-1.8b-q4"
-    const val PACK_MT_QWEN3_0_6B = "mt-qwen3-0.6b-q4"
+    const val PACK_MT_QWEN2_5_0_5B = "mt-qwen2.5-0.5b-q4"
     const val PACK_TTS_PIPER_VI = "tts-piper-vi-vais1000"
     const val PACK_TTS_VIENEU_TURBO = "tts-vieneu-turbo-48k"
 
@@ -82,8 +82,8 @@ object ModelCatalogDefaults {
             ),
         ),
         ModelPack(
-            id = PACK_MT_QWEN3_0_6B,
-            title = "Qwen3 0.6B Instruct (GGUF Q4_K_M)",
+            id = PACK_MT_QWEN2_5_0_5B,
+            title = "Qwen2.5 0.5B Instruct (GGUF Q4_K_M)",
             subtitle = "AI dịch thuật siêu nhẹ cho máy RAM 4GB, tốc độ dịch câu nhanh.",
             category = ModelCategory.TRANSLATION,
             supportedLanguages = setOf(
@@ -92,14 +92,14 @@ object ModelCatalogDefaults {
                 SourceLanguage.JAPANESE,
                 SourceLanguage.KOREAN,
             ),
-            version = "0.6B-Q4_K_M",
-            sizeMb = 420,
+            version = "0.5B-Q4_K_M",
+            sizeMb = 398,
             recommendedForLowRam = true,
             files = listOf(
                 ModelFileSpec(
-                    fileName = "Qwen3-0.6B-Q4_K_M.gguf",
-                    downloadUrl = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf",
-                    relativePath = "Qwen3-0.6B-Q4_K_M.gguf",
+                    fileName = "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                    downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                    relativePath = "qwen2.5-0.5b-instruct-q4_k_m.gguf",
                     expectedMinBytes = 150_000_000L,
                 )
             ),
