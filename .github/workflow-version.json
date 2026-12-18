@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "workflowVersion": "1.0.2",
+  "workflowVersion": "1.0.3",
   "tagPrefix": "workflow-v",
   "changeType": "patch",
   "description": "Independent lifecycle manifest for NexoTransV GitHub Actions workflows and CI/CD automation.",
@@ -46,6 +46,13 @@
       "changeType": "patch",
       "date": "2026-12-18",
       "summary": "Fix sdkmanager package identifiers to platforms;android-37.0 and build-tools;37.0.0 in _reusable-android-build.yml."
+    },
+    {
+      "workflowVersion": "1.0.3",
+      "tag": "workflow-v1.0.3",
+      "changeType": "patch",
+      "date": "2026-12-18",
+      "summary": "Fix truncated SHA256 checksum for SPIRV-Headers vulkan-sdk-1.4.341.0 in core/speech/src/main/cpp/CMakeLists.txt."
     }
   ]
 }
