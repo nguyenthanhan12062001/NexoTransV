@@ -1,0 +1,113 @@
+name: Release Stable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-nexotransv-stable
+  cancel-in-progress: false
+
+jobs:
+  validate_stable:
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Validate workflows
+        run: python3 .github/scripts/validate_workflows.py --strict-pinning
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@0132de5e595493037e428c04ec5626d24606b29f # v4.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@94baf225fe0a508e5b1a532e0e17c091390fe633 # v4.3.0
+
+      - name: Strict Git version validation (Stable)
+        run: ./gradlew validateVersionManifest -PreleaseChannel=stable -PallowPendingTag=true --no-daemon
+
+      - name: Run unit & Robolectric tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Extract Stable metadata
+        id: meta
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          data = json.loads(open("version.json", encoding="utf-8").read())
+          s = data["stable"]
+          tag = s.get("tag") or f"v{s['versionName']}"
+          print(f"version_name={s['versionName']}")
+          print(f"version_code={s['versionCode']}")
+          print(f"tag={tag}")
+          PY
+
+  build_stable:
+    needs: validate_stable
+    uses: ./.github/workflows/_reusable-android-build.yml
+    with:
+      release_channel: stable
+      build_type: release
+      sign_release: true
+      enable_native_build: true
+      app_version_name: ${{ needs.validate_stable.outputs.version_name }}
+      app_version_code: ${{ needs.validate_stable.outputs.version_code }}
+      artifact_name: nexotransv-stable-${{ needs.validate_stable.outputs.version_name }}
+    secrets: inherit
+
+  publish_stable:
+    needs: [ validate_stable, build_stable ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@0132de5e595493037e428c04ec5626d24606b29f # v4.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@94baf225fe0a508e5b1a532e0e17c091390fe633 # v4.3.0
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@4bec3cb695e1388b3949a2158933b9347898d9cb # v4.2.1
+        with:
+          name: nexotransv-stable-${{ needs.validate_stable.outputs.version_name }}
+          path: release-assets
+
+      - name: Generate separated Stable changelog
+        run: ./gradlew generateChangelog --no-daemon
+
+      - name: Create unique Stable tag and GitHub Latest Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate_stable.outputs.tag }}
+        run: |
+          if git rev-parse --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "ERROR: Tag ${TAG} already exists. Refusing duplicate Stable release." >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" "${GITHUB_SHA}" -m "Stable release ${{ needs.validate_stable.outputs.version_name }} (code ${{ needs.validate_stable.outputs.version_code }})"
+          git push origin "refs/tags/${TAG}"
+          gh release create "${TAG}" release-assets/* CHANGELOG_STABLE.md \
+            --title "NexoTransV ${{ needs.validate_stable.outputs.version_name }}" \
+            --notes-file CHANGELOG_STABLE.md \
+            --latest

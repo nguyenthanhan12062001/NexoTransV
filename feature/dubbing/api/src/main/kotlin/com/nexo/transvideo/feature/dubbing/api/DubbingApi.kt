@@ -1,0 +1,73 @@
+package com.nexo.transvideo.feature.dubbing.api
+
+import com.nexo.transvideo.core.model.DubbingAudioConfig
+import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.PipelineProgress
+import com.nexo.transvideo.core.model.SourceLanguage
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+
+@Serializable
+data object DubbingHomeRoute
+
+@Serializable
+data class DubbingStudioRoute(val projectId: String)
+
+interface DubbingRepository {
+    val projects: StateFlow<List<DubbingProject>>
+
+    fun observeProject(projectId: String): Flow<DubbingProject?>
+    fun observeProgress(projectId: String): Flow<PipelineProgress?>
+    fun observeWaveform(projectId: String): Flow<List<Float>>
+
+    suspend fun refreshProjects()
+
+    suspend fun createProjectFromVideo(
+        videoUriString: String,
+        title: String,
+        sourceLanguage: SourceLanguage = SourceLanguage.CHINESE,
+    ): Result<DubbingProject>
+
+    suspend fun runPhase1AnalyzeAndTranslate(projectId: String): Result<DubbingProject>
+
+    suspend fun updateSegment(
+        projectId: String,
+        segmentId: String,
+        translatedText: String,
+        isMuted: Boolean,
+    ): Result<DubbingProject>
+
+    suspend fun mergeWithNextSegment(projectId: String, segmentId: String): Result<DubbingProject>
+
+    suspend fun previewSegmentTts(projectId: String, segmentId: String): Result<String>
+
+    suspend fun updateAudioConfig(
+        projectId: String,
+        config: DubbingAudioConfig,
+    ): Result<DubbingProject>
+
+    suspend fun runPhase2DubAndRemux(projectId: String): Result<DubbingProject>
+
+    suspend fun exportToGallery(projectId: String): Result<String>
+
+    suspend fun deleteProject(projectId: String): Result<Unit>
+
+    fun cancelActivePipeline(projectId: String)
+}
+
+interface PipelineLifecycleNotifier {
+    fun onPipelineStarted(projectId: String, title: String, stageLabel: String)
+    fun onPipelineProgress(projectId: String, title: String, progress: PipelineProgress)
+    fun onPipelineSucceeded(projectId: String, title: String, summary: String)
+    fun onPipelineFailed(projectId: String, title: String, errorMessage: String)
+    fun onPipelineCancelled(projectId: String, title: String)
+}
+
+object NoOpPipelineLifecycleNotifier : PipelineLifecycleNotifier {
+    override fun onPipelineStarted(projectId: String, title: String, stageLabel: String) = Unit
+    override fun onPipelineProgress(projectId: String, title: String, progress: PipelineProgress) = Unit
+    override fun onPipelineSucceeded(projectId: String, title: String, summary: String) = Unit
+    override fun onPipelineFailed(projectId: String, title: String, errorMessage: String) = Unit
+    override fun onPipelineCancelled(projectId: String, title: String) = Unit
+}

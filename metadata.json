@@ -1,0 +1,6 @@
+{
+  "name": "NexoTransV",
+  "description": "Offline Chinese-to-Vietnamese video translation and dubbing studio with landscape timeline editor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

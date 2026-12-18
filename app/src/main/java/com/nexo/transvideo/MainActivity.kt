@@ -1,0 +1,114 @@
+package com.nexo.transvideo
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.nexo.transvideo.feature.dubbing.api.DubbingHomeRoute
+import com.nexo.transvideo.feature.dubbing.api.DubbingStudioRoute
+import com.nexo.transvideo.feature.dubbing.impl.DubbingHomeScreen
+import com.nexo.transvideo.feature.dubbing.impl.DubbingHomeViewModel
+import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioScreen
+import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioViewModel
+import com.nexo.transvideo.feature.models.api.ModelsRoute
+import com.nexo.transvideo.feature.models.impl.ModelsScreen
+import com.nexo.transvideo.feature.models.impl.ModelsViewModel
+import com.nexo.transvideo.feature.settings.api.SettingsRoute
+import com.nexo.transvideo.feature.settings.impl.SettingsScreen
+import com.nexo.transvideo.feature.settings.impl.SettingsViewModel
+import com.nexo.transvideo.ui.theme.NexoTransVTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val container = (application as NexoTransVApp).container
+        setContent {
+            val appSettings by container.settingsRepository.settings.collectAsStateWithLifecycle()
+            NexoTransVTheme(themeMode = appSettings.themeMode) {
+                NexoTransVNavHost(container = container)
+            }
+        }
+    }
+}
+
+@Composable
+fun NexoTransVNavHost(container: AppContainer) {
+    val navController = rememberNavController()
+
+    NavHost(
+        navController = navController,
+        startDestination = DubbingHomeRoute,
+    ) {
+        composable<DubbingHomeRoute> {
+            val homeViewModel: DubbingHomeViewModel = viewModel {
+                DubbingHomeViewModel(
+                    dubbingRepository = container.dubbingRepository,
+                    modelCatalogRepository = container.modelCatalogRepository,
+                    settingsRepository = container.settingsRepository,
+                )
+            }
+            DubbingHomeScreen(
+                viewModel = homeViewModel,
+                onOpenStudio = { projectId ->
+                    navController.navigate(DubbingStudioRoute(projectId))
+                },
+                onManageModels = {
+                    navController.navigate(ModelsRoute)
+                },
+                onOpenSettings = {
+                    navController.navigate(SettingsRoute)
+                },
+            )
+        }
+
+        composable<DubbingStudioRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<DubbingStudioRoute>()
+            val studioViewModel: DubbingStudioViewModel = viewModel(
+                key = "studio_${route.projectId}",
+            ) {
+                DubbingStudioViewModel(
+                    projectId = route.projectId,
+                    dubbingRepository = container.dubbingRepository,
+                    modelCatalogRepository = container.modelCatalogRepository,
+                )
+            }
+            DubbingStudioScreen(
+                viewModel = studioViewModel,
+                onBack = { navController.popBackStack() },
+                onOpenModelsManager = { navController.navigate(ModelsRoute) },
+            )
+        }
+
+        composable<ModelsRoute> {
+            val modelsViewModel: ModelsViewModel = viewModel {
+                ModelsViewModel(repository = container.modelCatalogRepository)
+            }
+            ModelsScreen(
+                viewModel = modelsViewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable<SettingsRoute> {
+            val settingsViewModel: SettingsViewModel = viewModel {
+                SettingsViewModel(
+                    settingsRepository = container.settingsRepository,
+                    aboutInfo = container.aboutInfo,
+                )
+            }
+            SettingsScreen(
+                viewModel = settingsViewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
+    }
+}

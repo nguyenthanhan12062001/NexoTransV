@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "workflowVersion": "1.0.0",
+  "tagPrefix": "workflow-v",
+  "changeType": "compatible",
+  "description": "Independent lifecycle manifest for NexoTransV GitHub Actions workflows and CI/CD automation.",
+  "compatibilityRules": {
+    "reusableWorkflowContract": "_reusable-android-build.yml@v1",
+    "requiredAppBuildProps": [
+      "releaseChannel",
+      "nexoEnableNativeBuild"
+    ],
+    "requiredSecrets": [
+      "RELEASE_KEYSTORE_BASE64",
+      "RELEASE_STORE_PASSWORD",
+      "RELEASE_KEY_PASSWORD",
+      "RELEASE_KEY_ALIAS"
+    ]
+  },
+  "workflows": {
+    "ci.yml": { "role": "ci-validation", "minWorkflowVersion": "1.0.0" },
+    "workflow-governance.yml": { "role": "workflow-governance", "minWorkflowVersion": "1.0.0" },
+    "build-apk.yml": { "role": "build-artifact", "minWorkflowVersion": "1.0.0" },
+    "release-beta.yml": { "role": "release-beta", "minWorkflowVersion": "1.0.0" },
+    "release-stable.yml": { "role": "release-stable", "minWorkflowVersion": "1.0.0" },
+    "_reusable-android-build.yml": { "role": "reusable-build", "minWorkflowVersion": "1.0.0" }
+  },
+  "history": [
+    {
+      "workflowVersion": "1.0.0",
+      "tag": "workflow-v1.0.0",
+      "changeType": "compatible",
+      "date": "2026-12-18",
+      "summary": "Initial modular CI, validation, build, Beta/Stable release, governance, and provenance workflows."
+    }
+  ]
+}

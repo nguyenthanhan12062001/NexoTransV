@@ -1,0 +1,187 @@
+package com.nexo.transvideo.feature.dubbing.impl
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.nexo.transvideo.core.model.DubSegment
+import com.nexo.transvideo.core.model.DubbingAudioConfig
+import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.HardwareCapability
+import com.nexo.transvideo.core.model.ModelPack
+import com.nexo.transvideo.core.model.ModelReadiness
+import com.nexo.transvideo.core.model.PipelineProgress
+import com.nexo.transvideo.core.model.ProjectStage
+import com.nexo.transvideo.core.model.SourceLanguage
+import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.speech.TtsModelPaths
+import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
+import com.nexo.transvideo.feature.models.api.ModelCatalogRepository
+import com.nexo.transvideo.feature.models.api.ResolvedPhase1Models
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+class DubbingHomeRobolectricTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun `home renders drafts, switches source language, and navigates to studio`() {
+        val sample = DubbingProject(
+            id = "proj_1",
+            title = "Demo_China_Clip",
+            sourceUriString = "content://media/video/1",
+            sourceLanguage = SourceLanguage.CHINESE,
+            durationMs = 42_000L,
+            stage = ProjectStage.REVIEW_READY,
+            segments = listOf(
+                DubSegment("s1", 0, 0L, 2_000L, "你好", "Xin chào"),
+            ),
+        )
+        val dubbingRepo = FakeDubbingRepository(listOf(sample))
+        val modelRepo = FakeModelCatalogRepository(ready = true)
+        val vm = DubbingHomeViewModel(dubbingRepo, modelRepo)
+        var openedStudioId: String? = null
+        var openedModels = false
+
+        composeRule.setContent {
+            MaterialTheme {
+                DubbingHomeScreen(
+                    viewModel = vm,
+                    onOpenStudio = { openedStudioId = it },
+                    onManageModels = { openedModels = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("project_card_proj_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("manage_models_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, openedModels)
+
+        composeRule.onNodeWithTag("project_card_proj_1").performClick()
+        composeRule.waitForIdle()
+        assertEquals("proj_1", openedStudioId)
+
+        composeRule.onNodeWithTag("lang_chip_en").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Tiếng Anh đang ở khung mở rộng cho bản cập nhật sau.")
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("battery_optimization_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+}
+
+internal class FakeDubbingRepository(
+    initialProjects: List<DubbingProject> = emptyList(),
+) : DubbingRepository {
+    override val projects = MutableStateFlow(initialProjects)
+    private val progress = MutableStateFlow<PipelineProgress?>(null)
+    private val waveform = MutableStateFlow(List(120) { 0.4f })
+
+    override fun observeProject(projectId: String): Flow<DubbingProject?> =
+        projects.map { list -> list.firstOrNull { it.id == projectId } }
+
+    override fun observeProgress(projectId: String): Flow<PipelineProgress?> = progress
+    override fun observeWaveform(projectId: String): Flow<List<Float>> = waveform
+    override suspend fun refreshProjects() = Unit
+
+    override suspend fun createProjectFromVideo(
+        videoUriString: String,
+        title: String,
+        sourceLanguage: SourceLanguage,
+    ): Result<DubbingProject> = Result.failure(IllegalStateException("unused"))
+
+    override suspend fun runPhase1AnalyzeAndTranslate(projectId: String): Result<DubbingProject> =
+        Result.success(projects.value.first { it.id == projectId })
+
+    override suspend fun updateSegment(
+        projectId: String,
+        segmentId: String,
+        translatedText: String,
+        isMuted: Boolean,
+    ): Result<DubbingProject> {
+        var updatedProj: DubbingProject? = null
+        projects.value = projects.value.map { proj ->
+            if (proj.id != projectId) proj
+            else {
+                proj.copy(
+                    segments = proj.segments.map { seg ->
+                        if (seg.id == segmentId) seg.copy(translatedText = translatedText, isMuted = isMuted)
+                        else seg
+                    }
+                ).also { updatedProj = it }
+            }
+        }
+        return Result.success(updatedProj!!)
+    }
+
+    override suspend fun mergeWithNextSegment(projectId: String, segmentId: String): Result<DubbingProject> =
+        Result.success(projects.value.first { it.id == projectId })
+
+    override suspend fun previewSegmentTts(projectId: String, segmentId: String): Result<String> =
+        Result.failure(IllegalStateException("No audio hardware in Robolectric"))
+
+    override suspend fun updateAudioConfig(
+        projectId: String,
+        config: DubbingAudioConfig,
+    ): Result<DubbingProject> {
+        var updatedProj: DubbingProject? = null
+        projects.value = projects.value.map { proj ->
+            if (proj.id != projectId) proj else proj.copy(audioConfig = config).also { updatedProj = it }
+        }
+        return Result.success(updatedProj!!)
+    }
+
+    override suspend fun runPhase2DubAndRemux(projectId: String): Result<DubbingProject> =
+        Result.success(projects.value.first { it.id == projectId })
+
+    override suspend fun exportToGallery(projectId: String): Result<String> = Result.success("content://gallery/1")
+
+    override suspend fun deleteProject(projectId: String): Result<Unit> {
+        projects.value = projects.value.filterNot { it.id == projectId }
+        return Result.success(Unit)
+    }
+
+    override fun cancelActivePipeline(projectId: String) = Unit
+}
+
+internal class FakeModelCatalogRepository(
+    ready: Boolean = true,
+) : ModelCatalogRepository {
+    override val modelPacks: StateFlow<List<ModelPack>> = MutableStateFlow(emptyList())
+    override val readiness: StateFlow<ModelReadiness> = MutableStateFlow(
+        ModelReadiness(ready, ready, ready, ready)
+    )
+    override val hardwareCapability: StateFlow<HardwareCapability> = MutableStateFlow(HardwareCapability())
+
+    override suspend fun refreshState() = Unit
+    override suspend fun probeHardware() = Unit
+    override suspend fun downloadPack(packId: String): Result<Unit> = Result.success(Unit)
+    override fun cancelDownload(packId: String) = Unit
+    override suspend fun deletePack(packId: String): Result<Unit> = Result.success(Unit)
+    override suspend fun resolvePhase1Models(sourceLanguage: SourceLanguage): Result<ResolvedPhase1Models> =
+        Result.failure(IllegalStateException("unused"))
+    override suspend fun resolveTtsModels(preferredKind: TtsEngineKind): Result<TtsModelPaths> =
+        Result.failure(IllegalStateException("unused"))
+}

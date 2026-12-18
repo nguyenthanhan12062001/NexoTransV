@@ -1,0 +1,50 @@
+package com.nexo.transvideo.feature.settings.api
+
+import com.nexo.transvideo.core.model.DubbingAudioConfig
+import com.nexo.transvideo.core.model.SourceLanguage
+import com.nexo.transvideo.core.model.TtsEngineKind
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+
+@Serializable
+data object SettingsRoute
+
+@Serializable
+enum class ThemeMode(val displayNameVi: String) {
+    SYSTEM("Theo hệ thống"),
+    LIGHT("Sáng"),
+    DARK("Tối"),
+}
+
+data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val defaultSourceLanguage: SourceLanguage = SourceLanguage.CHINESE,
+    val defaultAudioConfig: DubbingAudioConfig = DubbingAudioConfig(),
+)
+
+data class AppAboutInfo(
+    val appName: String = "NexoTransV",
+    val authorName: String = "Nguyen Thanh An",
+    val versionName: String = "1.0.0",
+    val versionCode: Int = 1,
+    val description: String = "NexoTransV là studio dịch thuật và lồng tiếng video ngoại tuyến (offline) " +
+        "thiết kế theo giao diện ngang chuyên nghiệp. Ứng dụng tích hợp Silero VAD, SenseVoice/Paraformer ASR " +
+        "và mô hình AI dịch thuật lượng tử hóa GGUF (llama.cpp), cho phép rà soát & chỉnh sửa từng câu thoại " +
+        "trước khi tổng hợp giọng Tiếng Việt tự nhiên (Piper / VieNeu-TTS) và đóng gói MP4 tốc độ cao bằng Media3.",
+)
+
+interface SettingsRepository {
+    val settings: StateFlow<AppSettings>
+
+    suspend fun setThemeMode(mode: ThemeMode)
+    suspend fun setDefaultSourceLanguage(language: SourceLanguage)
+    suspend fun setDefaultTtsEngine(engine: TtsEngineKind)
+    suspend fun setUseGpuIfAvailable(enabled: Boolean)
+    suspend fun setAutoDucking(enabled: Boolean)
+    suspend fun setExportSrt(enabled: Boolean)
+    suspend fun setMaxSpeedCap(speedCap: Float)
+    suspend fun resetDefaults()
+
+    fun getCacheSizeBytes(): Long
+    suspend fun clearCache(): Result<Long>
+}

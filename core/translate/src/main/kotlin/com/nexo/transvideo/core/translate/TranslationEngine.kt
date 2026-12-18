@@ -1,0 +1,73 @@
+package com.nexo.transvideo.core.translate
+
+import com.nexo.transvideo.core.common.DispatcherProvider
+import com.nexo.transvideo.core.model.SourceLanguage
+import com.nexo.transvideo.core.model.TargetLanguage
+import com.nexo.transvideo.core.speech.NativeLlmTranslationGateway
+import com.nexo.transvideo.core.speech.NativeTranslateRequest
+import kotlinx.coroutines.withContext
+
+data class TranslationBatchRequest(
+    val modelPath: String,
+    val sourceLanguage: SourceLanguage,
+    val targetLanguage: TargetLanguage = TargetLanguage.VIETNAMESE,
+    val sourceTexts: List<String>,
+    val numThreads: Int = 4,
+    val useGpu: Boolean = true,
+)
+
+interface TranslationEngine {
+    suspend fun translateBatch(
+        request: TranslationBatchRequest,
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
+    ): Result<List<String>>
+
+    fun cancel()
+}
+
+class OfflineLlamaTranslationEngine(
+    private val nativeGateway: NativeLlmTranslationGateway,
+    private val dispatchers: DispatcherProvider,
+) : TranslationEngine {
+
+    override suspend fun translateBatch(
+        request: TranslationBatchRequest,
+        onProgress: (completed: Int, total: Int) -> Unit,
+    ): Result<List<String>> = withContext(dispatchers.io) {
+        if (request.sourceTexts.isEmpty()) {
+            return@withContext Result.success(emptyList())
+        }
+        val chunkSize = 10
+        val total = request.sourceTexts.size
+        val accumulated = ArrayList<String>(total)
+
+        var offset = 0
+        while (offset < total) {
+            val end = minOf(total, offset + chunkSize)
+            val slice = request.sourceTexts.subList(offset, end)
+            val chunkResult = nativeGateway.translateBatch(
+                NativeTranslateRequest(
+                    modelPath = request.modelPath,
+                    sourceLanguage = request.sourceLanguage,
+                    targetLanguageName = request.targetLanguage.displayNameVi,
+                    sourceTexts = slice,
+                    numThreads = request.numThreads,
+                    useGpu = request.useGpu,
+                )
+            )
+            if (chunkResult.isFailure) {
+                return@withContext Result.failure(
+                    chunkResult.exceptionOrNull() ?: IllegalStateException("Translation failed")
+                )
+            }
+            accumulated.addAll(chunkResult.getOrThrow())
+            offset = end
+            onProgress(offset, total)
+        }
+        Result.success(accumulated)
+    }
+
+    override fun cancel() {
+        nativeGateway.cancel()
+    }
+}

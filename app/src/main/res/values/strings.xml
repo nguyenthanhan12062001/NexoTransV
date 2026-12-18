@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">NexoTransV</string>
+    <string name="studio_title">NexoTransV Studio</string>
+    <string name="action_new_project">Tạo dự án mới</string>
+    <string name="action_manage_models">Quản lý Model</string>
+    <string name="action_analyze_translate">Phân tích &amp; Dịch</string>
+    <string name="action_dub_export">Lồng tiếng &amp; Xuất</string>
+    <string name="action_cancel">Hủy</string>
+    <string name="action_save">Lưu</string>
+    <string name="action_back">Quay lại</string>
+    <string name="action_export_gallery">Lưu vào Thư viện</string>
+    <string name="action_share">Chia sẻ</string>
+    <string name="models_ready_all">Sẵn sàng Offline</string>
+    <string name="models_missing_some">Cần tải thêm Model</string>
+    <string name="cd_app_logo">Biểu tượng NexoTransV</string>
+    <string name="cd_play_pause">Phát hoặc tạm dừng</string>
+    <string name="cd_seek_back">Tua lùi 5 giây</string>
+    <string name="cd_seek_forward">Tua tới 5 giây</string>
+    <string name="cd_audio_settings">Cài đặt âm lượng và giọng đọc</string>
+    <string name="cd_delete_project">Xóa dự án</string>
+</resources>

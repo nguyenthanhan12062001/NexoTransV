@@ -1,0 +1,45 @@
+package com.nexo.transvideo.feature.models.api
+
+import com.nexo.transvideo.core.model.HardwareCapability
+import com.nexo.transvideo.core.model.ModelPack
+import com.nexo.transvideo.core.model.ModelReadiness
+import com.nexo.transvideo.core.model.SourceLanguage
+import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.speech.TtsModelPaths
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+
+@Serializable
+data object ModelsRoute
+
+data class ResolvedPipelineModels(
+    val vadModelPath: String,
+    val asrModelPath: String,
+    val asrTokensPath: String,
+    val asrModelKind: String,
+    val translationModelPath: String,
+    val ttsModelPaths: TtsModelPaths,
+)
+
+interface ModelCatalogRepository {
+    val modelPacks: StateFlow<List<ModelPack>>
+    val readiness: StateFlow<ModelReadiness>
+    val hardwareCapability: StateFlow<HardwareCapability>
+
+    suspend fun refreshState()
+    suspend fun probeHardware()
+    suspend fun downloadPack(packId: String): Result<Unit>
+    fun cancelDownload(packId: String)
+    suspend fun deletePack(packId: String): Result<Unit>
+
+    suspend fun resolvePhase1Models(sourceLanguage: SourceLanguage): Result<ResolvedPhase1Models>
+    suspend fun resolveTtsModels(preferredKind: TtsEngineKind): Result<TtsModelPaths>
+}
+
+data class ResolvedPhase1Models(
+    val vadModelPath: String,
+    val asrModelPath: String,
+    val asrTokensPath: String,
+    val asrModelKind: String,
+    val translationModelPath: String,
+)

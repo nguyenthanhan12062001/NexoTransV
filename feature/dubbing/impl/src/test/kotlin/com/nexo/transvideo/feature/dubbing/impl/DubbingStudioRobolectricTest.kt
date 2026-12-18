@@ -1,0 +1,92 @@
+package com.nexo.transvideo.feature.dubbing.impl
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import com.nexo.transvideo.core.model.DubSegment
+import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.ProjectStage
+import com.nexo.transvideo.core.model.SourceLanguage
+import com.nexo.transvideo.core.model.TtsEngineKind
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+class DubbingStudioRobolectricTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun `editing Vietnamese translation before TTS updates project segment and audio settings`() {
+        val initialProject = DubbingProject(
+            id = "p_studio",
+            title = "Short_Review",
+            sourceUriString = "",
+            sourceLanguage = SourceLanguage.CHINESE,
+            durationMs = 15_000L,
+            stage = ProjectStage.REVIEW_READY,
+            segments = listOf(
+                DubSegment(
+                    id = "seg_0",
+                    index = 0,
+                    startMs = 500L,
+                    endMs = 3_000L,
+                    sourceText = "大家好",
+                    translatedText = "Chào tất cả mọi người",
+                ),
+            ),
+        )
+        val dubbingRepo = FakeDubbingRepository(listOf(initialProject))
+        val modelRepo = FakeModelCatalogRepository(ready = true)
+        val vm = DubbingStudioViewModel("p_studio", dubbingRepo, modelRepo)
+
+        composeRule.setContent {
+            MaterialTheme {
+                DubbingStudioScreen(
+                    viewModel = vm,
+                    onBack = {},
+                    onOpenModelsManager = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("timeline_canvas").assertIsDisplayed()
+        composeRule.onNodeWithTag("inspector_edit_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("segment_edit_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_segment_text_field")
+            .performTextReplacement("Xin chào các bạn nhé")
+        composeRule.onNodeWithTag("edit_segment_save_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(
+            "Xin chào các bạn nhé",
+            dubbingRepo.projects.value.first().segments.first().translatedText,
+        )
+        composeRule.onNodeWithText("Xin chào các bạn nhé").assertIsDisplayed()
+
+        // Open audio settings and switch TTS engine to VieNeu-TTS Turbo
+        composeRule.onNodeWithTag("studio_audio_settings_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tts_engine_vieneu_turbo").performClick()
+        composeRule.onNodeWithTag("audio_settings_save_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(
+            TtsEngineKind.VIENEU_TURBO,
+            dubbingRepo.projects.value.first().audioConfig.ttsEngineKind,
+        )
+    }
+}
