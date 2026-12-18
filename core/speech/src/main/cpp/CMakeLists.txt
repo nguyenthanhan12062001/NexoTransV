@@ -195,6 +195,7 @@ if(ANDROID)
 endif()
 
 if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
+    set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB32_SETUP FALSE)
     target_compile_definitions(nexo_tts PRIVATE NEXO_HAS_LLAMA=1 NEXO_HAS_SHERPA=1)
     target_link_libraries(nexo_tts PRIVATE llama sherpa-onnx-c-api)
     if(TARGET ucd)
