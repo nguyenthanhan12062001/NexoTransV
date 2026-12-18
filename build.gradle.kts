@@ -2,6 +2,7 @@ import com.nexo.transvideo.buildsrc.ChangelogGenerator
 import com.nexo.transvideo.buildsrc.GitVersionValidator
 import com.nexo.transvideo.buildsrc.VersionManifest
 import com.nexo.transvideo.buildsrc.VersionValidationOptions
+import org.gradle.api.logging.Logging
 
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 plugins {
@@ -18,24 +19,28 @@ plugins {
 tasks.register("validateVersionManifest") {
   group = "verification"
   description = "Validates version.json against full Git history and Git release tags."
+  val repoRootDir = layout.projectDirectory.asFile
+  val manifestFile = layout.projectDirectory.file("version.json").asFile
+  val channelProvider = providers.gradleProperty("releaseChannel")
+  val allowPendingProvider = providers.gradleProperty("allowPendingTag").map { it.toBoolean() }
+  val checkTagsProvider = providers.gradleProperty("checkTagsExist").map { it.toBoolean() }
+  outputs.upToDateWhen { false }
+
   doLast {
-    val channelProp = project.findProperty("releaseChannel")?.toString()
-    val allowPending = project.findProperty("allowPendingTag")?.toString()?.toBoolean() ?: false
-    val checkTags = project.findProperty("checkTagsExist")?.toString()?.toBoolean() ?: true
     val result = GitVersionValidator.validate(
-      repoRoot = rootProject.projectDir,
-      manifestFile = rootProject.file("version.json"),
+      repoRoot = repoRootDir,
+      manifestFile = manifestFile,
       options = VersionValidationOptions(
-        releaseChannel = channelProp,
-        allowPendingTag = allowPending,
-        checkTagsExist = checkTags,
+        releaseChannel = channelProvider.orNull,
+        allowPendingTag = allowPendingProvider.getOrElse(false),
+        checkTagsExist = checkTagsProvider.getOrElse(true),
       ),
     )
     if (!result.isValid) {
       val details = result.errors.joinToString(separator = "\n - ", prefix = "\n - ")
       throw GradleException("version.json validation failed:$details")
     }
-    logger.lifecycle(
+    Logging.getLogger("validateVersionManifest").lifecycle(
       "version.json valid: channel=${result.activeChannel.channel}, " +
         "versionName=${result.activeChannel.versionName}, " +
         "versionCode=${result.activeChannel.versionCode}, " +
@@ -47,17 +52,26 @@ tasks.register("validateVersionManifest") {
 tasks.register("generateChangelog") {
   group = "documentation"
   description = "Generates CHANGELOG.md, CHANGELOG_STABLE.md, and CHANGELOG_BETA.md from version.json and Git history."
+  val repoRootDir = layout.projectDirectory.asFile
+  val manifestFile = layout.projectDirectory.file("version.json").asFile
+  val changelogAllFile = layout.projectDirectory.file("CHANGELOG.md").asFile
+  val changelogStableFile = layout.projectDirectory.file("CHANGELOG_STABLE.md").asFile
+  val changelogBetaFile = layout.projectDirectory.file("CHANGELOG_BETA.md").asFile
+  outputs.upToDateWhen { false }
+
   doLast {
-    val manifest = VersionManifest.load(rootProject.file("version.json"))
-    rootProject.file("CHANGELOG.md").writeText(
-      ChangelogGenerator.generateMarkdown(manifest, rootProject.projectDir, channelFilter = null)
+    val manifest = VersionManifest.load(manifestFile)
+    changelogAllFile.writeText(
+      ChangelogGenerator.generateMarkdown(manifest, repoRootDir, channelFilter = null)
     )
-    rootProject.file("CHANGELOG_STABLE.md").writeText(
-      ChangelogGenerator.generateMarkdown(manifest, rootProject.projectDir, channelFilter = "stable")
+    changelogStableFile.writeText(
+      ChangelogGenerator.generateMarkdown(manifest, repoRootDir, channelFilter = "stable")
     )
-    rootProject.file("CHANGELOG_BETA.md").writeText(
-      ChangelogGenerator.generateMarkdown(manifest, rootProject.projectDir, channelFilter = "beta")
+    changelogBetaFile.writeText(
+      ChangelogGenerator.generateMarkdown(manifest, repoRootDir, channelFilter = "beta")
     )
-    logger.lifecycle("Generated CHANGELOG.md, CHANGELOG_STABLE.md, and CHANGELOG_BETA.md.")
+    Logging.getLogger("generateChangelog").lifecycle(
+      "Generated CHANGELOG.md, CHANGELOG_STABLE.md, and CHANGELOG_BETA.md."
+    )
   }
 }
