@@ -366,4 +366,8 @@
     <string name="dubbing_vt_badge_vieneu_gguf">VieNeu GGUF</string>
     <string name="dubbing_vd_title_pron">Voices &amp; Pronunciation</string>
     <string name="dubbing_dict_pron_only_err">Only pronunciation dictionary JSON files are supported.</string>
+    <string name="dubbing_voice_fav_add_cd">Add %1$s to favorites</string>
+    <string name="dubbing_voice_fav_remove_cd">Remove %1$s from favorites</string>
+    <string name="dubbing_voice_filter_favorites">Favorites</string>
+    <string name="dubbing_voice_filter_favorites_count">Favorites (%1$d)</string>
 </resources>

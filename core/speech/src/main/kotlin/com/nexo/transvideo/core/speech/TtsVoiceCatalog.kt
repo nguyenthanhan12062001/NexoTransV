@@ -30,6 +30,8 @@ object TtsVoiceCatalog {
     @Volatile
     private var cachedVieNeuVoices: List<TtsVoiceOption>? = null
 
+    fun favoriteId(packId: String, voiceKey: String): String = "$packId::$voiceKey"
+
     fun voicesForPack(packId: String): List<TtsVoiceOption> = when (packId) {
         PACK_PIPER_VAIS1000 -> listOf(
             TtsVoiceOption(

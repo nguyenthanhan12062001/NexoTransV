@@ -106,6 +106,7 @@ fun NexoTransVNavHost(container: AppContainer) {
                     projectId = route.projectId,
                     dubbingRepository = container.dubbingRepository,
                     modelCatalogRepository = container.modelCatalogRepository,
+                    settingsRepository = container.settingsRepository,
                 )
             }
             DubbingStudioScreen(

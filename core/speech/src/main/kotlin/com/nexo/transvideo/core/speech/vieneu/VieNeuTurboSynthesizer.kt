@@ -1,5 +1,7 @@
 package com.nexo.transvideo.core.speech.vieneu
 
+import com.nexo.transvideo.core.speech.SpeechAudioPolish
+import com.nexo.transvideo.core.speech.SpeechPolishMode
 import com.nexo.transvideo.core.speech.TtsSynthesisResult
 import com.nexo.transvideo.core.speech.TtsSynthesizeRequest
 import java.io.BufferedOutputStream
@@ -98,17 +100,22 @@ class VieNeuTurboSynthesizer {
                     } else {
                         rawWav
                     }
+                    val polished = SpeechAudioPolish.polish(
+                        samples = pitchAdjusted,
+                        sampleRate = sampleRate,
+                        mode = SpeechPolishMode.VIENEU_48K,
+                    )
                     val prev = prevChunkWav
                     if (prev != null && idx - 1 in plan.gaps.indices) {
                         val gapSec = plan.gaps[idx - 1].silenceSec
-                        val padCount = VieNeuAudioDsp.pausePadSamples(prev, pitchAdjusted, sampleRate, gapSec)
+                        val padCount = VieNeuAudioDsp.pausePadSamples(prev, polished, sampleRate, gapSec)
                         if (padCount > 0) {
                             writePcm(FloatArray(padCount))
                         }
                     }
 
-                    writePcm(pitchAdjusted)
-                    prevChunkWav = pitchAdjusted
+                    writePcm(polished)
+                    prevChunkWav = polished
                 }
             }
 

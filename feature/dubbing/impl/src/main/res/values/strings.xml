@@ -366,4 +366,8 @@
     <string name="dubbing_vt_badge_vieneu_gguf">VieNeu GGUF</string>
     <string name="dubbing_vd_title_pron">Giọng đọc &amp; Phát âm</string>
     <string name="dubbing_dict_pron_only_err">Chỉ hỗ trợ nhập tệp từ điển phát âm JSON.</string>
+    <string name="dubbing_voice_fav_add_cd">Thêm giọng %1$s vào yêu thích</string>
+    <string name="dubbing_voice_fav_remove_cd">Bỏ yêu thích giọng %1$s</string>
+    <string name="dubbing_voice_filter_favorites">Yêu thích</string>
+    <string name="dubbing_voice_filter_favorites_count">Yêu thích (%1$d)</string>
 </resources>

@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.model.DubbingAudioConfig
@@ -119,6 +120,20 @@ class DataStoreSettingsRepository(
         dataStore.edit { prefs -> prefs[KEY_MAX_SPEED_CAP] = speedCap.coerceIn(1.1f, 1.6f) }
     }
 
+    override suspend fun toggleFavoriteVoice(voiceId: String) {
+        val normalized = voiceId.trim()
+        if (normalized.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_FAVORITE_VOICE_IDS].orEmpty()
+            val updated = if (normalized in current) current - normalized else current + normalized
+            if (updated.isEmpty()) {
+                prefs.remove(KEY_FAVORITE_VOICE_IDS)
+            } else {
+                prefs[KEY_FAVORITE_VOICE_IDS] = updated
+            }
+        }
+    }
+
     override suspend fun resetDefaults() {
         dataStore.edit { prefs -> prefs.clear() }
     }
@@ -174,6 +189,7 @@ class DataStoreSettingsRepository(
                 exportSrtBilingual = this[KEY_EXPORT_SRT_BILINGUAL] ?: defaults.exportSrtBilingual,
                 maxSpeedCap = this[KEY_MAX_SPEED_CAP] ?: defaults.maxSpeedCap,
             ),
+            favoriteVoiceIds = this[KEY_FAVORITE_VOICE_IDS].orEmpty(),
         )
     }
 
@@ -190,5 +206,6 @@ class DataStoreSettingsRepository(
         private val KEY_EXPORT_SRT = booleanPreferencesKey("default_export_srt")
         private val KEY_EXPORT_SRT_BILINGUAL = booleanPreferencesKey("default_export_srt_bilingual")
         private val KEY_MAX_SPEED_CAP = floatPreferencesKey("default_max_speed_cap")
+        private val KEY_FAVORITE_VOICE_IDS = stringSetPreferencesKey("favorite_voice_ids")
     }
 }

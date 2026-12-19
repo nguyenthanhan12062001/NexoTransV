@@ -16,7 +16,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -71,6 +73,8 @@ internal fun VoicePickerSection(
     selectedSpeakerId: Int,
     selectedVoiceKey: String?,
     onSelectVoice: (TtsVoiceOption) -> Unit,
+    favoriteVoiceIds: Set<String> = emptySet(),
+    onToggleFavoriteVoice: ((String) -> Unit)? = null,
     onPreviewVoice: ((TtsVoiceOption) -> Unit)? = null,
     previewingKey: String? = null,
     onManageModels: () -> Unit,
@@ -97,6 +101,7 @@ internal fun VoicePickerSection(
     var searchQuery by remember(activePackId) { mutableStateOf("") }
     var genderFilter by remember(activePackId) { mutableStateOf("") }
     var regionFilter by remember(activePackId) { mutableStateOf("") }
+    var favoritesOnly by remember(activePackId) { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -177,11 +182,69 @@ internal fun VoicePickerSection(
             )
         }
 
+        val favoriteCountInPack = remember(allVoices, favoriteVoiceIds) {
+            allVoices.count { TtsVoiceCatalog.favoriteId(it.packId, it.voiceKey) in favoriteVoiceIds }
+        }
+
+        if (isVivos && (onToggleFavoriteVoice != null || favoriteCountInPack > 0)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                FilterChip(
+                    selected = favoritesOnly,
+                    onClick = { favoritesOnly = !favoritesOnly },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (favoritesOnly) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (favoriteCountInPack > 0) {
+                                stringResource(R.string.dubbing_voice_filter_favorites_count, favoriteCountInPack)
+                            } else {
+                                stringResource(R.string.dubbing_voice_filter_favorites)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    },
+                    modifier = Modifier.testTag("${testTagPrefix}_filter_favorites"),
+                )
+            }
+        }
+
         if (isVieNeu) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                if (onToggleFavoriteVoice != null || favoriteCountInPack > 0) {
+                    FilterChip(
+                        selected = favoritesOnly,
+                        onClick = { favoritesOnly = !favoritesOnly },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (favoritesOnly) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (favoriteCountInPack > 0) {
+                                    stringResource(R.string.dubbing_voice_filter_favorites_count, favoriteCountInPack)
+                                } else {
+                                    stringResource(R.string.dubbing_voice_filter_favorites)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        },
+                        modifier = Modifier.testTag("${testTagPrefix}_filter_favorites"),
+                    )
+                }
                 listOf(
                     "" to R.string.dubbing_voice_filter_all,
                     "Nam" to R.string.dubbing_voice_filter_male,
@@ -213,17 +276,16 @@ internal fun VoicePickerSection(
             }
         }
 
-        val filteredVoices = remember(allVoices, searchQuery, genderFilter, regionFilter) {
+        val filteredVoices = remember(allVoices, searchQuery, genderFilter, regionFilter, favoritesOnly, favoriteVoiceIds) {
             val q = searchQuery.trim().lowercase()
-            allVoices.filter { v ->
-                val matchesQuery = q.isEmpty() ||
-                    v.displayName.lowercase().contains(q) ||
-                    v.speakerId.toString() == q ||
-                    v.description.lowercase().contains(q)
-                val matchesGender = genderFilter.isEmpty() || v.gender.equals(genderFilter, ignoreCase = true)
-                val matchesRegion = regionFilter.isEmpty() || v.region.equals(regionFilter, ignoreCase = true)
-                matchesQuery && matchesGender && matchesRegion
-            }
+            filterAndSortVoices(
+                voices = allVoices,
+                query = q,
+                genderFilter = genderFilter,
+                regionFilter = regionFilter,
+                favoritesOnly = favoritesOnly,
+                favoriteVoiceIds = favoriteVoiceIds,
+            )
         }
 
         if (filteredVoices.isEmpty()) {
@@ -236,6 +298,8 @@ internal fun VoicePickerSection(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 filteredVoices.forEach { voice ->
                     val isSelected = isVoiceSelected(voice, selectedEngine, selectedPackId, selectedSpeakerId, selectedVoiceKey)
+                    val favId = TtsVoiceCatalog.favoriteId(voice.packId, voice.voiceKey)
+                    val isFavorite = favId in favoriteVoiceIds
                     val rowPreviewKey = "voice:${voice.packId}:${voice.voiceKey}"
                     val isThisPreviewing = previewingKey == rowPreviewKey
                     Surface(
@@ -254,7 +318,7 @@ internal fun VoicePickerSection(
                                 .fillMaxWidth()
                                 .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 val meta = listOf(voice.gender, voice.region).filter { it.isNotBlank() }.joinToString(" · ")
@@ -285,6 +349,30 @@ internal fun VoicePickerSection(
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp),
                                 )
+                            }
+                            if (onToggleFavoriteVoice != null) {
+                                IconButton(
+                                    onClick = { onToggleFavoriteVoice(favId) },
+                                    modifier = Modifier.testTag("${testTagPrefix}_fav_${voice.voiceKey}"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = stringResource(
+                                            if (isFavorite) {
+                                                R.string.dubbing_voice_fav_remove_cd
+                                            } else {
+                                                R.string.dubbing_voice_fav_add_cd
+                                            },
+                                            voice.displayName,
+                                        ),
+                                        tint = if (isFavorite) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
                             if (onPreviewVoice != null) {
                                 IconButton(
@@ -374,4 +462,28 @@ private fun isVoiceSelected(
     } else {
         voice.speakerId == selectedSpeakerId
     }
+}
+
+internal fun filterAndSortVoices(
+    voices: List<TtsVoiceOption>,
+    query: String,
+    genderFilter: String,
+    regionFilter: String,
+    favoritesOnly: Boolean,
+    favoriteVoiceIds: Set<String>,
+): List<TtsVoiceOption> {
+    val q = query.trim().lowercase()
+    return voices
+        .filter { v ->
+            val matchesQuery = q.isEmpty() ||
+                v.displayName.lowercase().contains(q) ||
+                v.speakerId.toString() == q ||
+                v.description.lowercase().contains(q)
+            val matchesGender = genderFilter.isEmpty() || v.gender.equals(genderFilter, ignoreCase = true)
+            val matchesRegion = regionFilter.isEmpty() || v.region.equals(regionFilter, ignoreCase = true)
+            val matchesFav = !favoritesOnly || TtsVoiceCatalog.favoriteId(v.packId, v.voiceKey) in favoriteVoiceIds
+            matchesQuery && matchesGender && matchesRegion && matchesFav
+        }
+        // Kotlin's sortedByDescending is stable, keeping featured/ID order within each group.
+        .sortedByDescending { TtsVoiceCatalog.favoriteId(it.packId, it.voiceKey) in favoriteVoiceIds }
 }

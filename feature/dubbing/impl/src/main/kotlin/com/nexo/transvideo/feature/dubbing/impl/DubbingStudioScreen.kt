@@ -573,11 +573,15 @@ fun DubbingStudioScreen(
                     VoicesAndDictSheet(
                         audioConfig = project.audioConfig,
                         installedTtsPackIds = state.installedTtsPackIds,
+                        favoriteVoiceIds = state.favoriteVoiceIds,
                         knownSpeakerLabels = project.segments.map { it.speakerLabel }.distinct(),
                         initialProfiles = project.speakerProfiles,
                         initialPronunciationDict = state.pronunciationDict,
                         previewingKey = state.previewingKey,
                         onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
+                        onToggleFavoriteVoice = { voiceId ->
+                            viewModel.onEvent(DubbingStudioUiEvent.ToggleFavoriteVoice(voiceId))
+                        },
                         onSelectDefaultVoice = { packId, engineKind, speakerId, voiceKey ->
                             viewModel.onEvent(
                                 DubbingStudioUiEvent.SelectDefaultVoice(

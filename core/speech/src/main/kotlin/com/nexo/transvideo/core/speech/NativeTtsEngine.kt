@@ -107,7 +107,14 @@ class NativeTtsEngine(
 
                         patchWavHeader(outFile, capturedRate, totalSamples * 2L)
                         val shiftedDurationMs = WavPitchShifter.applyInPlace(outFile, request.pitchSemitones)
-                        val durationMs = shiftedDurationMs
+                        val polishMode = if (p.engineKind == TtsEngineKind.PIPER) {
+                            SpeechPolishMode.PIPER_VITS
+                        } else {
+                            SpeechPolishMode.VIENEU_48K
+                        }
+                        val polishedDurationMs = SpeechAudioPolish.applyInPlace(outFile, polishMode)
+                        val durationMs = polishedDurationMs
+                            ?: shiftedDurationMs
                             ?: if (capturedRate > 0) (totalSamples * 1000L) / capturedRate else 0L
                         val backend = NativeNexoBridge.nativeActiveBackendName().ifBlank { p.engineKind.displayName }
                         TtsSynthesisResult(

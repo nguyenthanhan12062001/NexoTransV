@@ -73,11 +73,13 @@ private enum class VoicesDictTab {
 internal fun VoicesAndDictSheet(
     audioConfig: DubbingAudioConfig,
     installedTtsPackIds: Set<String>,
+    favoriteVoiceIds: Set<String> = emptySet(),
     knownSpeakerLabels: List<String>,
     initialProfiles: List<SpeakerVoiceProfile>,
     initialPronunciationDict: List<PronunciationDictEntry>,
     previewingKey: String?,
     onDismiss: () -> Unit,
+    onToggleFavoriteVoice: (String) -> Unit = {},
     onSelectDefaultVoice: (packId: String, engineKind: TtsEngineKind, speakerId: Int, voiceKey: String) -> Unit,
     onUpdateVoiceTuning: (VoiceTuningParams) -> Unit,
     onPreviewVoice: (voice: TtsVoiceOption, sampleText: String, tuning: VoiceTuningParams) -> Unit,
@@ -247,6 +249,8 @@ internal fun VoicesAndDictSheet(
                     selectedPackId = audioConfig.ttsPackId,
                     selectedSpeakerId = audioConfig.speakerId,
                     selectedVoiceKey = audioConfig.voiceKey,
+                    favoriteVoiceIds = favoriteVoiceIds,
+                    onToggleFavoriteVoice = onToggleFavoriteVoice,
                     onSelectVoice = { opt ->
                         onSelectDefaultVoice(opt.packId, opt.engineKind, opt.speakerId, opt.voiceKey)
                     },
@@ -347,6 +351,8 @@ internal fun VoicesAndDictSheet(
                                 selectedPackId = effPack,
                                 selectedSpeakerId = effSpeakerId,
                                 selectedVoiceKey = effVoiceKey,
+                                favoriteVoiceIds = favoriteVoiceIds,
+                                onToggleFavoriteVoice = onToggleFavoriteVoice,
                                 onSelectVoice = { opt ->
                                     profileList[idx] = profile.copy(
                                         ttsEngineKind = opt.engineKind,

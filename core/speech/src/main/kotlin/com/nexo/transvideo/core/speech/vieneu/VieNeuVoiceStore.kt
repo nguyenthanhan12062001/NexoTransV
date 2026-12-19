@@ -105,7 +105,14 @@ data class LoadedTurboVoices(
     if (name.isNullOrBlank()) return null
     if (voices.containsKey(name)) return name
     val target = aliases[name]
-    return if (target != null && voices.containsKey(target)) target else null
+    if (target != null && voices.containsKey(target)) return target
+    val trimmed = name.trim()
+    if (voices.containsKey(trimmed)) return trimmed
+    val trimmedAlias = aliases[trimmed]
+    if (trimmedAlias != null && voices.containsKey(trimmedAlias)) return trimmedAlias
+    voices.keys.firstOrNull { it.equals(trimmed, ignoreCase = true) }?.let { return it }
+    val ciAlias = aliases.entries.firstOrNull { it.key.equals(trimmed, ignoreCase = true) }?.value
+    return if (ciAlias != null && voices.containsKey(ciAlias)) ciAlias else null
   }
 
   fun sortedEntries(): List<VieNeuTurboVoiceData> =

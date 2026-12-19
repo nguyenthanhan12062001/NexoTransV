@@ -20,11 +20,15 @@ import com.nexo.transvideo.core.speech.TtsVoiceCatalog
 import com.nexo.transvideo.core.speech.TtsVoiceOption
 import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
 import com.nexo.transvideo.feature.models.api.ModelCatalogRepository
+import com.nexo.transvideo.feature.settings.api.AppSettings
+import com.nexo.transvideo.feature.settings.api.SettingsRepository
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -69,6 +73,7 @@ data class DubbingStudioUiState(
     val waveform: List<Float> = emptyList(),
     val readiness: ModelReadiness = ModelReadiness(false, false, false, false),
     val installedTtsPackIds: Set<String> = emptySet(),
+    val favoriteVoiceIds: Set<String> = emptySet(),
     val ocrModelInstalled: Boolean = false,
     val pronunciationDict: List<PronunciationDictEntry> = emptyList(),
     val playheadMs: Long = 0L,
@@ -142,6 +147,7 @@ sealed interface DubbingStudioUiEvent {
         val speakerId: Int,
         val voiceKey: String,
     ) : DubbingStudioUiEvent
+    data class ToggleFavoriteVoice(val voiceId: String) : DubbingStudioUiEvent
     data class UpdateVoiceTuning(val tuning: VoiceTuningParams) : DubbingStudioUiEvent
     data class PreviewVoiceTts(
         val voice: TtsVoiceOption,
@@ -214,12 +220,16 @@ class DubbingStudioViewModel(
     private val projectId: String,
     private val dubbingRepository: DubbingRepository,
     private val modelCatalogRepository: ModelCatalogRepository,
+    private val settingsRepository: SettingsRepository? = null,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(LocalStudioState())
     private val inFlightThumbBuckets = mutableSetOf<Long>()
     private val _effects = Channel<DubbingStudioEffect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
+
+    private val favoriteVoicesFlow = (settingsRepository?.settings ?: flowOf(AppSettings()))
+        .map { it.favoriteVoiceIds }
 
     private val catalogSnapshotFlow = combine(
         modelCatalogRepository.readiness,
@@ -247,7 +257,9 @@ class DubbingStudioViewModel(
         dubbingRepository.pronunciationDict,
     ) { project, progress, waveform, catalog, pronDict ->
         BaseStudioData(project, progress, waveform, catalog, pronDict)
-    }.combine(localState) { base, local ->
+    }.combine(favoriteVoicesFlow) { base, favorites ->
+        base to favorites
+    }.combine(localState) { (base, favorites), local ->
         val validSelection = local.selectedSegmentId?.takeIf { id ->
             base.project?.segments?.any { it.id == id } == true
         }
@@ -259,6 +271,7 @@ class DubbingStudioViewModel(
             waveform = base.waveform,
             readiness = base.catalog.readiness,
             installedTtsPackIds = base.catalog.installedTtsPackIds,
+            favoriteVoiceIds = favorites,
             ocrModelInstalled = base.catalog.ocrInstalled,
             pronunciationDict = base.pronDict,
             playheadMs = local.playheadMs,
@@ -494,6 +507,11 @@ class DubbingStudioViewModel(
                         .onFailure { err ->
                             _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_audio_save_err)))
                         }
+                }
+            }
+            is DubbingStudioUiEvent.ToggleFavoriteVoice -> {
+                viewModelScope.launch {
+                    settingsRepository?.toggleFavoriteVoice(event.voiceId)
                 }
             }
             is DubbingStudioUiEvent.UpdateVoiceTuning -> {

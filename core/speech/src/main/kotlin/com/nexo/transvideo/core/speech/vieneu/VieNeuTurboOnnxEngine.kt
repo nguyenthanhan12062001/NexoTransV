@@ -361,10 +361,11 @@ class VieNeuTurboOnnxEngine(
     for (i in bestWav.indices) {
       bestWav[i] = bestWav[i].coerceIn(-1f, 1f)
     }
+    val trimmed = VieNeuAudioDsp.trimAndFade(bestWav, sampleRate)
     return@synchronized if (kotlin.math.abs(speed - 1.0f) >= 0.02f) {
-      VieNeuAudioDsp.timeStretch(bestWav, sampleRate, speed)
+      VieNeuAudioDsp.timeStretch(trimmed, sampleRate, speed)
     } else {
-      bestWav
+      trimmed
     }
   }
 

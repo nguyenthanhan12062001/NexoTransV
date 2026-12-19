@@ -28,6 +28,7 @@ data class AppSettings(
     val appLanguageMode: AppLanguageMode = AppLanguageMode.SYSTEM,
     val defaultSourceLanguage: SourceLanguage = SourceLanguage.CHINESE,
     val defaultAudioConfig: DubbingAudioConfig = DubbingAudioConfig(),
+    val favoriteVoiceIds: Set<String> = emptySet(),
 )
 
 data class AppAboutInfo(
@@ -59,6 +60,7 @@ interface SettingsRepository {
     suspend fun setExportSrt(enabled: Boolean)
     suspend fun setExportSrtBilingual(enabled: Boolean) = Unit
     suspend fun setMaxSpeedCap(speedCap: Float)
+    suspend fun toggleFavoriteVoice(voiceId: String) = Unit
     suspend fun resetDefaults()
 
     fun getCacheSizeBytes(): Long
