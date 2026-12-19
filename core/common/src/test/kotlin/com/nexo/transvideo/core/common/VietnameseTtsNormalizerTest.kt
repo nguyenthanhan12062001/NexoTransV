@@ -1,5 +1,6 @@
 package com.nexo.transvideo.core.common
 
+import com.nexo.transvideo.core.model.PronunciationDictEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,5 +29,19 @@ class VietnameseTtsNormalizerTest {
         assertTrue(out.contains("ví dụ"))
         assertTrue(out.contains("thành phố Hồ Chí Minh"))
         assertTrue(out.contains("..."))
+    }
+
+    @Test
+    fun `applyPronunciationRulesOnly preserves numbers units quotes and protected tags`() {
+        val rules = listOf(
+            PronunciationDictEntry(id = "1", source = "API", replacement = "ây pi ai"),
+            PronunciationDictEntry(id = "2", source = "emotion_1", replacement = "sai"),
+        )
+        val raw = "<|emotion_1|> Giá 1.000đ, \"25°C\", 10–20% qua API và <en>API</en>."
+        val out = VietnameseTtsNormalizer.applyPronunciationRulesOnly(raw, rules)
+        assertEquals(
+            "<|emotion_1|> Giá 1.000đ, \"25°C\", 10–20% qua ây pi ai và <en>API</en>.",
+            out,
+        )
     }
 }

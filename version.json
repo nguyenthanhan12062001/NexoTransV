@@ -3,25 +3,48 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.5",
-    "versionCode": 14,
+    "versionName": "2.0.6",
+    "versionCode": 16,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "v2.0.5",
+    "tag": "v2.0.6",
     "commitSha": "",
-    "releaseNotes": "v2.0.5: fixed VieNeu ONNX prefill size threshold & Spleeter FP16 extraction paths, fixed multi-voice selection (SPK_0 shadowing & VieNeu GGUF voiceKey), unified vertical voice & pronunciation lists with cached speaker preview icons, model-aware voice tuning settings, and removed translation glossary UI."
+    "releaseNotes": "v2.0.6: improved VieNeu-TTS v3 Turbo ONNX FP32 voice naturalness by routing VieNeu through raw-preserving pronunciation rules (avoiding double normalization), trimming reference audio edge silence, switching G2P to AUTO dialect, and preserving natural MOSS waveform tails."
   },
   "beta": {
-    "versionName": "2.1.0-beta.6",
-    "versionCode": 15,
-    "baseStableVersionCode": 14,
+    "versionName": "2.1.0-beta.7",
+    "versionCode": 17,
+    "baseStableVersionCode": 16,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "beta-v2.1.0-beta.6",
+    "tag": "beta-v2.1.0-beta.7",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.6 aligned with v2.0.5 model download fixes, multi-voice selection fix, cached voice/pronunciation previews, and model-aware voice tuning."
+    "releaseNotes": "Beta v2.1.0-beta.7 aligned with v2.0.6 VieNeu-TTS v3 Turbo ONNX FP32 voice quality and G2P/audio pipeline fixes."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.6",
+      "versionCode": 16,
+      "date": "2026-12-19",
+      "tag": "v2.0.6",
+      "notes": [
+        "Added VietnameseTtsNormalizer.applyPronunciationRulesOnly and routed VieNeu-TTS Phase 2 and preview synthesis through it so SeaViNormalizer receives raw numbers, temperatures, percentages, <en> tags, and <|emotion_*|> tokens without double normalization.",
+        "Trimmed edge silence (topDb=30) on VieNeu reference audio before capping to 8s in VieNeuTurboOnnxEngine.",
+        "Preserved natural MOSS decoder waveform tails by removing redundant post-decode trimAndFade and per-chunk loudness normalization in VieNeu ONNX FP32 synthesis.",
+        "Passed VieNeuDialect.AUTO to SeaG2pPhonemizer so sea_g2p.bin receives pure in-distribution IPA."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.7",
+      "versionCode": 17,
+      "date": "2026-12-19",
+      "tag": "beta-v2.1.0-beta.7",
+      "notes": [
+        "Aligned beta channel with v2.0.6 VieNeu-TTS v3 Turbo ONNX FP32 G2P, reference audio trimming, and waveform tail preservation fixes."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.5",

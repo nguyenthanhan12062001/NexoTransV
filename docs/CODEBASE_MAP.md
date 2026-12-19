@@ -1,6 +1,6 @@
 # NexoTransV Codebase Map
 
-> Updated for `v2.0.4` (`versionCode = 12`) / `beta-v2.1.0-beta.5` (`versionCode = 13`) to reflect the full module tree, `:native` IPC architecture, VieNeu v3 Turbo ONNX runtime, PaddleOCR v4 integration, 3-model TTS voice picker, JSON pronunciation/glossary dictionaries, redesigned Studio/Home/Settings/Timeline UI, model catalog status, and test suites.
+> Updated for `v2.0.6` (`versionCode = 16`) / `beta-v2.1.0-beta.7` (`versionCode = 17`) to reflect the full module tree, `:native` IPC architecture, VieNeu v3 Turbo ONNX runtime, PaddleOCR v4 integration, 3-model TTS voice picker, JSON pronunciation dictionary, redesigned Studio/Home/Settings/Timeline UI, model catalog status, and test suites.
 
 ---
 
@@ -20,8 +20,8 @@
   - `onnxruntime` `v1.17.1` static lib (`arm64-v8a` / `x86_64`) for Direct-ORT Silero VAD, PaddleOCR PP-OCRv4, and VieNeu-TTS v3 Turbo / MOSS 48kHz codec decoder.
   - `llama.cpp` (rev `19cce6919992fdffd92e0ac152caaf1e2b8f254e`) with optional `GGML_VULKAN` (requires host `glslc`, Vulkan-Headers `v1.4.363`, SPIRV-Headers `vulkan-sdk-1.4.341.0`) and `GGML_CPU_KLEIDIAI` on `arm64-v8a`.
 - **App Versioning (`/version.json`):**
-  - `stable`: `2.0.4` (`versionCode = 12`, tag `v2.0.4`, draft)
-  - `beta`: `2.1.0-beta.5` (`versionCode = 13`, `baseStableVersionCode = 12`, tag `beta-v2.1.0-beta.5`, draft)
+  - `stable`: `2.0.6` (`versionCode = 16`, tag `v2.0.6`, draft)
+  - `beta`: `2.1.0-beta.7` (`versionCode = 17`, `baseStableVersionCode = 16`, tag `beta-v2.1.0-beta.7`, draft)
 - **Deferred Roadmap (`/beta.md`):** Hardcoded Vietnamese subtitle **burn-in** onto video frames (`OverlayEffect` re-encode mode).
 - **Testing (JVM-only in container):** JUnit `4.13.2`, `kotlinx-coroutines-test` `1.10.2`, Robolectric `4.16.1` (`@Config(sdk = [36])`), Compose UI Test.
 
@@ -57,7 +57,7 @@
 - `DictionaryJsonCodec.kt` — Pure-Kotlin JSON codec for importing/exporting TTS pronunciation dictionaries matching `nexotts_pronunciation_dict.json` (`id`, `source`, `replacement`, `caseSensitive?`) and translation glossaries (`sourceTerm`, `targetTerm`), with `decodeAuto`, `mergePronunciationDict`, and `mergeGlossary`.
 - `TranslationContextCodec.kt` — Encodes/strips `__CTX_META__:` headers (`MAX_SYL`, `PREV`, `NEXT`, `GLOSS`, `PRON`) and `__CONCISE__:` target prefix.
 - `TranslationQualityGuard.kt` — Rule-based post-translation verifier returning `TranslationQualityReport(issues, confidence)` (flags blank/punctuation-only, marker leaks, residual CJK, untranslated English, repeated loops, abnormal length ratio, missing digits, control chars).
-- `VietnameseTtsNormalizer.kt` — Applies custom `PronunciationDictEntry` rules (longest-match first, Unicode word boundaries, `caseSensitive`) before normalizing numbers, years, units, currencies, percentages, abbreviations, and pauses for TTS without altering subtitle text.
+- `VietnameseTtsNormalizer.kt` — Applies custom `PronunciationDictEntry` rules (`applyPronunciationRulesOnly`, longest-match first, Unicode boundaries, preserving `<en>`/`<|emotion_k|>`) for VieNeu, plus full number/year/unit/currency/percentage/abbreviation expansion (`normalize`) for Piper without altering subtitle text.
 - `SubtitleOcrAligner.kt` — Aligns ASR cues with OCR subtitle cues.
 - `StreamingDubPipeline.kt` — Streaming dub pipeline helper primitives.
 - `SrtExporter.kt` — Exports `List<DubSegment>` to UTF-8 monolingual or bilingual `.srt`.
@@ -115,7 +115,7 @@
 - `studio/StudioToolRail.kt` — Collapsible left rail (`studio_rail_toggle_button`) with 4 tabs (`Lời thoại`, `Giọng & Từ`, `Âm & AI`, `Phụ đề`).
 - `studio/VoicePickerSection.kt` — 3-model voice picker (installed pack tabs, fallback engine chips, search box, gender/region filters for VieNeu, 0–64 grid for VIVOS, missing-pack Models Hub banner).
 - `studio/sheets/StudioRightSheet.kt` — Shared right side sheet container with `displayCutout` padding.
-- `studio/sheets/VoicesAndDictSheet.kt` — Unified 4-tab sheet (`Mặc định`, `Nhân vật`, `Dịch`, `Phát âm`) with SAF JSON import/export + auto-detect Merge/Replace dialog.
+- `studio/sheets/VoicesAndDictSheet.kt` — Unified 3-tab sheet (`Mặc định`, `Nhân vật`, `Phát âm`) with model-aware `VoiceTuningCard`, cached speaker preview icons, and SAF JSON import/export (`Merge`/`Replace`).
 - `studio/sheets/SubtitlesExportSheet.kt` — Subtitle lane toggle, companion `.SRT` & bilingual switches, deferred burn-in note (`beta.md`), Save Video, Export `.SRT` Only, Share Video, Share `.SRT`.
 - `studio/SegmentInspector.kt` — Keyed inline segment editor, `TtsVoiceCatalog` voice label resolution, inline expandable speed slider, review filter chips in `AllSegmentsList`, and compact `48.dp` icon action bar (Audition / Merge / Mute).
 - `studio/timeline/MultiTrackTimeline.kt` — Multi-track timeline with tinted lanes, `84.dp` header column with colored indicator stripes & Material icons (`Video`, `Giọng gốc`, `Lồng tiếng`, `Phụ đề`), scrub/zoom, and stronger dividers.
@@ -182,7 +182,7 @@
 | `tts-piper-vi-vivos-x-low` | `TTS` | `vi_VN-vivos-x_low.onnx`, `tokens.txt`, `espeak-ng-data.tar.bz2` | min bytes; marker `espeak-ng-data/phontab` | Active (65 voices) |
 | `tts-vieneu-turbo-onnx-fp32` | `TTS` | VieNeu v3 Turbo ONNX + MOSS 48kHz + `voices_v3_turbo.json` | min bytes (**`sha256 = null` intentionally**) | Active (25 voices) |
 | `tts-vieneu-turbo-48k` | `TTS` | `vieneu_turbo.gguf`, `moss_audio_tokenizer_nano_48k.onnx`, `voices_turbo.json` | local import / min bytes (**`sha256 = null` intentionally**) | Active (25 voices) |
-| `sep-spleeter-2stems-fp16` | `VOCAL_SEPARATION` | `sherpa-onnx-spleeter-2stems-fp16.tar.bz2` | marker `vocals.onnx` | **Unwired** (`NEXO_ENABLE_SOURCE_SEPARATION=OFF`) |
+| `sep-spleeter-2stems-fp16` | `VOCAL_SEPARATION` | `sherpa-onnx-spleeter-2stems-fp16.tar.bz2` | markers `vocals.fp16.onnx`, `accompaniment.fp16.onnx` | **Unwired** (`NEXO_ENABLE_SOURCE_SEPARATION=OFF`) |
 | `diar-pyannote-3dspeaker` | `DIARIZATION` | `sherpa-onnx-pyannote-segmentation-3-0.tar.bz2`, `3dspeaker_...onnx` | marker `model.onnx` | **Unwired** (no IPC gateway) |
 | `ocr-paddle-v4-zh` | `OCR` | `ch_PP-OCRv4_det_infer.onnx`, `ch_PP-OCRv4_rec_infer.onnx`, `ppocr_keys_v1.txt` | min bytes only | **Active** (`PaddleOcrOnnxEngine` + `PaddleOcrSubtitleGateway`) |
 
@@ -206,7 +206,7 @@
 1. **Home Hub (`DubbingHomeScreen`):** Import `< 30 min` video via Photo Picker / SAF → manage recent projects → open `DubbingStudioScreen` or `SettingsScreen` (where Source Language & Models Hub live).
 2. **Phase 1 (`runPhase1AnalyzeAndTranslate`):** `extractAudio` → optional `PaddleOcrSubtitleGateway` (when `enableHardcodedSubtitleOcr` is enabled) → `VadAsrEngine.transcribe` → `AsrSegmentRefiner.refine` → batched `OfflineLlamaTranslationEngine.translateBatch` → `TranslationQualityGuard.evaluate` → `AnchorTimeAligner.evaluateAll` → `ProjectStage.REVIEW_READY`.
 3. **Review & Edit (`DubbingStudioScreen`):** Collapsible `StudioToolRail` (`Lời thoại`, `Giọng & Từ`, `Âm & AI`, `Phụ đề`), timeline scrub/zoom, inline editor with expandable speed slider & compact Audition/Merge/Mute icon actions, `VoicesAndDictSheet` (3-model voice picker, per-speaker profiles, glossary, pronunciation dict with JSON import/export), `AudioSettingsDialog` (mixing, GPU, OCR), `SubtitlesExportSheet` (lane toggle, `.SRT` mono/bilingual, export/share video or `.SRT`).
-4. **Phase 2 (`runPhase2DubAndRemux`):** Optional `OVERFLOW` concise rewrite → per-voice rate calibration → `VietnameseTtsNormalizer.normalize(..., pronunciationRules)` → `TtsEngine.synthesizeToWave` (honoring `ttsPackId` & `voiceKey`) → `AnchorTimeAligner.planFinalPlacement` → `timeStretchWav` → `mixDubbedTrack` → `remuxVideoWithAudio` + optional companion `.srt` (mono/bilingual) → `ProjectStage.COMPLETED`.
+4. **Phase 2 (`runPhase2DubAndRemux`):** Optional `OVERFLOW` concise rewrite → per-voice rate calibration → `VietnameseTtsNormalizer` (`normalize` for Piper; `applyPronunciationRulesOnly` for VieNeu so `SeaViNormalizer` handles raw numbers/units/quotes cleanly) → `TtsEngine.synthesizeToWave` (honoring `ttsPackId` & `voiceKey`) → `AnchorTimeAligner.planFinalPlacement` → `timeStretchWav` → `mixDubbedTrack` → `remuxVideoWithAudio` + optional companion `.srt` (mono/bilingual) → `ProjectStage.COMPLETED`.
 
 ---
 

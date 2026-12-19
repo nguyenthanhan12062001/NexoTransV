@@ -683,6 +683,66 @@ class DefaultDubbingRepositoryBackgroundTest {
     }
 
     @Test
+    fun `vieNeu turbo skips piper VietnameseTtsNormalizer while applying user pronunciation dict`() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        java.io.File(context.cacheDir, "tts_preview_cache").deleteRecursively()
+
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val seenRequests = mutableListOf<TtsSynthesizeRequest>()
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            ttsPaths = TtsModelPaths(TtsEngineKind.VIENEU_TURBO, "/tmp", "/tmp/vieneu_prefill.onnx"),
+            onTtsSynthesize = { req ->
+                seenRequests.add(req)
+                val f = java.io.File(req.outputWavPath)
+                f.parentFile?.mkdirs()
+                java.io.BufferedOutputStream(java.io.FileOutputStream(f)).use { bos ->
+                    com.nexo.transvideo.core.media.WavFileUtil.writeMonoWavHeader(bos, 48_000, 160L)
+                    bos.write(ByteArray(160))
+                }
+                Result.success(TtsSynthesisResult(req.outputWavPath, 48_000, 50L, "VieNeu"))
+            },
+        )
+
+        repo.updatePronunciationDict(
+            listOf(
+                com.nexo.transvideo.core.model.PronunciationDictEntry(
+                    id = "api",
+                    source = "API",
+                    replacement = "ây pi ai",
+                )
+            )
+        ).getOrThrow()
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/vieneu_norm",
+            title = "Video_VieNeu_Norm",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+
+        val config = created.audioConfig.copy(
+            ttsEngineKind = TtsEngineKind.VIENEU_TURBO,
+            ttsPackId = "tts-vieneu-turbo-onnx-fp32",
+            voiceKey = "Hải Đăng",
+        )
+        repo.previewVoiceTts(
+            projectId = created.id,
+            packId = "tts-vieneu-turbo-onnx-fp32",
+            engineKind = TtsEngineKind.VIENEU_TURBO,
+            speakerId = 0,
+            voiceKey = "Hải Đăng",
+            sampleText = "\"Giá 1.000đ, trời 25°C\" qua API",
+            audioConfig = config,
+        ).getOrThrow()
+
+        assertEquals(1, seenRequests.size)
+        assertEquals("\"Giá 1.000đ, trời 25°C\" qua ây pi ai", seenRequests[0].text)
+        backgroundScope.cancel()
+    }
+
+    @Test
     fun `glossary and neighbor context are passed to translation engine in Phase 1`() = runBlocking {
         val notifier = RecordingLifecycleNotifier()
         val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

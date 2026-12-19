@@ -226,7 +226,7 @@ class VieNeuTurboOnnxEngine(
   ): Pair<FloatArray, List<IntArray>?> = synchronized(inferenceLock) {
     check(!released) { "VieNeuTurboOnnxEngine đã bị giải phóng." }
 
-    var wav = decoded.samples
+    var wav = VieNeuAudioDsp.trimEdgeSilence(decoded.samples, decoded.sampleRate, topDb = 30f)
     var sr = decoded.sampleRate
     val capSamples = (maxSeconds * sr).toInt()
     if (capSamples > 0 && wav.size > capSamples) {
@@ -361,11 +361,10 @@ class VieNeuTurboOnnxEngine(
     for (i in bestWav.indices) {
       bestWav[i] = bestWav[i].coerceIn(-1f, 1f)
     }
-    val trimmed = VieNeuAudioDsp.trimAndFade(bestWav, sampleRate)
     return@synchronized if (kotlin.math.abs(speed - 1.0f) >= 0.02f) {
-      VieNeuAudioDsp.timeStretch(trimmed, sampleRate, speed)
+      VieNeuAudioDsp.timeStretch(bestWav, sampleRate, speed)
     } else {
-      trimmed
+      bestWav
     }
   }
 

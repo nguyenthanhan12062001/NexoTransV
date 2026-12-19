@@ -106,6 +106,18 @@ class VieNeuTurboComponentsTest {
         assertEquals(1.0f, anchor[1], 1e-3f)
     }
 
+    @Test
+    fun `trimEdgeSilence strips leading and trailing silence before reference capping`() {
+        val sr = 48_000
+        val leadSilence = FloatArray(sr * 2) // 2s silence
+        val speech = FloatArray(sr * 3) { idx -> if (idx % 2 == 0) 0.5f else -0.5f }
+        val tailSilence = FloatArray(sr * 2)
+        val combined = leadSilence + speech + tailSilence
+        val trimmed = VieNeuAudioDsp.trimEdgeSilence(combined, sr, topDb = 30f)
+        assertTrue("Expected trimmed length (${trimmed.size}) < combined (${combined.size})", trimmed.size < combined.size - sr * 3)
+        assertTrue("Expected speech preserved (>= 2.5s)", trimmed.size >= (sr * 2.5f).toInt())
+    }
+
     private fun buildNpyV1Float32(values: FloatArray, shapeTuple: String): ByteArray {
         val rawHeader = "{'descr': '<f4', 'fortran_order': False, 'shape': $shapeTuple, }"
         val padLen = (16 - ((10 + rawHeader.length + 1) % 16)) % 16

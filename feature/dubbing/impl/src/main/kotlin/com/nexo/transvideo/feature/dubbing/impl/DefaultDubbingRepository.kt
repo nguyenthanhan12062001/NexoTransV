@@ -1088,8 +1088,7 @@ class DefaultDubbingRepository(
                 (seg.speedOverride ?: proj.audioConfig.voiceTuning.speed).coerceIn(0.5f, 2.0f)
             }
             val dictRules = _pronunciationDict.value
-            val normalizedText = VietnameseTtsNormalizer.normalize(seg.translatedText, dictRules)
-                .ifBlank { seg.translatedText }
+            val normalizedText = prepareTextForTts(seg.translatedText, effectiveEngineKind, dictRules)
             synthesizeCachedPreview(
                 engineKind = effectiveEngineKind,
                 packId = effectivePackId,
@@ -1117,7 +1116,7 @@ class DefaultDubbingRepository(
             return@withContext Result.failure(IllegalArgumentException("Nội dung nghe thử trống."))
         }
         val dictRules = _pronunciationDict.value
-        val normalizedText = VietnameseTtsNormalizer.normalize(cleanText, dictRules).ifBlank { cleanText }
+        val normalizedText = prepareTextForTts(cleanText, engineKind, dictRules)
         synthesizeCachedPreview(
             engineKind = engineKind,
             packId = packId,
@@ -1141,7 +1140,7 @@ class DefaultDubbingRepository(
         if (target.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("Nội dung cách đọc trống."))
         }
-        val normalizedText = VietnameseTtsNormalizer.normalize(target, emptyList()).ifBlank { target }
+        val normalizedText = prepareTextForTts(target, audioConfig.ttsEngineKind, emptyList())
         synthesizeCachedPreview(
             engineKind = audioConfig.ttsEngineKind,
             packId = audioConfig.ttsPackId,
@@ -1153,6 +1152,21 @@ class DefaultDubbingRepository(
             audioConfig = audioConfig,
             dictRules = emptyList(),
         )
+    }
+
+    private fun prepareTextForTts(
+        rawText: String,
+        engineKind: TtsEngineKind,
+        dictRules: List<PronunciationDictEntry>,
+    ): String {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) return ""
+        val prepared = if (engineKind == TtsEngineKind.VIENEU_TURBO) {
+            VietnameseTtsNormalizer.applyPronunciationRulesOnly(clean, dictRules)
+        } else {
+            VietnameseTtsNormalizer.normalize(clean, dictRules)
+        }
+        return prepared.ifBlank { clean }
     }
 
     private suspend fun synthesizeCachedPreview(
@@ -1466,8 +1480,7 @@ class DefaultDubbingRepository(
                     totalVideoDurationMs = current.durationMs,
                     msPerSyllable = voiceMsPerSyllable,
                 )
-                val normalizedTtsText = VietnameseTtsNormalizer.normalize(seg.translatedText, dictRules)
-                    .ifBlank { seg.translatedText }
+                val normalizedTtsText = prepareTextForTts(seg.translatedText, segTtsPaths.engineKind, dictRules)
                 val tuning = current.audioConfig.voiceTuning
                 val nativeSpeed = if (segTtsPaths.engineKind == TtsEngineKind.PIPER) {
                     (prelimEval.recommendedSpeed * tuning.speed).coerceIn(0.5f, maxOf(current.audioConfig.maxSpeedCap, tuning.speed))

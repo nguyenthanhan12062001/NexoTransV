@@ -40,7 +40,7 @@ class VieNeuTurboSynthesizer {
             presetKey = request.voiceKey.ifBlank { null },
             speakerIdFallback = request.speakerId,
         )
-        val dialect = voice.dialect
+        val dialect = VieNeuDialect.AUTO
         val temperature = request.temperature.coerceIn(0.1f, 1.35f)
         val topK = request.topK.coerceIn(1, 100)
         val topP = request.topP.coerceIn(0.5f, 1.0f)
@@ -98,18 +98,17 @@ class VieNeuTurboSynthesizer {
                     } else {
                         rawWav
                     }
-                    val leveled = AudioPostProcessor.normalizeLoudness(pitchAdjusted)
                     val prev = prevChunkWav
                     if (prev != null && idx - 1 in plan.gaps.indices) {
                         val gapSec = plan.gaps[idx - 1].silenceSec
-                        val padCount = VieNeuAudioDsp.pausePadSamples(prev, leveled, sampleRate, gapSec)
+                        val padCount = VieNeuAudioDsp.pausePadSamples(prev, pitchAdjusted, sampleRate, gapSec)
                         if (padCount > 0) {
                             writePcm(FloatArray(padCount))
                         }
                     }
 
-                    writePcm(leveled)
-                    prevChunkWav = leveled
+                    writePcm(pitchAdjusted)
+                    prevChunkWav = pitchAdjusted
                 }
             }
 

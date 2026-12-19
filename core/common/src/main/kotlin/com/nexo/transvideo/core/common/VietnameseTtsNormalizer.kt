@@ -33,6 +33,64 @@ object VietnameseTtsNormalizer {
     private val spaceBeforePunctRegex = Regex("""\s+([,.;:!?])""")
     private val ellipsisRegex = Regex("""\.{3,}|…""")
 
+    private val protectedSpanRegex = Regex(
+        """(<en>.*?</en>|<\|emotion_\d+\|>)""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
+    /**
+     * Applies only user pronunciation dictionary rules (longest-match first, Unicode word boundaries)
+     * without rewriting numbers, dates, units, abbreviations, or stripping quotes.
+     * Used for engines that ship their own full normalizer (e.g., VieNeu-TTS + SeaViNormalizer).
+     */
+    fun applyPronunciationRulesOnly(
+        raw: String,
+        pronunciationRules: List<PronunciationDictEntry> = emptyList(),
+    ): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || pronunciationRules.isEmpty()) return trimmed
+
+        val sortedRules = pronunciationRules
+            .filter { it.source.isNotBlank() && it.replacement.isNotBlank() }
+            .sortedByDescending { it.source.trim().length }
+        if (sortedRules.isEmpty()) return trimmed
+
+        val compiled = sortedRules.map { rule ->
+            val src = rule.source.trim()
+            val escaped = Regex.escape(src)
+            val prefix = if (src.first().isLetterOrDigit()) """(?<![\p{L}\p{N}_])""" else ""
+            val suffix = if (src.last().isLetterOrDigit()) """(?![\p{L}\p{N}_])""" else ""
+            val options = if (rule.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
+            Regex("$prefix$escaped$suffix", options) to rule.replacement.trim()
+        }
+
+        fun replacePlainSpan(span: String): String {
+            var current = span
+            for ((pattern, replacement) in compiled) {
+                current = pattern.replace(current) { replacement }
+            }
+            return current
+        }
+
+        if (!trimmed.contains('<')) {
+            return replacePlainSpan(trimmed)
+        }
+
+        val sb = StringBuilder(trimmed.length)
+        var cursor = 0
+        for (match in protectedSpanRegex.findAll(trimmed)) {
+            if (match.range.first > cursor) {
+                sb.append(replacePlainSpan(trimmed.substring(cursor, match.range.first)))
+            }
+            sb.append(match.value)
+            cursor = match.range.last + 1
+        }
+        if (cursor < trimmed.length) {
+            sb.append(replacePlainSpan(trimmed.substring(cursor)))
+        }
+        return sb.toString()
+    }
+
     fun normalize(
         raw: String,
         pronunciationRules: List<PronunciationDictEntry> = emptyList(),
@@ -48,20 +106,7 @@ object VietnameseTtsNormalizer {
             .replace("—", ", ")
             .replace(ellipsisRegex, "... ")
 
-        if (pronunciationRules.isNotEmpty()) {
-            val sortedRules = pronunciationRules
-                .filter { it.source.isNotBlank() && it.replacement.isNotBlank() }
-                .sortedByDescending { it.source.trim().length }
-            for (rule in sortedRules) {
-                val src = rule.source.trim()
-                val escaped = Regex.escape(src)
-                val prefix = if (src.first().isLetterOrDigit()) """(?<![\p{L}\p{N}])""" else ""
-                val suffix = if (src.last().isLetterOrDigit()) """(?![\p{L}\p{N}])""" else ""
-                val options = if (rule.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
-                val pattern = Regex("$prefix$escaped$suffix", options)
-                text = pattern.replace(text) { rule.replacement.trim() }
-            }
-        }
+        text = applyPronunciationRulesOnly(text, pronunciationRules)
 
         for ((pattern, replacement) in abbreviationRules) {
             text = pattern.replace(text, replacement)
