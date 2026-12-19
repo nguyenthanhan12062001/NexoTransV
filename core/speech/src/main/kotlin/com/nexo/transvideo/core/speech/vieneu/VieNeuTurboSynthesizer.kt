@@ -41,7 +41,12 @@ class VieNeuTurboSynthesizer {
             speakerIdFallback = request.speakerId,
         )
         val dialect = voice.dialect
-        val temperature = noiseScaleToTurboTemperature(request.noiseScale)
+        val temperature = request.temperature.coerceIn(0.1f, 1.35f)
+        val topK = request.topK.coerceIn(1, 100)
+        val topP = request.topP.coerceIn(0.5f, 1.0f)
+        val repPenalty = request.repetitionPenalty.coerceIn(1.0f, 1.6f)
+        val useRefCodes = request.useRefCodes
+        val pitchSemitones = request.pitchSemitones.coerceIn(-6f, 6f)
         val sampleRate = engine.sampleRate
         val backendLabel = "ONNX FP32 CPU (${threads}T) · MOSS 48kHz"
 
@@ -78,14 +83,22 @@ class VieNeuTurboSynthesizer {
                     val rawWav = engine.infer(
                         phonemes = phones,
                         voice = voice,
-                        useRefCodes = true,
+                        useRefCodes = useRefCodes,
                         temperature = temperature,
+                        topK = topK,
+                        topP = topP,
+                        repetitionPenalty = repPenalty,
                         speed = request.speed.coerceIn(0.5f, 2.0f),
                         seed = 1234L + idx,
                     )
                     if (rawWav.isEmpty()) continue
 
-                    val leveled = AudioPostProcessor.normalizeLoudness(rawWav)
+                    val pitchAdjusted = if (kotlin.math.abs(pitchSemitones) >= 0.05f) {
+                        VieNeuAudioDsp.pitchShift(rawWav, sampleRate, pitchSemitones)
+                    } else {
+                        rawWav
+                    }
+                    val leveled = AudioPostProcessor.normalizeLoudness(pitchAdjusted)
                     val prev = prevChunkWav
                     if (prev != null && idx - 1 in plan.gaps.indices) {
                         val gapSec = plan.gaps[idx - 1].silenceSec

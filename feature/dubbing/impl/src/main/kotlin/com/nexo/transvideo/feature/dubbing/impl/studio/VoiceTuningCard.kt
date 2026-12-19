@@ -1,0 +1,223 @@
+package com.nexo.transvideo.feature.dubbing.impl.studio
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.model.VoiceTuningParams
+import com.nexo.transvideo.core.speech.TtsVoiceCatalog
+import com.nexo.transvideo.core.ui.components.NexoCard
+import com.nexo.transvideo.feature.dubbing.impl.R
+import kotlin.math.roundToInt
+
+/**
+ * Model-capability-aware voice settings panel:
+ * - Always displays Speed & Pitch (post-DSP duration-preserving pitch shift works on all engines).
+ * - Piper VITS (Vais1000 / VIVOS): Expressiveness (`noiseScale`), Rhythm variance (`noiseScaleW`).
+ * - VieNeu-TTS v3 Turbo ONNX: Temperature, Top-K, Top-P, Repetition Penalty, `useRefCodes`.
+ * - VieNeu-TTS Turbo GGUF: Temperature, Top-K, Top-P.
+ */
+@Composable
+internal fun VoiceTuningCard(
+    engineKind: TtsEngineKind,
+    packId: String?,
+    tuning: VoiceTuningParams,
+    onTuningChange: (VoiceTuningParams) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val effectivePack = packId?.takeIf { it.isNotBlank() } ?: TtsVoiceCatalog.defaultPackForEngine(engineKind)
+    val isVieNeuOnnx = effectivePack == TtsVoiceCatalog.PACK_VIENEU_ONNX
+    val isVieNeuGguf = effectivePack == TtsVoiceCatalog.PACK_VIENEU_GGUF
+    val isPiper = engineKind == TtsEngineKind.PIPER && !isVieNeuOnnx && !isVieNeuGguf
+
+    val badgeLabel = when {
+        isVieNeuOnnx -> stringResource(R.string.dubbing_vt_badge_vieneu_onnx)
+        isVieNeuGguf -> stringResource(R.string.dubbing_vt_badge_vieneu_gguf)
+        else -> stringResource(R.string.dubbing_vt_badge_piper)
+    }
+
+    NexoCard(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentPadding = PaddingValues(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("voice_tuning_card"),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.dubbing_vt_title, badgeLabel),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { onTuningChange(VoiceTuningParams()) },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("vt_reset_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.dubbing_vt_reset),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+
+            // Common: Speed
+            TuningSliderRow(
+                label = stringResource(R.string.dubbing_vt_speed, tuning.speed),
+                value = tuning.speed,
+                valueRange = 0.5f..2.0f,
+                onValueChange = { raw ->
+                    val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.5f, 2.0f)
+                    onTuningChange(tuning.copy(speed = snapped))
+                },
+                testTag = "vt_speed_slider",
+            )
+
+            // Common: Pitch
+            TuningSliderRow(
+                label = stringResource(R.string.dubbing_vt_pitch, tuning.pitchSemitones),
+                value = tuning.pitchSemitones,
+                valueRange = -6f..6f,
+                onValueChange = { raw ->
+                    val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(-6f, 6f)
+                    onTuningChange(tuning.copy(pitchSemitones = snapped))
+                },
+                testTag = "vt_pitch_slider",
+            )
+
+            if (isPiper) {
+                TuningSliderRow(
+                    label = stringResource(R.string.dubbing_vt_noise_scale, tuning.noiseScale),
+                    value = tuning.noiseScale,
+                    valueRange = 0.05f..1.5f,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 100f).roundToInt() / 100f).coerceIn(0.05f, 1.5f)
+                        onTuningChange(tuning.copy(noiseScale = snapped))
+                    },
+                    testTag = "vt_piper_noise_scale_slider",
+                )
+                TuningSliderRow(
+                    label = stringResource(R.string.dubbing_vt_noise_scale_w, tuning.noiseScaleW),
+                    value = tuning.noiseScaleW,
+                    valueRange = 0.05f..1.5f,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 100f).roundToInt() / 100f).coerceIn(0.05f, 1.5f)
+                        onTuningChange(tuning.copy(noiseScaleW = snapped))
+                    },
+                    testTag = "vt_piper_noise_scale_w_slider",
+                )
+            }
+
+            if (isVieNeuOnnx || isVieNeuGguf) {
+                TuningSliderRow(
+                    label = stringResource(R.string.dubbing_vt_temperature, tuning.temperature),
+                    value = tuning.temperature,
+                    valueRange = 0.1f..1.35f,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.1f, 1.35f)
+                        onTuningChange(tuning.copy(temperature = snapped))
+                    },
+                    testTag = "vt_vieneu_temperature_slider",
+                )
+                TuningSliderRow(
+                    label = stringResource(R.string.dubbing_vt_top_k, tuning.topK),
+                    value = tuning.topK.toFloat(),
+                    valueRange = 1f..100f,
+                    onValueChange = { raw ->
+                        onTuningChange(tuning.copy(topK = raw.roundToInt().coerceIn(1, 100)))
+                    },
+                    testTag = "vt_vieneu_top_k_slider",
+                )
+                TuningSliderRow(
+                    label = stringResource(R.string.dubbing_vt_top_p, tuning.topP),
+                    value = tuning.topP,
+                    valueRange = 0.5f..1.0f,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 100f).roundToInt() / 100f).coerceIn(0.5f, 1.0f)
+                        onTuningChange(tuning.copy(topP = snapped))
+                    },
+                    testTag = "vt_vieneu_top_p_slider",
+                )
+            }
+
+            if (isVieNeuOnnx) {
+                TuningSliderRow(
+                    label = stringResource(R.string.dubbing_vt_rep_penalty, tuning.repetitionPenalty),
+                    value = tuning.repetitionPenalty,
+                    valueRange = 1.0f..1.6f,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(1.0f, 1.6f)
+                        onTuningChange(tuning.copy(repetitionPenalty = snapped))
+                    },
+                    testTag = "vt_vieneu_rep_penalty_slider",
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.dubbing_vt_use_ref_codes),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                    )
+                    Switch(
+                        checked = tuning.useRefCodes,
+                        onCheckedChange = { onTuningChange(tuning.copy(useRefCodes = it)) },
+                        modifier = Modifier.testTag("vt_vieneu_ref_codes_switch"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TuningSliderRow(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    testTag: String,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(testTag),
+        )
+    }
+}

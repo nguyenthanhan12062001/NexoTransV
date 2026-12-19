@@ -15,7 +15,9 @@ import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.model.VoiceTuningParams
 import com.nexo.transvideo.core.speech.TtsVoiceCatalog
+import com.nexo.transvideo.core.speech.TtsVoiceOption
 import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
 import com.nexo.transvideo.feature.models.api.ModelCatalogRepository
 import kotlinx.coroutines.channels.Channel
@@ -80,6 +82,7 @@ data class DubbingStudioUiState(
     val isRailCollapsed: Boolean = false,
     val inspectorTab: InspectorTab = InspectorTab.SELECTED_DETAIL,
     val isAuditioning: Boolean = false,
+    val previewingKey: String? = null,
     val isSavingSegmentEdit: Boolean = false,
     val isSubtitleLaneVisible: Boolean = true,
     val thumbnails: Map<Long, String> = emptyMap(),
@@ -139,6 +142,16 @@ sealed interface DubbingStudioUiEvent {
         val speakerId: Int,
         val voiceKey: String,
     ) : DubbingStudioUiEvent
+    data class UpdateVoiceTuning(val tuning: VoiceTuningParams) : DubbingStudioUiEvent
+    data class PreviewVoiceTts(
+        val voice: TtsVoiceOption,
+        val sampleText: String,
+        val tuning: VoiceTuningParams,
+    ) : DubbingStudioUiEvent
+    data class PreviewPronunciationTts(
+        val entry: PronunciationDictEntry,
+        val tuning: VoiceTuningParams,
+    ) : DubbingStudioUiEvent
     data class UpdateAudioConfig(val config: DubbingAudioConfig, val closeSheet: Boolean = true) : DubbingStudioUiEvent
     data class SelectInspectorTab(val tab: InspectorTab) : DubbingStudioUiEvent
     data class ScrubTo(val positionMs: Long) : DubbingStudioUiEvent
@@ -183,6 +196,7 @@ private data class LocalStudioState(
     val isRailCollapsed: Boolean = false,
     val inspectorTab: InspectorTab = InspectorTab.SELECTED_DETAIL,
     val isAuditioning: Boolean = false,
+    val previewingKey: String? = null,
     val isSavingSegmentEdit: Boolean = false,
     val isProgressMinimized: Boolean = false,
     val completionSummary: StudioCompletionSummary? = null,
@@ -258,6 +272,7 @@ class DubbingStudioViewModel(
             isRailCollapsed = local.isRailCollapsed,
             inspectorTab = local.inspectorTab,
             isAuditioning = local.isAuditioning,
+            previewingKey = local.previewingKey,
             isSavingSegmentEdit = local.isSavingSegmentEdit,
             isSubtitleLaneVisible = local.isSubtitleLaneVisible,
             thumbnails = local.thumbnails,
@@ -454,23 +469,11 @@ class DubbingStudioViewModel(
                                     }
                             }
                             is ImportedDictionary.Glossary -> {
-                                val current = uiState.value.project?.glossary.orEmpty()
-                                val next = if (event.merge) {
-                                    DictionaryJsonCodec.mergeGlossary(current, imported.entries)
-                                } else {
-                                    imported.entries
-                                }
-                                dubbingRepository.updateGlossary(projectId, next)
-                                    .onSuccess {
-                                        _effects.trySend(
-                                            DubbingStudioEffect.ShowMessage(
-                                                DubbingUiText.Resource(R.string.dubbing_msg_dict_imported, listOf(imported.entries.size))
-                                            )
-                                        )
-                                    }
-                                    .onFailure { err ->
-                                        _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_dict_err)))
-                                    }
+                                _effects.trySend(
+                                    DubbingStudioEffect.ShowMessage(
+                                        DubbingUiText.Resource(R.string.dubbing_dict_pron_only_err)
+                                    )
+                                )
                             }
                         }
                     }.onFailure {
@@ -491,6 +494,70 @@ class DubbingStudioViewModel(
                         .onFailure { err ->
                             _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_audio_save_err)))
                         }
+                }
+            }
+            is DubbingStudioUiEvent.UpdateVoiceTuning -> {
+                val proj = uiState.value.project ?: return
+                val updatedCfg = proj.audioConfig.copy(voiceTuning = event.tuning)
+                viewModelScope.launch {
+                    dubbingRepository.updateAudioConfig(projectId, updatedCfg)
+                        .onSuccess {
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_vt_saved)))
+                        }
+                        .onFailure { err ->
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_audio_save_err)))
+                        }
+                }
+            }
+            is DubbingStudioUiEvent.PreviewVoiceTts -> {
+                val proj = uiState.value.project ?: return
+                if (localState.value.previewingKey != null) return
+                val key = "voice:${event.voice.packId}:${event.voice.voiceKey}"
+                val cfg = proj.audioConfig.copy(
+                    ttsEngineKind = event.voice.engineKind,
+                    ttsPackId = event.voice.packId,
+                    speakerId = event.voice.speakerId,
+                    voiceKey = event.voice.voiceKey,
+                    voiceTuning = event.tuning,
+                )
+                viewModelScope.launch {
+                    localState.update { it.copy(previewingKey = key, isAuditioning = true) }
+                    val res = dubbingRepository.previewVoiceTts(
+                        projectId = projectId,
+                        packId = event.voice.packId,
+                        engineKind = event.voice.engineKind,
+                        speakerId = event.voice.speakerId,
+                        voiceKey = event.voice.voiceKey,
+                        sampleText = event.sampleText,
+                        audioConfig = cfg,
+                    )
+                    localState.update { it.copy(previewingKey = null, isAuditioning = false) }
+                    res.onSuccess { wavPath ->
+                        _effects.trySend(DubbingStudioEffect.PlayAuditionWav(wavPath))
+                    }.onFailure { err ->
+                        _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_audition_err)))
+                    }
+                }
+            }
+            is DubbingStudioUiEvent.PreviewPronunciationTts -> {
+                val proj = uiState.value.project ?: return
+                if (localState.value.previewingKey != null) return
+                val key = "pron:${event.entry.id}"
+                val cfg = proj.audioConfig.copy(voiceTuning = event.tuning)
+                viewModelScope.launch {
+                    localState.update { it.copy(previewingKey = key, isAuditioning = true) }
+                    val res = dubbingRepository.previewPronunciationTts(
+                        projectId = projectId,
+                        sourceText = event.entry.source,
+                        replacementText = event.entry.replacement,
+                        audioConfig = cfg,
+                    )
+                    localState.update { it.copy(previewingKey = null, isAuditioning = false) }
+                    res.onSuccess { wavPath ->
+                        _effects.trySend(DubbingStudioEffect.PlayAuditionWav(wavPath))
+                    }.onFailure { err ->
+                        _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_audition_err)))
+                    }
                 }
             }
             is DubbingStudioUiEvent.UpdateAudioConfig -> {

@@ -25,6 +25,38 @@ data class SpeakerVoiceProfile(
     val voiceKey: String? = null,
     val referenceAudioPath: String? = null,
     val pronounPair: String = "",
+) {
+    /**
+     * Returns true only when this speaker profile explicitly overrides the project's default voice.
+     * Prevents untouched placeholder profiles (e.g. SPK_0 with speakerId=0 and null engine/pack/key)
+     * from shadowing the user's selected project default voice.
+     */
+    fun hasExplicitVoiceOverride(): Boolean =
+        ttsEngineKind != null ||
+            !ttsPackId.isNullOrBlank() ||
+            !voiceKey.isNullOrBlank() ||
+            !referenceAudioPath.isNullOrBlank() ||
+            speakerId > 0
+}
+
+/**
+ * Per-model voice tuning controls. UI exposes only the fields supported by the active TTS model:
+ * - Common: [speed], [pitchSemitones]
+ * - Piper VITS: [noiseScale] (expressiveness), [noiseScaleW] (rhythm/duration variance)
+ * - VieNeu-TTS v3 Turbo ONNX: [temperature], [topK], [topP], [repetitionPenalty], [useRefCodes]
+ * - VieNeu-TTS Turbo GGUF: [temperature], [topK], [topP]
+ */
+@Serializable
+data class VoiceTuningParams(
+    val speed: Float = 1.0f,
+    val pitchSemitones: Float = 0f,
+    val noiseScale: Float = 0.667f,
+    val noiseScaleW: Float = 0.8f,
+    val temperature: Float = 0.8f,
+    val topK: Int = 25,
+    val topP: Float = 0.95f,
+    val repetitionPenalty: Float = 1.2f,
+    val useRefCodes: Boolean = true,
 )
 
 @Serializable
@@ -78,6 +110,7 @@ data class DubbingAudioConfig(
     val enableVocalSeparation: Boolean = false,
     val enableMultiSpeakerDiarization: Boolean = false,
     val enableHardcodedSubtitleOcr: Boolean = false,
+    val voiceTuning: VoiceTuningParams = VoiceTuningParams(),
 )
 
 @Serializable

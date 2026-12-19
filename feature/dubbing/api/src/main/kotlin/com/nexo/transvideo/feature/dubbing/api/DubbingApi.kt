@@ -80,6 +80,23 @@ interface DubbingRepository {
 
     suspend fun previewSegmentTts(projectId: String, segmentId: String): Result<String>
 
+    suspend fun previewVoiceTts(
+        projectId: String,
+        packId: String?,
+        engineKind: com.nexo.transvideo.core.model.TtsEngineKind,
+        speakerId: Int,
+        voiceKey: String,
+        sampleText: String,
+        audioConfig: DubbingAudioConfig,
+    ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun previewPronunciationTts(
+        projectId: String,
+        sourceText: String,
+        replacementText: String,
+        audioConfig: DubbingAudioConfig,
+    ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
+
     suspend fun updateAudioConfig(
         projectId: String,
         config: DubbingAudioConfig,

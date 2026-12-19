@@ -519,6 +519,170 @@ class DefaultDubbingRepositoryBackgroundTest {
     }
 
     @Test
+    fun `untouched SPK_0 placeholder profile does not shadow project default speakerId`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val seenTtsRequests = mutableListOf<TtsSynthesizeRequest>()
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            vadResult = Result.success(
+                listOf(RecognizedSpeechSegment(0L, 1_500L, "你好"))
+            ),
+            translateResult = Result.success(listOf("Xin chào")),
+            ttsPaths = TtsModelPaths(TtsEngineKind.PIPER, "/tmp", "/tmp/vi_VN-vivos-x_low.onnx"),
+            onTtsSynthesize = { req ->
+                seenTtsRequests.add(req)
+                Result.success(TtsSynthesisResult(req.outputWavPath, 22_050, 900L, "Piper"))
+            },
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/shadow",
+            title = "Video_Shadow",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+        repo.runPhase1AnalyzeAndTranslate(created.id).getOrThrow()
+
+        // Default voice set to speakerId = 12 with explicit tuning
+        val tuning = com.nexo.transvideo.core.model.VoiceTuningParams(
+            speed = 1.15f,
+            pitchSemitones = 2.0f,
+            noiseScale = 0.55f,
+            noiseScaleW = 0.9f,
+        )
+        repo.updateAudioConfig(
+            created.id,
+            created.audioConfig.copy(
+                ttsEngineKind = TtsEngineKind.PIPER,
+                ttsPackId = "tts_piper_vi_vivos",
+                speakerId = 12,
+                voiceKey = "vivos_12",
+                voiceTuning = tuning,
+            ),
+        ).getOrThrow()
+
+        // Save untouched SPK_0 placeholder (no explicit voice override)
+        repo.updateSpeakerVoiceProfile(
+            created.id,
+            com.nexo.transvideo.core.model.SpeakerVoiceProfile(
+                speakerLabel = "SPK_0",
+                displayName = "SPK_0",
+                speakerId = 0,
+            ),
+        ).getOrThrow()
+
+        repo.runPhase2DubAndRemux(created.id).getOrThrow()
+        assertEquals(1, seenTtsRequests.size)
+        assertEquals(12, seenTtsRequests[0].speakerId)
+        assertEquals("vivos_12", seenTtsRequests[0].voiceKey)
+        assertEquals(2.0f, seenTtsRequests[0].pitchSemitones, 0.001f)
+        assertEquals(0.55f, seenTtsRequests[0].noiseScale, 0.001f)
+        assertEquals(0.9f, seenTtsRequests[0].noiseScaleW, 0.001f)
+        backgroundScope.cancel()
+    }
+
+    @Test
+    fun `previewVoiceTts and previewPronunciationTts cache WAVs and invalidate when tuning changes`() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        java.io.File(context.cacheDir, "tts_preview_cache").deleteRecursively()
+
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val seenRequests = mutableListOf<TtsSynthesizeRequest>()
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            ttsPaths = TtsModelPaths(TtsEngineKind.PIPER, "/tmp", "/tmp/vi_VN-vivos-x_low.onnx"),
+            onTtsSynthesize = { req ->
+                seenRequests.add(req)
+                val f = java.io.File(req.outputWavPath)
+                f.parentFile?.mkdirs()
+                java.io.BufferedOutputStream(java.io.FileOutputStream(f)).use { bos ->
+                    com.nexo.transvideo.core.media.WavFileUtil.writeMonoWavHeader(bos, 16_000, 160L)
+                    bos.write(ByteArray(160))
+                }
+                Result.success(TtsSynthesisResult(req.outputWavPath, 16_000, 50L, "Piper"))
+            },
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/preview_cache",
+            title = "Video_Cache",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+
+        val baseTuning = com.nexo.transvideo.core.model.VoiceTuningParams(
+            speed = 1.0f,
+            pitchSemitones = 0f,
+            temperature = 0.8f,
+        )
+        val baseConfig = created.audioConfig.copy(
+            ttsEngineKind = TtsEngineKind.PIPER,
+            ttsPackId = "tts_piper_vi_vivos",
+            speakerId = 7,
+            voiceKey = "vivos_7",
+            voiceTuning = baseTuning,
+        )
+        val firstPath = repo.previewVoiceTts(
+            projectId = created.id,
+            packId = "tts_piper_vi_vivos",
+            engineKind = TtsEngineKind.PIPER,
+            speakerId = 7,
+            voiceKey = "vivos_7",
+            sampleText = "Xin chào thử giọng",
+            audioConfig = baseConfig,
+        ).getOrThrow()
+        assertEquals(1, seenRequests.size)
+        assertTrue(firstPath.contains("tts_preview_cache"))
+
+        // Identical request must return cached file without invoking TTS engine again
+        val cachedPath = repo.previewVoiceTts(
+            projectId = created.id,
+            packId = "tts_piper_vi_vivos",
+            engineKind = TtsEngineKind.PIPER,
+            speakerId = 7,
+            voiceKey = "vivos_7",
+            sampleText = "Xin chào thử giọng",
+            audioConfig = baseConfig,
+        ).getOrThrow()
+        assertEquals(firstPath, cachedPath)
+        assertEquals(1, seenRequests.size)
+
+        // Changing pitchSemitones must bypass cache and forward new tuning
+        val pitchedConfig = baseConfig.copy(voiceTuning = baseTuning.copy(pitchSemitones = 2.5f))
+        repo.previewVoiceTts(
+            projectId = created.id,
+            packId = "tts_piper_vi_vivos",
+            engineKind = TtsEngineKind.PIPER,
+            speakerId = 7,
+            voiceKey = "vivos_7",
+            sampleText = "Xin chào thử giọng",
+            audioConfig = pitchedConfig,
+        ).getOrThrow()
+        assertEquals(2, seenRequests.size)
+        assertEquals(2.5f, seenRequests[1].pitchSemitones, 0.001f)
+
+        // Pronunciation preview also caches
+        val p1 = repo.previewPronunciationTts(
+            projectId = created.id,
+            sourceText = "API",
+            replacementText = "ây pi ai",
+            audioConfig = baseConfig,
+        ).getOrThrow()
+        val p2 = repo.previewPronunciationTts(
+            projectId = created.id,
+            sourceText = "API",
+            replacementText = "ây pi ai",
+            audioConfig = baseConfig,
+        ).getOrThrow()
+        assertEquals(p1, p2)
+        assertEquals(3, seenRequests.size)
+        assertEquals("ây pi ai", seenRequests[2].text)
+        backgroundScope.cancel()
+    }
+
+    @Test
     fun `glossary and neighbor context are passed to translation engine in Phase 1`() = runBlocking {
         val notifier = RecordingLifecycleNotifier()
         val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

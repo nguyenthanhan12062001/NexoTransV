@@ -189,11 +189,17 @@ class DefaultModelCatalogRepositoryTest {
         }
         val goodArchive = File(dir, "good.tar.bz2")
         val payload = "onnx-bytes".toByteArray(Charsets.UTF_8)
-        createTarBz2(goodArchive, listOf("sherpa-onnx-spleeter-2stems-fp16/vocals.onnx" to payload))
+        createTarBz2(
+            goodArchive,
+            listOf(
+                "sherpa-onnx-spleeter-2stems-fp16/vocals.fp16.onnx" to payload,
+                "sherpa-onnx-spleeter-2stems-fp16/accompaniment.fp16.onnx" to payload,
+            ),
+        )
 
         val destDir = File(dir, "extract")
         DefaultModelCatalogRepository.extractTarBz2Archive(goodArchive, destDir)
-        val extracted = File(destDir, "sherpa-onnx-spleeter-2stems-fp16/vocals.onnx")
+        val extracted = File(destDir, "sherpa-onnx-spleeter-2stems-fp16/vocals.fp16.onnx")
         assertTrue(extracted.exists())
         assertEquals("onnx-bytes", extracted.readText(Charsets.UTF_8))
 
@@ -212,7 +218,11 @@ class DefaultModelCatalogRepositoryTest {
         root.deleteRecursively()
 
         writeSizedFile(
-            File(root, "${ModelCatalogDefaults.PACK_SEP_SPLEETER_FP16}/sherpa-onnx-spleeter-2stems-fp16/vocals.onnx"),
+            File(root, "${ModelCatalogDefaults.PACK_SEP_SPLEETER_FP16}/sherpa-onnx-spleeter-2stems-fp16/vocals.fp16.onnx"),
+            1024L,
+        )
+        writeSizedFile(
+            File(root, "${ModelCatalogDefaults.PACK_SEP_SPLEETER_FP16}/sherpa-onnx-spleeter-2stems-fp16/accompaniment.fp16.onnx"),
             1024L,
         )
         writeSizedFile(
@@ -226,7 +236,7 @@ class DefaultModelCatalogRepositoryTest {
 
         val repo = DefaultModelCatalogRepository(context, probe, dispatchers)
         val sepPath = repo.resolveVocalSeparatorModel().getOrThrow()
-        assertTrue(sepPath.endsWith("vocals.onnx"))
+        assertTrue(sepPath.endsWith("vocals.fp16.onnx"))
 
         val (segPath, embPath) = repo.resolveDiarizationModels().getOrThrow()
         assertTrue(segPath.endsWith("model.onnx"))
@@ -460,10 +470,12 @@ class DefaultModelCatalogRepositoryTest {
         assertTrue(prefillSpec.downloadUrl.contains("pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update/"))
         assertTrue(prefillSpec.downloadUrl.endsWith("?download=true"))
         assertFalse(prefillSpec.optional)
+        assertTrue("vieneu_prefill.onnx min bytes must allow 324499", prefillSpec.expectedMinBytes <= 324_499L)
 
         val mossDecodeSpec = onnxPack.files.first { it.fileName == "moss_audio_tokenizer_decode_step.onnx" }
         assertTrue(mossDecodeSpec.downloadUrl.contains("OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX"))
         assertTrue(mossDecodeSpec.downloadUrl.endsWith("?download=true"))
+        assertTrue(mossDecodeSpec.expectedMinBytes <= 324_499L)
 
         val seaG2pSpec = onnxPack.files.first { it.fileName == "sea_g2p.bin" }
         assertTrue(seaG2pSpec.downloadUrl.contains("pnnbao97/sea-g2p"))

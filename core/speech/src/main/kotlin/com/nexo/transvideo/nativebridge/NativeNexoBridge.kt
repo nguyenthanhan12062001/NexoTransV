@@ -55,6 +55,10 @@ object NativeNexoBridge {
         speed: Float,
         noiseScale: Float,
         speakerId: Int,
+        voiceKey: String,
+        topK: Int,
+        topP: Float,
+        temperature: Float,
         referenceAudioPath: String,
         sink: NativeAudioSink,
     ): Int

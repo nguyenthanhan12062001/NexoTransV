@@ -343,4 +343,27 @@
     <string name="dubbing_export_share_srt">Share .SRT</string>
     <string name="dubbing_msg_srt_exported">Saved subtitle: %1$s</string>
     <string name="dubbing_msg_srt_export_err">Failed to export .SRT subtitle.</string>
+
+    <!-- Voice Preview & Model-Aware Tuning -->
+    <string name="dubbing_voice_preview_cd">Preview voice %1$s</string>
+    <string name="dubbing_pron_preview_cd">Preview pronunciation %1$s</string>
+    <string name="dubbing_voice_sample_label">Sample preview text</string>
+    <string name="dubbing_voice_sample_default">Xin chào, đây là giọng đọc thử nghiệm của NexoTransV.</string>
+    <string name="dubbing_vt_title">Voice Settings (%1$s)</string>
+    <string name="dubbing_vt_reset">Reset defaults</string>
+    <string name="dubbing_vt_speed">Speed: %1$.2f×</string>
+    <string name="dubbing_vt_pitch">Pitch: %1$+.1f semitones</string>
+    <string name="dubbing_vt_noise_scale">Expressiveness (noise_scale): %1$.2f</string>
+    <string name="dubbing_vt_noise_scale_w">Rhythm variance (noise_scale_w): %1$.2f</string>
+    <string name="dubbing_vt_temperature">Intonation / temp (temperature): %1$.2f</string>
+    <string name="dubbing_vt_top_k">Sampling Top-K: %1$d</string>
+    <string name="dubbing_vt_top_p">Nucleus Top-P: %1$.2f</string>
+    <string name="dubbing_vt_rep_penalty">Repetition penalty: %1$.2f</string>
+    <string name="dubbing_vt_use_ref_codes">Preserve reference voice codes</string>
+    <string name="dubbing_vt_saved">Voice tuning settings saved.</string>
+    <string name="dubbing_vt_badge_piper">Piper VITS</string>
+    <string name="dubbing_vt_badge_vieneu_onnx">VieNeu ONNX</string>
+    <string name="dubbing_vt_badge_vieneu_gguf">VieNeu GGUF</string>
+    <string name="dubbing_vd_title_pron">Voices &amp; Pronunciation</string>
+    <string name="dubbing_dict_pron_only_err">Only pronunciation dictionary JSON files are supported.</string>
 </resources>

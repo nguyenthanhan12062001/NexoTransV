@@ -350,6 +350,10 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeSynthesizeChunk(
     jfloat speed,
     jfloat noiseScale,
     jint speakerId,
+    jstring voiceKey,
+    jint topK,
+    jfloat topP,
+    jfloat temperature,
     jstring referenceAudioPath,
     jobject sink) {
     if (g_cancel_requested.load(std::memory_order_acquire)) {
@@ -392,6 +396,10 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeSynthesizeChunk(
     req.speed = speed;
     req.noise_scale = noiseScale;
     req.speaker_id = speakerId;
+    req.voice_key = toStdString(env, voiceKey);
+    req.top_k = topK;
+    req.top_p = topP;
+    req.temperature = temperature;
     req.reference_audio_path = toStdString(env, referenceAudioPath);
     req.external_cancelled = &g_cancel_requested;
 

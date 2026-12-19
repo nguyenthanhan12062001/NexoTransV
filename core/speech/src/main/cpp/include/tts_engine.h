@@ -45,6 +45,10 @@ struct SynthesisRequest {
     float speed = 1.0f;
     float noise_scale = 0.667f;
     int32_t speaker_id = 0;
+    std::string voice_key;
+    int32_t top_k = 50;
+    float top_p = 0.95f;
+    float temperature = 0.8f;
     std::string reference_audio_path;
     const std::atomic<bool>* external_cancelled = nullptr;
 

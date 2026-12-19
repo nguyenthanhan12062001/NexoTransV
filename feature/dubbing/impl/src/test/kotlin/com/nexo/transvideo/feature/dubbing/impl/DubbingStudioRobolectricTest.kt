@@ -137,42 +137,47 @@ class DubbingStudioRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("speaker_glossary_dialog").assertIsDisplayed()
 
-        // Default voice tab: switch TTS engine fallback chip to VieNeu-TTS Turbo
+        // Default voice tab: verify glossary tab is removed, check model-aware tuning card
+        composeRule.onNodeWithTag("vd_tab_glossary").assertDoesNotExist()
         composeRule.onNodeWithTag("vd_tab_default").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("voice_tuning_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("vt_piper_noise_scale_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("vt_vieneu_temperature_slider").assertDoesNotExist()
+
+        // Switch TTS engine fallback chip to VieNeu-TTS Turbo -> tuning sliders adapt
         composeRule.onNodeWithTag("default_voice_fallback_vieneu_turbo").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(
             TtsEngineKind.VIENEU_TURBO,
             dubbingRepo.projects.value.first().audioConfig.ttsEngineKind,
         )
+        composeRule.onNodeWithTag("vt_vieneu_temperature_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("vt_piper_noise_scale_slider").assertDoesNotExist()
+        val firstVieNeuVoiceKey = com.nexo.transvideo.core.speech.TtsVoiceCatalog
+            .voicesForPack(com.nexo.transvideo.core.speech.TtsVoiceCatalog.PACK_VIENEU_ONNX)
+            .first().voiceKey
+        composeRule.onNodeWithTag("default_voice_preview_$firstVieNeuVoiceKey")
+            .performScrollTo()
+            .assertIsDisplayed()
 
         // Speakers tab
-        composeRule.onNodeWithTag("vd_tab_speakers").performClick()
+        composeRule.onNodeWithTag("vd_tab_speakers").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("sg_add_speaker_button").performScrollTo().performClick()
 
-        // Glossary tab
-        composeRule.onNodeWithTag("vd_tab_glossary").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("sg_glossary_source_input").performScrollTo().performTextReplacement("AI")
-        composeRule.onNodeWithTag("sg_glossary_target_input").performScrollTo().performTextReplacement("Trí tuệ nhân tạo")
-        composeRule.onNodeWithTag("sg_add_term_button").performScrollTo().performClick()
-
         // Pronunciation dictionary tab
-        composeRule.onNodeWithTag("vd_tab_pron").performClick()
+        composeRule.onNodeWithTag("vd_tab_pron").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pron_source_input").performScrollTo().performTextReplacement("API")
         composeRule.onNodeWithTag("pron_replacement_input").performScrollTo().performTextReplacement("ây pi ai")
         composeRule.onNodeWithTag("pron_add_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pron_preview_0").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("sg_save_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
-        assertEquals(
-            "Trí tuệ nhân tạo",
-            dubbingRepo.projects.value.first().glossary.firstOrNull()?.targetTerm,
-        )
         assertEquals(
             "ây pi ai",
             dubbingRepo.pronunciationDict.value.firstOrNull()?.replacement,

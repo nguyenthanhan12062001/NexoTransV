@@ -47,7 +47,7 @@ class NativeTtsEngine(
                             numThreads = request.numThreads,
                             useGpu = request.useGpu,
                             noiseScale = request.noiseScale,
-                            noiseScaleW = 0.8f,
+                            noiseScaleW = request.noiseScaleW,
                         )
                         if (!okInit) {
                             throw IllegalStateException(
@@ -88,6 +88,10 @@ class NativeTtsEngine(
                                 speed = request.speed,
                                 noiseScale = request.noiseScale,
                                 speakerId = request.speakerId,
+                                voiceKey = request.voiceKey,
+                                topK = request.topK,
+                                topP = request.topP,
+                                temperature = request.temperature,
                                 referenceAudioPath = request.referenceAudioPath,
                                 sink = sink,
                             )
@@ -102,7 +106,9 @@ class NativeTtsEngine(
                         }
 
                         patchWavHeader(outFile, capturedRate, totalSamples * 2L)
-                        val durationMs = if (capturedRate > 0) (totalSamples * 1000L) / capturedRate else 0L
+                        val shiftedDurationMs = WavPitchShifter.applyInPlace(outFile, request.pitchSemitones)
+                        val durationMs = shiftedDurationMs
+                            ?: if (capturedRate > 0) (totalSamples * 1000L) / capturedRate else 0L
                         val backend = NativeNexoBridge.nativeActiveBackendName().ifBlank { p.engineKind.displayName }
                         TtsSynthesisResult(
                             wavPath = outFile.absolutePath,

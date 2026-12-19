@@ -297,6 +297,20 @@ object VieNeuAudioDsp {
     }
     return result
   }
+
+  /**
+   * Duration-preserving pitch shift by [semitones] (e.g. -6..+6) using windowed-sinc resampling
+   * followed by WSOLA [timeStretch].
+   */
+  fun pitchShift(wav: FloatArray, sampleRate: Int, semitones: Float): FloatArray {
+    if (wav.isEmpty() || sampleRate <= 0) return wav
+    val clamped = semitones.coerceIn(-6f, 6f)
+    if (abs(clamped) < 0.05f) return wav
+    val factor = 2.0.pow(clamped.toDouble() / 12.0)
+    val resampledSr = max(8_000, (sampleRate / factor).toInt())
+    val shifted = resample(wav, sampleRate, resampledSr)
+    return timeStretch(shifted, sampleRate, (1.0 / factor).toFloat())
+  }
 }
 
 /**

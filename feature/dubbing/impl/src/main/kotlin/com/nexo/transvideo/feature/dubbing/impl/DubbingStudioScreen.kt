@@ -575,8 +575,8 @@ fun DubbingStudioScreen(
                         installedTtsPackIds = state.installedTtsPackIds,
                         knownSpeakerLabels = project.segments.map { it.speakerLabel }.distinct(),
                         initialProfiles = project.speakerProfiles,
-                        initialGlossary = project.glossary,
                         initialPronunciationDict = state.pronunciationDict,
+                        previewingKey = state.previewingKey,
                         onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
                         onSelectDefaultVoice = { packId, engineKind, speakerId, voiceKey ->
                             viewModel.onEvent(
@@ -588,11 +588,17 @@ fun DubbingStudioScreen(
                                 )
                             )
                         },
+                        onUpdateVoiceTuning = { tuning ->
+                            viewModel.onEvent(DubbingStudioUiEvent.UpdateVoiceTuning(tuning))
+                        },
+                        onPreviewVoice = { voice, sampleText, tuning ->
+                            viewModel.onEvent(DubbingStudioUiEvent.PreviewVoiceTts(voice, sampleText, tuning))
+                        },
+                        onPreviewPronunciation = { entry, tuning ->
+                            viewModel.onEvent(DubbingStudioUiEvent.PreviewPronunciationTts(entry, tuning))
+                        },
                         onSaveSpeakerProfile = { profile ->
                             viewModel.onEvent(DubbingStudioUiEvent.SaveSpeakerProfile(profile))
-                        },
-                        onSaveGlossary = { entries ->
-                            viewModel.onEvent(DubbingStudioUiEvent.SaveGlossary(entries))
                         },
                         onSavePronunciationDict = { entries ->
                             viewModel.onEvent(DubbingStudioUiEvent.SavePronunciationDict(entries))

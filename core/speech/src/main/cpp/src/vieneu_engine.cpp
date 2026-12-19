@@ -287,6 +287,7 @@ TurboSpeakerReference loadTurboSpeakerReference(
     const std::string& modelDir,
     const std::string& voicesFile,
     const std::string& refAudioOrJsonPath,
+    const std::string& preferredKey,
     int speakerId) {
     TurboSpeakerReference result;
     std::vector<std::string> candidates;
@@ -319,12 +320,12 @@ TurboSpeakerReference loadTurboSpeakerReference(
         if (presetsKeyPos != std::string::npos) {
             const size_t bracePos = content.find('{', presetsKeyPos);
             if (bracePos != std::string::npos &&
-                extractNthOrNamedPreset(content, bracePos, std::max(0, speakerId), "", result)) {
+                extractNthOrNamedPreset(content, bracePos, std::max(0, speakerId), preferredKey, result)) {
                 return result;
             }
         }
 
-        if (extractNthOrNamedPreset(content, 0, std::max(0, speakerId), "", result)) {
+        if (extractNthOrNamedPreset(content, 0, std::max(0, speakerId), preferredKey, result)) {
             return result;
         }
     }
@@ -904,6 +905,7 @@ public:
                 config_.model_dir,
                 config_.voices_file,
                 request.reference_audio_path,
+                request.voice_key,
                 request.speaker_id);
             const std::string prompt = buildTurboPrompt(request.text, speakerRef);
 
@@ -977,11 +979,15 @@ public:
                 outError = "Could not initialize VieNeu Turbo sampler.";
                 return false;
             }
-            llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(50));
-            llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(0.95f, 1));
             llama_sampler_chain_add(
                 sampler.get(),
-                llama_sampler_init_temp(std::clamp(request.noise_scale, 0.05f, 1.35f)));
+                llama_sampler_init_top_k(std::clamp(request.top_k, 1, 100)));
+            llama_sampler_chain_add(
+                sampler.get(),
+                llama_sampler_init_top_p(std::clamp(request.top_p, 0.5f, 1.0f), 1));
+            llama_sampler_chain_add(
+                sampler.get(),
+                llama_sampler_init_temp(std::clamp(request.temperature, 0.05f, 1.35f)));
             llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(seedFromText(request.text)));
 
             int numCodebooks = 1;

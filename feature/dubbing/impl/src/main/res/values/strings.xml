@@ -343,4 +343,27 @@
     <string name="dubbing_export_share_srt">Chia sẻ .SRT</string>
     <string name="dubbing_msg_srt_exported">Đã lưu phụ đề: %1$s</string>
     <string name="dubbing_msg_srt_export_err">Không thể xuất tệp phụ đề .SRT.</string>
+
+    <!-- Voice Preview & Model-Aware Tuning -->
+    <string name="dubbing_voice_preview_cd">Nghe thử giọng %1$s</string>
+    <string name="dubbing_pron_preview_cd">Nghe thử cách đọc %1$s</string>
+    <string name="dubbing_voice_sample_label">Câu nghe thử</string>
+    <string name="dubbing_voice_sample_default">Xin chào, đây là giọng đọc thử nghiệm của NexoTransV.</string>
+    <string name="dubbing_vt_title">Tùy chỉnh giọng đọc (%1$s)</string>
+    <string name="dubbing_vt_reset">Đặt lại mặc định</string>
+    <string name="dubbing_vt_speed">Tốc độ đọc: %1$.2f×</string>
+    <string name="dubbing_vt_pitch">Cao độ (Pitch): %1$+.1f bán cung</string>
+    <string name="dubbing_vt_noise_scale">Ngữ điệu / biểu cảm (noise_scale): %1$.2f</string>
+    <string name="dubbing_vt_noise_scale_w">Biến thiên nhịp (noise_scale_w): %1$.2f</string>
+    <string name="dubbing_vt_temperature">Nhiệt độ / ngữ điệu (temperature): %1$.2f</string>
+    <string name="dubbing_vt_top_k">Đa dạng mẫu (Top-K): %1$d</string>
+    <string name="dubbing_vt_top_p">Lọc xác suất (Top-P): %1$.2f</string>
+    <string name="dubbing_vt_rep_penalty">Chống lặp âm (repetition penalty): %1$.2f</string>
+    <string name="dubbing_vt_use_ref_codes">Giữ mã tham chiếu giọng mẫu</string>
+    <string name="dubbing_vt_saved">Đã lưu thông số giọng đọc.</string>
+    <string name="dubbing_vt_badge_piper">Piper VITS</string>
+    <string name="dubbing_vt_badge_vieneu_onnx">VieNeu ONNX</string>
+    <string name="dubbing_vt_badge_vieneu_gguf">VieNeu GGUF</string>
+    <string name="dubbing_vd_title_pron">Giọng đọc &amp; Phát âm</string>
+    <string name="dubbing_dict_pron_only_err">Chỉ hỗ trợ nhập tệp từ điển phát âm JSON.</string>
 </resources>

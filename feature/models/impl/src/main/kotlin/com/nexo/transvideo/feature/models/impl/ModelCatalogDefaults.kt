@@ -203,13 +203,13 @@ object ModelCatalogDefaults {
                     fileName = "vieneu_prefill.onnx",
                     downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update/vieneu_prefill.onnx?download=true",
                     relativePath = "vieneu_prefill.onnx",
-                    expectedMinBytes = 500_000L,
+                    expectedMinBytes = 100_000L,
                 ),
                 ModelFileSpec(
                     fileName = "vieneu_decode_step.onnx",
                     downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update/vieneu_decode_step.onnx?download=true",
                     relativePath = "vieneu_decode_step.onnx",
-                    expectedMinBytes = 500_000L,
+                    expectedMinBytes = 100_000L,
                 ),
                 ModelFileSpec(
                     fileName = "vieneu_acoustic_cached.onnx",
@@ -246,7 +246,7 @@ object ModelCatalogDefaults {
                     fileName = "moss_audio_tokenizer_decode_step.onnx",
                     downloadUrl = "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/main/moss_audio_tokenizer_decode_step.onnx?download=true",
                     relativePath = "moss_audio_tokenizer_decode_step.onnx",
-                    expectedMinBytes = 500_000L,
+                    expectedMinBytes = 100_000L,
                 ),
                 ModelFileSpec(
                     fileName = "moss_audio_tokenizer_decode_shared.data",
@@ -265,7 +265,7 @@ object ModelCatalogDefaults {
                     fileName = "moss_audio_tokenizer_encode.onnx",
                     downloadUrl = "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/main/moss_audio_tokenizer_encode.onnx?download=true",
                     relativePath = "moss_audio_tokenizer_encode.onnx",
-                    expectedMinBytes = 500_000L,
+                    expectedMinBytes = 100_000L,
                 ),
                 ModelFileSpec(
                     fileName = "moss_audio_tokenizer_encode.data",
@@ -349,7 +349,11 @@ object ModelCatalogDefaults {
                     downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/sherpa-onnx-spleeter-2stems-fp16.tar.bz2",
                     relativePath = "sherpa-onnx-spleeter-2stems-fp16.tar.bz2",
                     expectedMinBytes = 5_000_000L,
-                    extractedMarkerPath = "sherpa-onnx-spleeter-2stems-fp16/vocals.onnx",
+                    extractedMarkerPath = "sherpa-onnx-spleeter-2stems-fp16/vocals.fp16.onnx",
+                    extractedRequiredPaths = listOf(
+                        "sherpa-onnx-spleeter-2stems-fp16/vocals.fp16.onnx",
+                        "sherpa-onnx-spleeter-2stems-fp16/accompaniment.fp16.onnx",
+                    ),
                 ),
             ),
         ),

@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -68,6 +71,8 @@ internal fun VoicePickerSection(
     selectedSpeakerId: Int,
     selectedVoiceKey: String?,
     onSelectVoice: (TtsVoiceOption) -> Unit,
+    onPreviewVoice: ((TtsVoiceOption) -> Unit)? = null,
+    previewingKey: String? = null,
     onManageModels: () -> Unit,
     testTagPrefix: String = "voice_picker",
     modifier: Modifier = Modifier,
@@ -227,38 +232,12 @@ internal fun VoicePickerSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        } else if (isVivos) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                filteredVoices.forEach { voice ->
-                    val isSelected = isVoiceSelected(voice, selectedEngine, selectedPackId, selectedSpeakerId, selectedVoiceKey)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) palette.activeChip.container else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onSelectVoice(voice) }
-                            .testTag("${testTagPrefix}_voice_${voice.voiceKey}"),
-                    ) {
-                        Text(
-                            text = "#${voice.speakerId}",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                            color = if (isSelected) palette.activeChip.content else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        )
-                    }
-                }
-            }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 filteredVoices.forEach { voice ->
                     val isSelected = isVoiceSelected(voice, selectedEngine, selectedPackId, selectedSpeakerId, selectedVoiceKey)
+                    val rowPreviewKey = "voice:${voice.packId}:${voice.voiceKey}"
+                    val isThisPreviewing = previewingKey == rowPreviewKey
                     Surface(
                         shape = NexoShapes.Control,
                         color = if (isSelected) palette.activeChip.container else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -273,9 +252,9 @@ internal fun VoicePickerSection(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 val meta = listOf(voice.gender, voice.region).filter { it.isNotBlank() }.joinToString(" · ")
@@ -306,6 +285,34 @@ internal fun VoicePickerSection(
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp),
                                 )
+                            }
+                            if (onPreviewVoice != null) {
+                                IconButton(
+                                    onClick = { onPreviewVoice(voice) },
+                                    enabled = previewingKey == null || isThisPreviewing,
+                                    modifier = Modifier.testTag("${testTagPrefix}_preview_${voice.voiceKey}"),
+                                ) {
+                                    if (isThisPreviewing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                            contentDescription = stringResource(
+                                                R.string.dubbing_voice_preview_cd,
+                                                voice.displayName,
+                                            ),
+                                            tint = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

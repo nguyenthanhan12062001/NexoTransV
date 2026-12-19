@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,22 +48,23 @@ import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.common.DictionaryJsonCodec
 import com.nexo.transvideo.core.common.ImportedDictionary
 import com.nexo.transvideo.core.model.DubbingAudioConfig
-import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.model.VoiceTuningParams
 import com.nexo.transvideo.core.speech.TtsVoiceCatalog
+import com.nexo.transvideo.core.speech.TtsVoiceOption
 import com.nexo.transvideo.core.ui.components.NexoCard
 import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
 import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.feature.dubbing.impl.R
 import com.nexo.transvideo.feature.dubbing.impl.studio.VoicePickerSection
+import com.nexo.transvideo.feature.dubbing.impl.studio.VoiceTuningCard
 
 private enum class VoicesDictTab {
     DEFAULT_VOICE,
     SPEAKERS,
-    GLOSSARY,
     PRONUNCIATION,
 }
 
@@ -72,12 +75,14 @@ internal fun VoicesAndDictSheet(
     installedTtsPackIds: Set<String>,
     knownSpeakerLabels: List<String>,
     initialProfiles: List<SpeakerVoiceProfile>,
-    initialGlossary: List<DubbingGlossaryEntry>,
     initialPronunciationDict: List<PronunciationDictEntry>,
+    previewingKey: String?,
     onDismiss: () -> Unit,
     onSelectDefaultVoice: (packId: String, engineKind: TtsEngineKind, speakerId: Int, voiceKey: String) -> Unit,
+    onUpdateVoiceTuning: (VoiceTuningParams) -> Unit,
+    onPreviewVoice: (voice: TtsVoiceOption, sampleText: String, tuning: VoiceTuningParams) -> Unit,
+    onPreviewPronunciation: (entry: PronunciationDictEntry, tuning: VoiceTuningParams) -> Unit,
     onSaveSpeakerProfile: (SpeakerVoiceProfile) -> Unit,
-    onSaveGlossary: (List<DubbingGlossaryEntry>) -> Unit,
     onSavePronunciationDict: (List<PronunciationDictEntry>) -> Unit,
     onImportDictionaryJson: (rawJson: String, merge: Boolean) -> Unit,
     onManageModels: () -> Unit,
@@ -85,7 +90,13 @@ internal fun VoicesAndDictSheet(
 ) {
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(VoicesDictTab.DEFAULT_VOICE) }
+    var draftTuning by remember(audioConfig.voiceTuning) { mutableStateOf(audioConfig.voiceTuning) }
+    val defaultSampleText = stringResource(R.string.dubbing_voice_sample_default)
+    var sampleText by remember { mutableStateOf(defaultSampleText) }
 
+    val existingProfileLabels = remember(initialProfiles) {
+        initialProfiles.map { it.speakerLabel }.toSet()
+    }
     val profileList = remember(initialProfiles, knownSpeakerLabels) {
         val byLabel = initialProfiles.associateBy { it.speakerLabel }.toMutableMap()
         val labels = (knownSpeakerLabels + byLabel.keys + listOf("SPK_0")).distinct().sorted()
@@ -103,12 +114,6 @@ internal fun VoicesAndDictSheet(
     }
     var expandedSpeakerLabel by remember { mutableStateOf<String?>(null) }
 
-    val glossaryList = remember(initialGlossary) {
-        mutableStateListOf<DubbingGlossaryEntry>().apply { addAll(initialGlossary) }
-    }
-    var newSourceTerm by remember { mutableStateOf("") }
-    var newTargetTerm by remember { mutableStateOf("") }
-
     val pronList = remember(initialPronunciationDict) {
         mutableStateListOf<PronunciationDictEntry>().apply { addAll(initialPronunciationDict) }
     }
@@ -116,7 +121,7 @@ internal fun VoicesAndDictSheet(
     var newPronReplacement by remember { mutableStateOf("") }
     var newPronCaseSensitive by remember { mutableStateOf(false) }
 
-    var pendingImportJson by remember { mutableStateOf<Pair<String, ImportedDictionary>?>(null) }
+    var pendingImportJson by remember { mutableStateOf<Pair<String, ImportedDictionary.Pronunciation>?>(null) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -130,7 +135,13 @@ internal fun VoicesAndDictSheet(
             return@rememberLauncherForActivityResult
         }
         DictionaryJsonCodec.decodeAuto(raw)
-            .onSuccess { decoded -> pendingImportJson = raw to decoded }
+            .onSuccess { decoded ->
+                if (decoded is ImportedDictionary.Pronunciation) {
+                    pendingImportJson = raw to decoded
+                } else {
+                    onShowMessage(R.string.dubbing_dict_pron_only_err)
+                }
+            }
             .onFailure { onShowMessage(R.string.dubbing_msg_dict_err) }
     }
 
@@ -151,7 +162,7 @@ internal fun VoicesAndDictSheet(
     }
 
     StudioRightSheet(
-        title = stringResource(R.string.dubbing_vd_title),
+        title = stringResource(R.string.dubbing_vd_title_pron),
         sheetTestTag = "speaker_glossary_dialog",
         onDismiss = onDismiss,
         footer = {
@@ -161,8 +172,20 @@ internal fun VoicesAndDictSheet(
             Spacer(Modifier.width(8.dp))
             NexoPrimaryFillButton(
                 onClick = {
-                    profileList.forEach { onSaveSpeakerProfile(it) }
-                    onSaveGlossary(glossaryList.toList())
+                    if (draftTuning != audioConfig.voiceTuning) {
+                        onUpdateVoiceTuning(draftTuning)
+                    }
+                    // Save only speaker profiles that already existed or were explicitly customized
+                    // so an untouched default SPK_0 placeholder never overrides the project default voice.
+                    profileList.forEach { profile ->
+                        if (
+                            profile.speakerLabel in existingProfileLabels ||
+                            profile.hasExplicitVoiceOverride() ||
+                            profile.pronounPair.isNotBlank()
+                        ) {
+                            onSaveSpeakerProfile(profile)
+                        }
+                    }
                     onSavePronunciationDict(pronList.toList())
                     onDismiss()
                 },
@@ -189,12 +212,6 @@ internal fun VoicesAndDictSheet(
                 modifier = Modifier.testTag("vd_tab_speakers"),
             )
             FilterChip(
-                selected = activeTab == VoicesDictTab.GLOSSARY,
-                onClick = { activeTab = VoicesDictTab.GLOSSARY },
-                label = { Text(stringResource(R.string.dubbing_vd_tab_glossary), style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.testTag("vd_tab_glossary"),
-            )
-            FilterChip(
                 selected = activeTab == VoicesDictTab.PRONUNCIATION,
                 onClick = { activeTab = VoicesDictTab.PRONUNCIATION },
                 label = { Text(stringResource(R.string.dubbing_vd_tab_pron), style = MaterialTheme.typography.labelSmall) },
@@ -209,6 +226,21 @@ internal fun VoicesAndDictSheet(
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary,
                 )
+                OutlinedTextField(
+                    value = sampleText,
+                    onValueChange = { sampleText = it },
+                    label = { Text(stringResource(R.string.dubbing_voice_sample_label)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("voice_sample_text_input"),
+                )
+                VoiceTuningCard(
+                    engineKind = audioConfig.ttsEngineKind,
+                    packId = audioConfig.ttsPackId,
+                    tuning = draftTuning,
+                    onTuningChange = { draftTuning = it },
+                )
                 VoicePickerSection(
                     installedPackIds = installedTtsPackIds,
                     selectedEngine = audioConfig.ttsEngineKind,
@@ -218,6 +250,11 @@ internal fun VoicesAndDictSheet(
                     onSelectVoice = { opt ->
                         onSelectDefaultVoice(opt.packId, opt.engineKind, opt.speakerId, opt.voiceKey)
                     },
+                    onPreviewVoice = { opt ->
+                        val textToSpeak = sampleText.trim().ifBlank { defaultSampleText }
+                        onPreviewVoice(opt, textToSpeak, draftTuning)
+                    },
+                    previewingKey = previewingKey,
                     onManageModels = onManageModels,
                     testTagPrefix = "default_voice",
                 )
@@ -257,10 +294,12 @@ internal fun VoicesAndDictSheet(
                 }
 
                 profileList.forEachIndexed { idx, profile ->
-                    val effEngine = profile.ttsEngineKind ?: audioConfig.ttsEngineKind
-                    val effPack = profile.ttsPackId ?: audioConfig.ttsPackId
-                    val effVoiceKey = profile.voiceKey ?: audioConfig.voiceKey
-                    val voiceLabel = TtsVoiceCatalog.resolveDisplayLabel(effEngine, effPack, profile.speakerId, effVoiceKey)
+                    val hasOverride = profile.hasExplicitVoiceOverride()
+                    val effEngine = if (hasOverride) profile.ttsEngineKind ?: audioConfig.ttsEngineKind else audioConfig.ttsEngineKind
+                    val effPack = if (hasOverride) profile.ttsPackId ?: audioConfig.ttsPackId else audioConfig.ttsPackId
+                    val effSpeakerId = if (hasOverride) profile.speakerId else audioConfig.speakerId
+                    val effVoiceKey = if (hasOverride) profile.voiceKey ?: audioConfig.voiceKey else audioConfig.voiceKey
+                    val voiceLabel = TtsVoiceCatalog.resolveDisplayLabel(effEngine, effPack, effSpeakerId, effVoiceKey)
                     val isExpanded = expandedSpeakerLabel == profile.speakerLabel
 
                     NexoCard(
@@ -306,7 +345,7 @@ internal fun VoicesAndDictSheet(
                                 installedPackIds = installedTtsPackIds,
                                 selectedEngine = effEngine,
                                 selectedPackId = effPack,
-                                selectedSpeakerId = profile.speakerId,
+                                selectedSpeakerId = effSpeakerId,
                                 selectedVoiceKey = effVoiceKey,
                                 onSelectVoice = { opt ->
                                     profileList[idx] = profile.copy(
@@ -316,6 +355,11 @@ internal fun VoicesAndDictSheet(
                                         voiceKey = opt.voiceKey,
                                     )
                                 },
+                                onPreviewVoice = { opt ->
+                                    val textToSpeak = sampleText.trim().ifBlank { defaultSampleText }
+                                    onPreviewVoice(opt, textToSpeak, draftTuning)
+                                },
+                                previewingKey = previewingKey,
                                 onManageModels = onManageModels,
                                 testTagPrefix = "spk_voice_${profile.speakerLabel}",
                             )
@@ -331,98 +375,6 @@ internal fun VoicesAndDictSheet(
                                 .fillMaxWidth()
                                 .testTag("sg_speaker_pronoun_${profile.speakerLabel}"),
                         )
-                    }
-                }
-            }
-
-            VoicesDictTab.GLOSSARY -> {
-                DictionaryIoRow(
-                    onImport = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                    onExport = {
-                        exportPayload = DictionaryJsonCodec.encodeGlossary(glossaryList.toList())
-                        exportLauncher.launch("nexotransv_glossary.json")
-                    },
-                    importTag = "dict_import_glossary_button",
-                    exportTag = "dict_export_glossary_button",
-                )
-                Text(
-                    text = stringResource(R.string.dubbing_sg_glossary_section),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                OutlinedTextField(
-                    value = newSourceTerm,
-                    onValueChange = { newSourceTerm = it },
-                    label = { Text(stringResource(R.string.dubbing_sg_term_source)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("sg_glossary_source_input"),
-                )
-                OutlinedTextField(
-                    value = newTargetTerm,
-                    onValueChange = { newTargetTerm = it },
-                    label = { Text(stringResource(R.string.dubbing_sg_term_target)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("sg_glossary_target_input"),
-                )
-                NexoTonalButton(
-                    onClick = {
-                        val src = newSourceTerm.trim()
-                        val tgt = newTargetTerm.trim()
-                        if (src.isNotEmpty() && tgt.isNotEmpty()) {
-                            glossaryList.removeAll { it.sourceTerm.equals(src, ignoreCase = true) }
-                            glossaryList.add(DubbingGlossaryEntry(src, tgt))
-                            newSourceTerm = ""
-                            newTargetTerm = ""
-                        }
-                    },
-                    enabled = newSourceTerm.isNotBlank() && newTargetTerm.isNotBlank(),
-                    shape = NexoShapes.Control,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("sg_add_term_button"),
-                ) {
-                    Text(stringResource(R.string.dubbing_sg_add_term))
-                }
-                if (glossaryList.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.dubbing_sg_glossary_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    glossaryList.forEachIndexed { idx, entry ->
-                        NexoCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "${entry.sourceTerm} → ${entry.targetTerm}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f).padding(end = 4.dp),
-                                )
-                                IconButton(
-                                    onClick = { glossaryList.removeAt(idx) },
-                                    modifier = Modifier.testTag("sg_remove_term_$idx"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.DeleteOutline,
-                                        contentDescription = stringResource(R.string.dubbing_sg_remove_cd),
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -509,32 +461,71 @@ internal fun VoicesAndDictSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    pronList.forEachIndexed { idx, entry ->
-                        NexoCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        pronList.forEachIndexed { idx, entry ->
+                            val rowPreviewKey = "pron:${entry.id}"
+                            val isThisPreviewing = previewingKey == rowPreviewKey
+                            NexoCard(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val flag = if (entry.caseSensitive) " [Aa]" else ""
-                                Text(
-                                    text = "${entry.source}$flag → ${entry.replacement}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f).padding(end = 4.dp),
-                                )
-                                IconButton(
-                                    onClick = { pronList.removeAt(idx) },
-                                    modifier = Modifier.testTag("pron_remove_$idx"),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.DeleteOutline,
-                                        contentDescription = stringResource(R.string.dubbing_sg_remove_cd),
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                    val flag = if (entry.caseSensitive) " [Aa]" else ""
+                                    Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
+                                        Text(
+                                            text = "${entry.source}$flag",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "→ ${entry.replacement}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { onPreviewPronunciation(entry, draftTuning) },
+                                            enabled = previewingKey == null || isThisPreviewing,
+                                            modifier = Modifier.testTag("pron_preview_$idx"),
+                                        ) {
+                                            if (isThisPreviewing) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                                    contentDescription = stringResource(
+                                                        R.string.dubbing_pron_preview_cd,
+                                                        entry.source,
+                                                    ),
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { pronList.removeAt(idx) },
+                                            modifier = Modifier.testTag("pron_remove_$idx"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = stringResource(R.string.dubbing_sg_remove_cd),
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -545,16 +536,8 @@ internal fun VoicesAndDictSheet(
     }
 
     pendingImportJson?.let { (rawJson, imported) ->
-        val count = when (imported) {
-            is ImportedDictionary.Pronunciation -> imported.entries.size
-            is ImportedDictionary.Glossary -> imported.entries.size
-        }
-        val typeLabel = stringResource(
-            when (imported) {
-                is ImportedDictionary.Pronunciation -> R.string.dubbing_dict_type_pron
-                is ImportedDictionary.Glossary -> R.string.dubbing_dict_type_glossary
-            }
-        )
+        val count = imported.entries.size
+        val typeLabel = stringResource(R.string.dubbing_dict_type_pron)
         AlertDialog(
             onDismissRequest = { pendingImportJson = null },
             title = { Text(stringResource(R.string.dubbing_dict_import_mode_title)) },

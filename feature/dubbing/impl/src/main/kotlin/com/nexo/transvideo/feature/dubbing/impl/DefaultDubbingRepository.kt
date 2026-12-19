@@ -1067,15 +1067,14 @@ class DefaultDubbingRepository(
             if (seg.translatedText.isBlank()) {
                 return@withContext Result.failure(IllegalArgumentException("Nội dung tiếng Việt đang trống."))
             }
-            val speakerProfile = proj.speakerProfiles.firstOrNull { it.speakerLabel == seg.speakerLabel }
-            val effectiveEngineKind = speakerProfile?.ttsEngineKind ?: proj.audioConfig.ttsEngineKind
-            val effectivePackId = speakerProfile?.ttsPackId ?: proj.audioConfig.ttsPackId
-            val effectiveSpeakerId = speakerProfile?.speakerId ?: proj.audioConfig.speakerId
-            val effectiveVoiceKey = (speakerProfile?.voiceKey ?: proj.audioConfig.voiceKey).orEmpty()
-            val effectiveReferenceAudio = speakerProfile?.referenceAudioPath.orEmpty()
-            val ttsPaths = modelCatalog.resolveTtsModels(effectiveEngineKind, effectivePackId).getOrElse {
-                return@withContext Result.failure(it)
-            }
+            val effectiveProfile = proj.speakerProfiles
+                .firstOrNull { it.speakerLabel == seg.speakerLabel }
+                ?.takeIf { it.hasExplicitVoiceOverride() }
+            val effectiveEngineKind = effectiveProfile?.ttsEngineKind ?: proj.audioConfig.ttsEngineKind
+            val effectivePackId = effectiveProfile?.ttsPackId?.takeIf { it.isNotBlank() } ?: proj.audioConfig.ttsPackId
+            val effectiveSpeakerId = effectiveProfile?.speakerId ?: proj.audioConfig.speakerId
+            val effectiveVoiceKey = (effectiveProfile?.voiceKey?.takeIf { it.isNotBlank() } ?: proj.audioConfig.voiceKey).orEmpty()
+            val effectiveReferenceAudio = effectiveProfile?.referenceAudioPath.orEmpty()
             val nextStart = proj.segments.firstOrNull { it.index > seg.index && !it.isMuted && it.translatedText.isNotBlank() }?.startMs
             val prelimEval = AnchorTimeAligner.evaluateSegment(
                 segment = seg,
@@ -1083,30 +1082,150 @@ class DefaultDubbingRepository(
                 maxSpeedCap = proj.audioConfig.maxSpeedCap,
                 totalVideoDurationMs = proj.durationMs,
             )
-            val previewSpeed = if (ttsPaths.engineKind == TtsEngineKind.PIPER) {
-                (seg.speedOverride ?: prelimEval.recommendedSpeed).coerceIn(0.8f, proj.audioConfig.maxSpeedCap)
+            val previewSpeed = if (effectiveEngineKind == TtsEngineKind.PIPER) {
+                (seg.speedOverride ?: prelimEval.recommendedSpeed).coerceIn(0.5f, maxOf(proj.audioConfig.maxSpeedCap, 2.0f))
             } else {
-                1.0f
+                (seg.speedOverride ?: proj.audioConfig.voiceTuning.speed).coerceIn(0.5f, 2.0f)
             }
-            val hw = hardwareProbe.probe().getOrNull()
-            val outWav = File(storage.projectDir(projectId), "tts_audition_${seg.id}.wav")
-            val normalizedText = VietnameseTtsNormalizer.normalize(seg.translatedText, _pronunciationDict.value)
+            val dictRules = _pronunciationDict.value
+            val normalizedText = VietnameseTtsNormalizer.normalize(seg.translatedText, dictRules)
                 .ifBlank { seg.translatedText }
-            val res = ttsEngine.synthesizeToWave(
-                TtsSynthesizeRequest(
-                    modelPaths = ttsPaths,
-                    text = normalizedText,
-                    outputWavPath = outWav.absolutePath,
-                    speed = previewSpeed,
-                    speakerId = effectiveSpeakerId,
-                    voiceKey = effectiveVoiceKey,
-                    referenceAudioPath = effectiveReferenceAudio,
-                    numThreads = hw?.recommendedThreads ?: 4,
-                    useGpu = (hw?.gpuSupported == true) && proj.audioConfig.useGpuIfAvailable,
-                )
+            synthesizeCachedPreview(
+                engineKind = effectiveEngineKind,
+                packId = effectivePackId,
+                speakerId = effectiveSpeakerId,
+                voiceKey = effectiveVoiceKey,
+                referenceAudioPath = effectiveReferenceAudio,
+                text = normalizedText,
+                speed = previewSpeed,
+                audioConfig = proj.audioConfig,
+                dictRules = dictRules,
             )
-            res.map { it.wavPath }
         }
+
+    override suspend fun previewVoiceTts(
+        projectId: String,
+        packId: String?,
+        engineKind: TtsEngineKind,
+        speakerId: Int,
+        voiceKey: String,
+        sampleText: String,
+        audioConfig: DubbingAudioConfig,
+    ): Result<String> = withContext(dispatchers.io) {
+        val cleanText = sampleText.trim()
+        if (cleanText.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Nội dung nghe thử trống."))
+        }
+        val dictRules = _pronunciationDict.value
+        val normalizedText = VietnameseTtsNormalizer.normalize(cleanText, dictRules).ifBlank { cleanText }
+        synthesizeCachedPreview(
+            engineKind = engineKind,
+            packId = packId,
+            speakerId = speakerId,
+            voiceKey = voiceKey,
+            referenceAudioPath = "",
+            text = normalizedText,
+            speed = audioConfig.voiceTuning.speed.coerceIn(0.5f, 2.0f),
+            audioConfig = audioConfig,
+            dictRules = dictRules,
+        )
+    }
+
+    override suspend fun previewPronunciationTts(
+        projectId: String,
+        sourceText: String,
+        replacementText: String,
+        audioConfig: DubbingAudioConfig,
+    ): Result<String> = withContext(dispatchers.io) {
+        val target = replacementText.trim().ifBlank { sourceText.trim() }
+        if (target.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Nội dung cách đọc trống."))
+        }
+        val normalizedText = VietnameseTtsNormalizer.normalize(target, emptyList()).ifBlank { target }
+        synthesizeCachedPreview(
+            engineKind = audioConfig.ttsEngineKind,
+            packId = audioConfig.ttsPackId,
+            speakerId = audioConfig.speakerId,
+            voiceKey = audioConfig.voiceKey.orEmpty(),
+            referenceAudioPath = "",
+            text = normalizedText,
+            speed = audioConfig.voiceTuning.speed.coerceIn(0.5f, 2.0f),
+            audioConfig = audioConfig,
+            dictRules = emptyList(),
+        )
+    }
+
+    private suspend fun synthesizeCachedPreview(
+        engineKind: TtsEngineKind,
+        packId: String?,
+        speakerId: Int,
+        voiceKey: String,
+        referenceAudioPath: String,
+        text: String,
+        speed: Float,
+        audioConfig: DubbingAudioConfig,
+        dictRules: List<PronunciationDictEntry>,
+    ): Result<String> {
+        val tuning = audioConfig.voiceTuning
+        val dictHash = if (dictRules.isEmpty()) "nodict" else {
+            dictRules.joinToString(";") { "${it.source}:${it.replacement}:${it.caseSensitive}" }.hashCode().toString(16)
+        }
+        val cacheKey = buildTtsCacheKey(
+            text = text,
+            speakerId = speakerId,
+            engineKind = engineKind,
+            nativeSpeed = speed,
+            referenceAudioPath = referenceAudioPath,
+            packId = packId.orEmpty(),
+            voiceKey = voiceKey,
+            dictHash = dictHash,
+            tuning = tuning,
+        )
+        val cacheDir = File(context.cacheDir, "tts_preview_cache").apply { mkdirs() }
+        val cachedWav = File(cacheDir, "preview_${cacheKey}.wav")
+        if (cachedWav.exists() && cachedWav.length() > 44L) {
+            return Result.success(cachedWav.absolutePath)
+        }
+        val ttsPaths = modelCatalog.resolveTtsModels(engineKind, packId).getOrElse {
+            return Result.failure(it)
+        }
+        val hw = hardwareProbe.probe().getOrNull()
+        val tmpWav = File(cacheDir, "preview_${cacheKey}.tmp.wav")
+        val res = ttsEngine.synthesizeToWave(
+            TtsSynthesizeRequest(
+                modelPaths = ttsPaths,
+                text = text,
+                outputWavPath = tmpWav.absolutePath,
+                speed = speed,
+                noiseScale = tuning.noiseScale,
+                noiseScaleW = tuning.noiseScaleW,
+                pitchSemitones = tuning.pitchSemitones,
+                temperature = tuning.temperature,
+                topK = tuning.topK,
+                topP = tuning.topP,
+                repetitionPenalty = tuning.repetitionPenalty,
+                useRefCodes = tuning.useRefCodes,
+                speakerId = speakerId,
+                voiceKey = voiceKey,
+                referenceAudioPath = referenceAudioPath,
+                numThreads = hw?.recommendedThreads ?: 4,
+                useGpu = (hw?.gpuSupported == true) && audioConfig.useGpuIfAvailable,
+            )
+        )
+        return res.map { result ->
+            val produced = File(result.wavPath)
+            if (produced.absolutePath != cachedWav.absolutePath && produced.exists() && produced.length() > 44L) {
+                if (cachedWav.exists()) cachedWav.delete()
+                if (!produced.renameTo(cachedWav)) {
+                    produced.copyTo(cachedWav, overwrite = true)
+                    produced.delete()
+                }
+                cachedWav.absolutePath
+            } else {
+                result.wavPath
+            }
+        }
+    }
 
     override suspend fun updateAudioConfig(
         projectId: String,
@@ -1307,11 +1426,11 @@ class DefaultDubbingRepository(
             activeSegments.forEachIndexed { activeIdx, seg ->
                 if (isCancelled(projectId)) return@withContext markCancelled(projectId, current)
                 val nextStart = activeSegments.getOrNull(activeIdx + 1)?.startMs
-                val speakerProfile = speakerProfileMap[seg.speakerLabel]
+                val speakerProfile = speakerProfileMap[seg.speakerLabel]?.takeIf { it.hasExplicitVoiceOverride() }
                 val segEngineKind = speakerProfile?.ttsEngineKind ?: current.audioConfig.ttsEngineKind
-                val segPackId = speakerProfile?.ttsPackId ?: current.audioConfig.ttsPackId
+                val segPackId = speakerProfile?.ttsPackId?.takeIf { it.isNotBlank() } ?: current.audioConfig.ttsPackId
                 val segTtsPaths = if (
-                    speakerProfile?.ttsPackId != null && speakerProfile.ttsPackId != current.audioConfig.ttsPackId ||
+                    speakerProfile?.ttsPackId?.takeIf { it.isNotBlank() } != null && speakerProfile.ttsPackId != current.audioConfig.ttsPackId ||
                     speakerProfile?.ttsEngineKind != null && speakerProfile.ttsEngineKind != current.audioConfig.ttsEngineKind
                 ) {
                     modelCatalog.resolveTtsModels(segEngineKind, segPackId).getOrNull() ?: ttsPaths
@@ -1319,7 +1438,7 @@ class DefaultDubbingRepository(
                     ttsPaths
                 }
                 val effectiveSpeakerId = speakerProfile?.speakerId ?: current.audioConfig.speakerId
-                val effectiveVoiceKey = (speakerProfile?.voiceKey ?: current.audioConfig.voiceKey).orEmpty()
+                val effectiveVoiceKey = (speakerProfile?.voiceKey?.takeIf { it.isNotBlank() } ?: current.audioConfig.voiceKey).orEmpty()
                 val effectiveReferenceAudio = speakerProfile?.referenceAudioPath.orEmpty()
                 val voiceRateKey = "${segTtsPaths.engineKind.name}:${segPackId.orEmpty()}:$effectiveSpeakerId:$effectiveVoiceKey:$effectiveReferenceAudio"
                 val voiceMsPerSyllable = calibratedRateByVoice[voiceRateKey] ?: AnchorTimeAligner.MS_PER_SYLLABLE_NORMAL
@@ -1349,7 +1468,12 @@ class DefaultDubbingRepository(
                 )
                 val normalizedTtsText = VietnameseTtsNormalizer.normalize(seg.translatedText, dictRules)
                     .ifBlank { seg.translatedText }
-                val nativeSpeed = if (segTtsPaths.engineKind == TtsEngineKind.PIPER) prelimEval.recommendedSpeed else 1.0f
+                val tuning = current.audioConfig.voiceTuning
+                val nativeSpeed = if (segTtsPaths.engineKind == TtsEngineKind.PIPER) {
+                    (prelimEval.recommendedSpeed * tuning.speed).coerceIn(0.5f, maxOf(current.audioConfig.maxSpeedCap, tuning.speed))
+                } else {
+                    tuning.speed.coerceIn(0.5f, 2.0f)
+                }
                 val cacheKey = buildTtsCacheKey(
                     text = normalizedTtsText,
                     speakerId = effectiveSpeakerId,
@@ -1359,6 +1483,7 @@ class DefaultDubbingRepository(
                     packId = segPackId.orEmpty(),
                     voiceKey = effectiveVoiceKey,
                     dictHash = dictHash,
+                    tuning = tuning,
                 )
                 val cachedWav = File(ttsDir, "seg_cache_${cacheKey}.wav")
                 val cachedDurationMs = if (cachedWav.exists() && cachedWav.length() > 44L) {
@@ -1379,6 +1504,14 @@ class DefaultDubbingRepository(
                             text = normalizedTtsText,
                             outputWavPath = cachedWav.absolutePath,
                             speed = nativeSpeed,
+                            noiseScale = tuning.noiseScale,
+                            noiseScaleW = tuning.noiseScaleW,
+                            pitchSemitones = tuning.pitchSemitones,
+                            temperature = tuning.temperature,
+                            topK = tuning.topK,
+                            topP = tuning.topP,
+                            repetitionPenalty = tuning.repetitionPenalty,
+                            useRefCodes = tuning.useRefCodes,
                             speakerId = effectiveSpeakerId,
                             voiceKey = effectiveVoiceKey,
                             referenceAudioPath = effectiveReferenceAudio,
@@ -1397,7 +1530,7 @@ class DefaultDubbingRepository(
                 calibratedRateByVoice[voiceRateKey] = AnchorTimeAligner.computeCalibratedMsPerSyllable(voiceSamples)
 
                 // Avoid double speed-up for Piper: nativeSpeed already incorporates speedOverride.
-                val postTtsSpeedOverride = if (ttsPaths.engineKind == TtsEngineKind.PIPER) null else seg.speedOverride
+                val postTtsSpeedOverride = if (segTtsPaths.engineKind == TtsEngineKind.PIPER) null else seg.speedOverride
                 val placement = AnchorTimeAligner.planFinalPlacement(
                     segmentStartMs = seg.startMs,
                     segmentEndMs = seg.endMs,
@@ -1754,11 +1887,15 @@ class DefaultDubbingRepository(
         packId: String = "",
         voiceKey: String = "",
         dictHash: String = "nodict",
+        tuning: com.nexo.transvideo.core.model.VoiceTuningParams = com.nexo.transvideo.core.model.VoiceTuningParams(),
     ): String {
         val roundedSpeed = String.format(Locale.US, "%.2f", nativeSpeed)
-        val raw = "${engineKind.name}|$packId|$speakerId|$voiceKey|$roundedSpeed|$dictHash|${referenceAudioPath.trim()}|${text.trim()}"
+        val roundedPitch = String.format(Locale.US, "%.2f", tuning.pitchSemitones)
+        val roundedNoise = String.format(Locale.US, "%.3f:%.3f", tuning.noiseScale, tuning.noiseScaleW)
+        val roundedVieNeu = String.format(Locale.US, "%.2f:%d:%.2f:%.2f:%b", tuning.temperature, tuning.topK, tuning.topP, tuning.repetitionPenalty, tuning.useRefCodes)
+        val raw = "${engineKind.name}|$packId|$speakerId|$voiceKey|$roundedSpeed|$roundedPitch|$roundedNoise|$roundedVieNeu|$dictHash|${referenceAudioPath.trim()}|${text.trim()}"
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        return digest.take(8).joinToString("") { "%02x".format(it) }
+        return digest.take(10).joinToString("") { "%02x".format(it) }
     }
 
     internal fun isStrictlyShorterLine(candidate: String, original: String): Boolean {

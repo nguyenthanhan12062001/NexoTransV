@@ -18,7 +18,7 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeInitModel(
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeSynthesizeChunk(
-    JNIEnv*, jobject, jstring, jfloat, jfloat, jint, jstring, jobject) {
+    JNIEnv*, jobject, jstring, jfloat, jfloat, jint, jstring, jint, jfloat, jfloat, jstring, jobject) {
     return -1;
 }
 
