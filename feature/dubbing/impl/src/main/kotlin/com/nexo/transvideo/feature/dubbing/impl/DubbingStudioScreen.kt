@@ -888,6 +888,16 @@ private fun SelectedSegmentInspector(
                     modifier = Modifier.padding(10.dp),
                 )
             }
+
+            if (segment.needsReview && !segment.qualityNote.isNullOrBlank()) {
+                Text(
+                    text = stringResource(R.string.dubbing_quality_review_prefix, segment.qualityNote.orEmpty()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         Row(

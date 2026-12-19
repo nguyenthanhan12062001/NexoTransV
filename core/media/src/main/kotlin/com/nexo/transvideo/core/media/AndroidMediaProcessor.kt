@@ -351,6 +351,7 @@ class AndroidMediaProcessor(
                     isAccompanimentStem = isAccompanimentStem,
                     isCancelled = { cancelled.get() },
                     onProgress = onProgress,
+                    normalizeDubClips = true,
                 )
             } else {
                 StreamingAudioEngine.mixMonoTracksStreaming(
@@ -361,6 +362,7 @@ class AndroidMediaProcessor(
                     outputWav = File(outputWavPath),
                     isCancelled = { cancelled.get() },
                     onProgress = onProgress,
+                    normalizeDubClips = true,
                 )
             }
             out.absolutePath

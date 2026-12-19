@@ -207,6 +207,16 @@ fun SpeakerAndGlossaryDialog(
                                     )
                                 }
                             }
+                            OutlinedTextField(
+                                value = profile.pronounPair,
+                                onValueChange = { profileList[idx] = profile.copy(pronounPair = it) },
+                                label = { Text(stringResource(R.string.dubbing_sg_pronoun_label)) },
+                                placeholder = { Text(stringResource(R.string.dubbing_sg_pronoun_hint)) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sg_speaker_pronoun_${profile.speakerLabel}"),
+                            )
                         }
                     }
                 }

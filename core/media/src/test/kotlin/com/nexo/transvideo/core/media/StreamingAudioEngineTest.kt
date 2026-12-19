@@ -141,4 +141,26 @@ class StreamingAudioEngineTest {
         assertTrue("Expected unducked L~16000, got $l", abs(l - 16_000) < 400)
         assertTrue("Expected unducked R~10000, got $r", abs(r - 10_000) < 400)
     }
+
+    @Test
+    fun `mixMonoTracksStreaming normalizes quiet dub clip loudness when enabled`() {
+        val orig = createConstantMonoWav(tempFolder.newFile("orig_norm.wav"), 16_000, 1_000L, 0)
+        val quietDub = createConstantMonoWav(tempFolder.newFile("dub_quiet.wav"), 16_000, 500L, 2_000)
+        val out = File(tempFolder.root, "mixed_norm.wav")
+
+        StreamingAudioEngine.mixMonoTracksStreaming(
+            originalWav = orig,
+            placements = listOf(AudioTimelinePlacement(quietDub.absolutePath, startMs = 200L, maxDurationMs = 500L, dubVolume = 1.0f)),
+            originalVolume = 0f,
+            autoDucking = false,
+            outputWav = out,
+            normalizeDubClips = true,
+        )
+
+        val bytes = out.readBytes()
+        val bb = ByteBuffer.wrap(bytes, 44, bytes.size - 44).order(ByteOrder.LITTLE_ENDIAN)
+        val samples = ShortArray(bytes.size.minus(44) / 2) { bb.short }
+        val midSample = abs(samples[450 * 16].toInt())
+        assertTrue("Expected boosted RMS loudness (>4000), got $midSample", midSample > 4_000)
+    }
 }

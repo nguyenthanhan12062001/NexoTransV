@@ -211,9 +211,31 @@ object StreamingAudioEngine {
         return bytesWritten
     }
 
+    private const val DEFAULT_FADE_MS = 15L
+    private const val TRUNCATED_FADE_OUT_MS = 25L
+    private const val TARGET_CLIP_RMS = 0.16f // ~ -16 dBFS nominal speech loudness
+    private const val MAX_CLIP_PEAK = 0.92f   // leave ~0.7 dB headroom before mixing
+
+    internal fun computeLoudnessGain(samples: ShortArray): Float {
+        if (samples.isEmpty()) return 1.0f
+        var sumSq = 0.0
+        var peak = 0f
+        for (s in samples) {
+            val v = s.toFloat() / 32768f
+            val a = abs(v)
+            if (a > peak) peak = a
+            sumSq += (v * v).toDouble()
+        }
+        val rms = kotlin.math.sqrt(sumSq / samples.size.toDouble()).toFloat()
+        if (rms < 0.005f || peak < 0.01f) return 1.0f
+        val rmsGain = TARGET_CLIP_RMS / rms
+        val peakCap = MAX_CLIP_PEAK / peak
+        return minOf(rmsGain, peakCap).coerceIn(0.4f, 3.0f)
+    }
+
     /**
      * Streams the original mono WAV track in fixed chunks and mixes each dubbed segment
-     * at its exact anchor timestamp with optional smooth auto-ducking.
+     * at its exact anchor timestamp with optional smooth auto-ducking and RMS loudness normalization.
      */
     fun mixMonoTracksStreaming(
         originalWav: File,
@@ -223,6 +245,7 @@ object StreamingAudioEngine {
         outputWav: File,
         isCancelled: () -> Boolean = { false },
         onProgress: (Float) -> Unit = {},
+        normalizeDubClips: Boolean = false,
     ): File {
         val origInfo = WavFileUtil.readHeader(originalWav)
         val targetRate = origInfo.sampleRate
@@ -258,6 +281,7 @@ object StreamingAudioEngine {
         // or frame cursor to keep memory tiny even for 30-min videos.
         class ClipReader(val clip: ActiveClip) {
             private var samples: ShortArray? = null
+            private var normGain: Float = 1.0f
 
             fun sampleAtGlobalFrame(globalFrame: Long): Float {
                 val relTargetFrame = globalFrame - clip.startFrame
@@ -276,8 +300,8 @@ object StreamingAudioEngine {
                 val s0 = data[idx0].toFloat() / 32768f
                 val s1 = data[idx1].toFloat() / 32768f
                 val clipLength = (clip.endFrame - clip.startFrame).coerceAtLeast(1L)
-                val fadeInFrames = minOf((targetRate * 5L) / 1000L, clipLength / 2L).coerceAtLeast(1L)
-                val fadeOutMs = if (clip.wasTruncated) 25L else 5L
+                val fadeInFrames = minOf((targetRate * DEFAULT_FADE_MS) / 1000L, clipLength / 2L).coerceAtLeast(1L)
+                val fadeOutMs = if (clip.wasTruncated) TRUNCATED_FADE_OUT_MS else DEFAULT_FADE_MS
                 val fadeOutFrames = minOf((targetRate * fadeOutMs) / 1000L, clipLength / 2L).coerceAtLeast(1L)
                 val framesRemaining = (clip.endFrame - globalFrame).coerceAtLeast(0L)
                 val fadeInGain = if (relTargetFrame < fadeInFrames) {
@@ -287,7 +311,7 @@ object StreamingAudioEngine {
                     ((framesRemaining - 1L).coerceAtLeast(0L).toFloat() / fadeOutFrames.toFloat()).coerceIn(0f, 1f)
                 } else 1f
                 val envGain = minOf(fadeInGain, fadeOutGain)
-                return (s0 + (s1 - s0) * frac) * clip.dubVolume * envGain
+                return (s0 + (s1 - s0) * frac) * clip.dubVolume * normGain * envGain
             }
 
             fun releaseIfPast(currentChunkStart: Long) {
@@ -309,6 +333,7 @@ object StreamingAudioEngine {
                 for (i in 0 until count) {
                     out[i] = bb.short
                 }
+                normGain = if (normalizeDubClips) computeLoudnessGain(out) else 1.0f
                 samples = out
                 return out
             }
@@ -413,6 +438,7 @@ object StreamingAudioEngine {
         isAccompanimentStem: Boolean = false,
         isCancelled: () -> Boolean = { false },
         onProgress: (Float) -> Unit = {},
+        normalizeDubClips: Boolean = false,
     ): File {
         val origInfo = WavFileUtil.readHeader(originalWav)
         val targetRate = origInfo.sampleRate.coerceAtLeast(16_000)
@@ -445,6 +471,7 @@ object StreamingAudioEngine {
 
         class ClipReader(val clip: ActiveClip) {
             private var samples: ShortArray? = null
+            private var normGain: Float = 1.0f
 
             fun samplePairAtGlobalFrame(globalFrame: Long): Pair<Float, Float> {
                 val relTargetFrame = globalFrame - clip.startFrame
@@ -469,8 +496,8 @@ object StreamingAudioEngine {
                 val r1 = if (ch == 2) data[idx1 * ch + 1].toFloat() / 32768f else l1
 
                 val clipLength = (clip.endFrame - clip.startFrame).coerceAtLeast(1L)
-                val fadeInFrames = minOf((targetRate * 5L) / 1000L, clipLength / 2L).coerceAtLeast(1L)
-                val fadeOutMs = if (clip.wasTruncated) 25L else 5L
+                val fadeInFrames = minOf((targetRate * DEFAULT_FADE_MS) / 1000L, clipLength / 2L).coerceAtLeast(1L)
+                val fadeOutMs = if (clip.wasTruncated) TRUNCATED_FADE_OUT_MS else DEFAULT_FADE_MS
                 val fadeOutFrames = minOf((targetRate * fadeOutMs) / 1000L, clipLength / 2L).coerceAtLeast(1L)
                 val framesRemaining = (clip.endFrame - globalFrame).coerceAtLeast(0L)
                 val fadeInGain = if (relTargetFrame < fadeInFrames) {
@@ -479,7 +506,7 @@ object StreamingAudioEngine {
                 val fadeOutGain = if (framesRemaining <= fadeOutFrames) {
                     ((framesRemaining - 1L).coerceAtLeast(0L).toFloat() / fadeOutFrames.toFloat()).coerceIn(0f, 1f)
                 } else 1f
-                val gain = clip.dubVolume * minOf(fadeInGain, fadeOutGain)
+                val gain = clip.dubVolume * normGain * minOf(fadeInGain, fadeOutGain)
                 return ((l0 + (l1 - l0) * frac) * gain) to ((r0 + (r1 - r0) * frac) * gain)
             }
 
@@ -500,6 +527,7 @@ object StreamingAudioEngine {
                 val out = ShortArray(count)
                 val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
                 for (i in 0 until count) out[i] = bb.short
+                normGain = if (normalizeDubClips) computeLoudnessGain(out) else 1.0f
                 samples = out
                 return out
             }

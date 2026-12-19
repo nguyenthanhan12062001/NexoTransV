@@ -114,6 +114,9 @@
     <string name="dubbing_sg_speakers_section">Hồ sơ giọng từng nhân vật</string>
     <string name="dubbing_sg_speaker_id">Mã giọng (ID): %1$d</string>
     <string name="dubbing_sg_speaker_default_tts">Mặc định dự án</string>
+    <string name="dubbing_sg_pronoun_label">Cặp xưng hô (tùy chọn)</string>
+    <string name="dubbing_sg_pronoun_hint">Ví dụ: tôi – bạn, anh – em, con – chú</string>
+    <string name="dubbing_quality_review_prefix">Cần kiểm tra: %1$s</string>
     <string name="dubbing_sg_add_speaker">Thêm nhân vật</string>
     <string name="dubbing_sg_glossary_section">Từ điển thuật ngữ (bắt buộc dịch đúng)</string>
     <string name="dubbing_sg_glossary_empty">Chưa có thuật ngữ nào. Thêm tên riêng hoặc từ chuyên ngành để AI dịch nhất quán.</string>

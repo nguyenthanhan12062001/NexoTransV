@@ -114,6 +114,9 @@
     <string name="dubbing_sg_speakers_section">Per-speaker voice profiles</string>
     <string name="dubbing_sg_speaker_id">Voice ID: %1$d</string>
     <string name="dubbing_sg_speaker_default_tts">Project default</string>
+    <string name="dubbing_sg_pronoun_label">Pronoun pair (optional)</string>
+    <string name="dubbing_sg_pronoun_hint">E.g. tôi – bạn, anh – em</string>
+    <string name="dubbing_quality_review_prefix">Needs review: %1$s</string>
     <string name="dubbing_sg_add_speaker">Add speaker</string>
     <string name="dubbing_sg_glossary_section">Glossary (enforced translations)</string>
     <string name="dubbing_sg_glossary_empty">No glossary terms yet. Add proper names or domain terms for consistent translation.</string>

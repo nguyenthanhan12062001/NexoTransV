@@ -3,25 +3,48 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.1",
-    "versionCode": 6,
+    "versionName": "2.0.2",
+    "versionCode": 8,
     "status": "draft",
     "releasedAt": "2026-12-18",
-    "tag": "v2.0.1",
+    "tag": "v2.0.2",
     "commitSha": "",
-    "releaseNotes": "v2.0.1 hotfix: fixed SenseVoice tokens.txt false-positive HTML detection on <unk> headers and added download/cache HTML-JSON error payload verification."
+    "releaseNotes": "v2.0.2: fixed sherpa-onnx v1.12.10 build break (source separation gated behind v2.0.2+ header check), upgraded LLM repeat penalty & context continuity (pronouns, Vietnamese prev line, few-shot), added Vietnamese TTS normalizer, ASR refiner, post-translation quality guard, translation cache, per-voice rate calibration, leading-silence borrowing, and clip loudness normalization."
   },
   "beta": {
-    "versionName": "2.1.0-beta.2",
-    "versionCode": 7,
-    "baseStableVersionCode": 6,
+    "versionName": "2.1.0-beta.3",
+    "versionCode": 9,
+    "baseStableVersionCode": 8,
     "status": "draft",
     "releasedAt": "2026-12-18",
-    "tag": "beta-v2.1.0-beta.2",
+    "tag": "beta-v2.1.0-beta.3",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.2 built on v2.0.1 with SenseVoice tokens.txt header validation fix and automatic cleanup of corrupted HTML/JSON model downloads."
+    "releaseNotes": "Beta v2.1.0-beta.3 built on v2.0.2 with full input/output dubbing quality upgrades and sherpa-onnx build fix."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.2",
+      "versionCode": 8,
+      "date": "2026-12-18",
+      "tag": "v2.0.2",
+      "notes": [
+        "Fixed :core:speech CMake build failure by defaulting NEXO_ENABLE_SOURCE_SEPARATION=OFF on sherpa-onnx v1.12.10 and adding configure-time c-api.h symbol verification.",
+        "Added LLM repeat penalty, degenerate-output detection with sampling retry, spoken Zh->Vi few-shot examples, Vietnamese previous-line context, and per-speaker pronoun pairs.",
+        "Added VietnameseTtsNormalizer (numbers, years, units, percentages, abbreviations, pauses), AsrSegmentRefiner, TranslationQualityGuard, content-hashed translation cache, and glossary edit feedback.",
+        "Added per-voice speaking-rate calibration, safe leading-silence borrowing before time-stretch, peak-safe RMS loudness normalization, and 15ms fades for TTS clips."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.3",
+      "versionCode": 9,
+      "date": "2026-12-18",
+      "tag": "beta-v2.1.0-beta.3",
+      "notes": [
+        "Aligned beta channel with v2.0.2 sherpa-onnx build fix and input/output dubbing quality upgrades."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.1",

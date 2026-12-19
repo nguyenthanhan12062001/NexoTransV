@@ -22,6 +22,7 @@ data class SpeakerVoiceProfile(
     val speakerId: Int = 0,
     val ttsEngineKind: TtsEngineKind? = null,
     val referenceAudioPath: String? = null,
+    val pronounPair: String = "",
 )
 
 @Serializable
@@ -44,6 +45,9 @@ data class DubSegment(
     val fitStatus: DurationFitStatus = DurationFitStatus.FITS,
     val synthesizedAudioPath: String? = null,
     val speakerLabel: String = "SPK_0",
+    val needsReview: Boolean = false,
+    val qualityNote: String? = null,
+    val confidence: Float = 1.0f,
 ) {
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(1L)
 }

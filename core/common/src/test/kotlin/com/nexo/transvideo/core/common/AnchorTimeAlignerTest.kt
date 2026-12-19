@@ -102,4 +102,20 @@ class AnchorTimeAlignerTest {
         assertEquals(DurationFitStatus.FITS, fastEval.fitStatus)
         assertEquals(DurationFitStatus.OVERFLOW, slowEval.fitStatus)
     }
+
+    @Test
+    fun `planFinalPlacement borrows safe leading silence before time stretching`() {
+        val placement = AnchorTimeAligner.planFinalPlacement(
+            segmentStartMs = 2_000L,
+            segmentEndMs = 3_000L,
+            nextActiveSegmentStartMs = 3_040L,
+            synthesizedAudioMs = 1_200L,
+            speedOverride = null,
+            maxSpeedCap = 1.25f,
+            prevActiveSegmentEndMs = 1_500L,
+        )
+        assertEquals(1_800L, placement.anchorStartMs)
+        assertEquals(1_200L, placement.availableSlotMs)
+        assertEquals(1.0f, placement.timeStretchSpeed, 0.01f)
+    }
 }

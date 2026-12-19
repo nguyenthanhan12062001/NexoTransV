@@ -64,7 +64,8 @@ std::string sanitizeUtf8Trailing(const std::string& s) {
 std::string buildTranslationPrompt(
     const std::string& sourceLang,
     const std::string& targetLang,
-    const std::string& rawSourceText) {
+    const std::string& rawSourceText,
+    bool includeFewShot) {
     // Works cleanly with both HY-MT1.5 / Hunyuan-MT and Qwen2.5/Qwen3 ChatML templates.
     const std::string kConcisePrefix = "__CONCISE__:";
     const bool concise = targetLang.rfind(kConcisePrefix, 0) == 0;
@@ -76,6 +77,7 @@ std::string buildTranslationPrompt(
     std::string prevCtx;
     std::string nextCtx;
     std::string glossCtx;
+    std::string pronCtx;
 
     if (rawSourceText.rfind(kCtxPrefix, 0) == 0) {
         const size_t nl = rawSourceText.find('\n');
@@ -95,6 +97,8 @@ std::string buildTranslationPrompt(
                     nextCtx = token.substr(5);
                 } else if (token.rfind("GLOSS=", 0) == 0) {
                     glossCtx = token.substr(6);
+                } else if (token.rfind("PRON=", 0) == 0) {
+                    pronCtx = token.substr(5);
                 }
                 pos = pipe + 1;
             }
@@ -108,8 +112,22 @@ std::string buildTranslationPrompt(
     if (concise) {
         constraints += " Preserve only the core meaning using as few syllables as possible for a tight speaking window.";
     }
+    if (!pronCtx.empty()) {
+        constraints += " Use consistent Vietnamese pronouns for this speaker: " + pronCtx + ".";
+    }
     if (!glossCtx.empty()) {
         constraints += " Use these exact glossary translations when applicable: " + glossCtx + ".";
+    }
+    constraints += " Keep natural spoken punctuation (commas, ellipses, question marks) to guide dubbing rhythm.";
+
+    std::string fewShot;
+    if (includeFewShot && !concise &&
+        (sourceLang == "zh" || sourceLang == "yue") &&
+        actualLang.find("Việt") != std::string::npos) {
+        fewShot =
+            "Examples (natural spoken Vietnamese dubbing):\n"
+            "Source: 你怎么这么晚才回来？\nTranslation: Sao giờ này cậu mới về thế?\n"
+            "Source: 别急，我们慢慢说。\nTranslation: Đừng vội, cứ từ từ nói thôi.\n\n";
     }
 
     std::string contextBlock;
@@ -126,11 +144,53 @@ std::string buildTranslationPrompt(
            constraints +
            " Output ONLY the translated " + actualLang + " line without quotes, explanations, or notes.<|im_end|>\n"
            "<|im_start|>user\n" +
+           fewShot +
            contextBlock +
            (concise ? "Translate concisely into " : "Translate the following segment into ") +
            actualLang + ":\n" +
            sourceText + "<|im_end|>\n"
            "<|im_start|>assistant\n";
+}
+
+bool hasRepeatedTokenLoop(const std::string& text) {
+    std::vector<std::string> words;
+    size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+        if (i >= text.size()) break;
+        size_t j = i;
+        while (j < text.size() && !std::isspace(static_cast<unsigned char>(text[j]))) ++j;
+        words.push_back(text.substr(i, j - i));
+        i = j;
+    }
+    if (words.size() < 6) return false;
+    // Detect 3 consecutive identical words or a 2..4 word phrase repeated 3 times in a row.
+    for (size_t n = 1; n <= 4; ++n) {
+        if (words.size() < n * 3) continue;
+        for (size_t start = 0; start + n * 3 <= words.size(); ++start) {
+            bool match = true;
+            for (size_t k = 0; k < n; ++k) {
+                if (words[start + k] != words[start + n + k] ||
+                    words[start + k] != words[start + 2 * n + k]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return true;
+        }
+    }
+    return false;
+}
+
+bool isDegenerateOutput(const std::string& srcPlain, const std::string& candidate) {
+    if (candidate.empty()) return true;
+    const size_t maxExpected = std::max<size_t>(64, srcPlain.size() * 6);
+    if (candidate.size() > maxExpected) return true;
+    if (hasRepeatedTokenLoop(candidate)) return true;
+    for (unsigned char ch : candidate) {
+        if (ch < 0x20 && ch != '\t' && ch != ' ') return true;
+    }
+    return false;
 }
 
 }  // namespace
@@ -284,17 +344,117 @@ bool translateBatchWithLlama(
             }
         }
 
-        llama_memory_clear(llama_get_memory(ctx), true);
-        std::string prompt = buildTranslationPrompt(
-            request.source_language, request.target_language, trimmed);
+        auto runGeneration = [&](const std::string& promptText,
+                                 bool retrySampling,
+                                 std::string& outClean,
+                                 bool& outOk) -> bool {
+            outClean.clear();
+            outOk = false;
+            llama_memory_clear(llama_get_memory(ctx), true);
+            int rawEst = llama_tokenize(
+                vocab, promptText.data(), static_cast<int>(promptText.size()), nullptr, 0, true, true);
+            int tCount = rawEst < 0 ? -rawEst : rawEst;
+            if (tCount <= 0 || tCount >= maxPromptTokens) {
+                return false;
+            }
+            std::vector<llama_token> toks(static_cast<size_t>(tCount));
+            if (llama_tokenize(
+                    vocab, promptText.data(), static_cast<int>(promptText.size()),
+                    toks.data(), tCount, true, true) != tCount) {
+                return false;
+            }
+            for (int offset = 0; offset < tCount; offset += 256) {
+                const int chunk = std::min(256, tCount - offset);
+                auto batch = llama_batch_get_one(toks.data() + offset, chunk);
+                if (llama_decode(ctx, batch) != 0) {
+                    outError = (request.external_cancelled != nullptr &&
+                                request.external_cancelled->load(std::memory_order_acquire))
+                        ? "Translation cancelled."
+                        : "Translation prefill failed.";
+                    failed = true;
+                    return false;
+                }
+            }
+            const int maxGen = std::min(220, ctxSize - tCount - 4);
+            if (maxGen <= 0) return false;
 
+            auto sparams = llama_sampler_chain_default_params();
+            llama_sampler* sampler = llama_sampler_chain_init(sparams);
+            if (!sampler) {
+                outError = "Failed to initialize translation sampler.";
+                failed = true;
+                return false;
+            }
+            // Apply repeat penalty to stop Q4 small-model repetition loops.
+            llama_sampler_chain_add(
+                sampler,
+                llama_sampler_init_penalties(64, retrySampling ? 1.15f : 1.08f, 0.0f, 0.0f));
+            if (retrySampling) {
+                llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.90f, 1));
+                llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.35f));
+                llama_sampler_chain_add(sampler, llama_sampler_init_dist(42u));
+            } else {
+                llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
+            }
+
+            std::string generated;
+            std::vector<char> pieceBuf(128);
+            for (int step = 0; step < maxGen; ++step) {
+                if (request.external_cancelled != nullptr &&
+                    request.external_cancelled->load(std::memory_order_acquire)) {
+                    outError = "Translation cancelled.";
+                    failed = true;
+                    break;
+                }
+                llama_token nextTok = llama_sampler_sample(sampler, ctx, -1);
+                if (llama_vocab_is_eog(vocab, nextTok)) break;
+                llama_sampler_accept(sampler, nextTok);
+
+                int pieceLen = llama_token_to_piece(
+                    vocab, nextTok, pieceBuf.data(), static_cast<int>(pieceBuf.size()), 0, true);
+                if (pieceLen < 0) {
+                    pieceBuf.resize(static_cast<size_t>(-pieceLen));
+                    pieceLen = llama_token_to_piece(
+                        vocab, nextTok, pieceBuf.data(), static_cast<int>(pieceBuf.size()), 0, true);
+                }
+                if (pieceLen > 0) {
+                    generated.append(pieceBuf.data(), static_cast<size_t>(pieceLen));
+                    const size_t imEndPos = generated.find("<|im_end|>");
+                    if (imEndPos != std::string::npos) {
+                        generated.erase(imEndPos);
+                        break;
+                    }
+                    if (generated.size() > std::max<size_t>(160, plainSource.size() * 7)) {
+                        break;
+                    }
+                }
+                auto nextBatch = llama_batch_get_one(&nextTok, 1);
+                if (llama_decode(ctx, nextBatch) != 0) break;
+            }
+            llama_sampler_free(sampler);
+            if (failed) return false;
+            outClean = trimWhitespace(sanitizeUtf8Trailing(generated));
+            outOk = true;
+            return true;
+        };
+
+        std::string prompt = buildTranslationPrompt(
+            request.source_language, request.target_language, trimmed, /*includeFewShot=*/true);
         int rawEstimate = llama_tokenize(
             vocab, prompt.data(), static_cast<int>(prompt.size()), nullptr, 0, true, true);
         int tokCount = rawEstimate < 0 ? -rawEstimate : rawEstimate;
-        if (tokCount >= maxPromptTokens && plainSource != trimmed) {
-            // Retry without optional previous/next/glossary context header when segment is long.
+        if (tokCount >= maxPromptTokens) {
+            // Fall back to prompt without few-shot examples first.
             prompt = buildTranslationPrompt(
-                request.source_language, request.target_language, plainSource);
+                request.source_language, request.target_language, trimmed, /*includeFewShot=*/false);
+            rawEstimate = llama_tokenize(
+                vocab, prompt.data(), static_cast<int>(prompt.size()), nullptr, 0, true, true);
+            tokCount = rawEstimate < 0 ? -rawEstimate : rawEstimate;
+        }
+        if (tokCount >= maxPromptTokens && plainSource != trimmed) {
+            // Retry without optional context header when segment is long.
+            prompt = buildTranslationPrompt(
+                request.source_language, request.target_language, plainSource, /*includeFewShot=*/false);
             rawEstimate = llama_tokenize(
                 vocab, prompt.data(), static_cast<int>(prompt.size()), nullptr, 0, true, true);
             tokCount = rawEstimate < 0 ? -rawEstimate : rawEstimate;
@@ -304,86 +464,30 @@ bool translateBatchWithLlama(
             continue;
         }
 
-        std::vector<llama_token> tokens(static_cast<size_t>(tokCount));
-        if (llama_tokenize(
-                vocab, prompt.data(), static_cast<int>(prompt.size()),
-                tokens.data(), tokCount, true, true) != tokCount) {
-            outTranslations.push_back(plainSource);
-            continue;
-        }
-
-        bool prefillOk = true;
-        for (int offset = 0; offset < tokCount; offset += 256) {
-            const int chunk = std::min(256, tokCount - offset);
-            auto batch = llama_batch_get_one(tokens.data() + offset, chunk);
-            if (llama_decode(ctx, batch) != 0) {
-                prefillOk = false;
-                break;
-            }
-        }
-        if (!prefillOk) {
-            outError = (request.external_cancelled != nullptr &&
-                        request.external_cancelled->load(std::memory_order_acquire))
-                ? "Translation cancelled."
-                : "Translation prefill failed.";
-            failed = true;
-            break;
-        }
-
-        const int maxGen = std::min(220, ctxSize - tokCount - 4);
-        if (maxGen <= 0) {
-            outTranslations.push_back(plainSource);
-            continue;
-        }
-
-        auto sparams = llama_sampler_chain_default_params();
-        llama_sampler* sampler = llama_sampler_chain_init(sparams);
-        if (!sampler) {
-            outError = "Failed to initialize translation sampler.";
-            failed = true;
-            break;
-        }
-        llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
-
-        std::string generated;
-        std::vector<char> pieceBuf(128);
-        for (int step = 0; step < maxGen; ++step) {
-            if (request.external_cancelled != nullptr &&
-                request.external_cancelled->load(std::memory_order_acquire)) {
-                outError = "Translation cancelled.";
-                failed = true;
-                break;
-            }
-            llama_token nextTok = llama_sampler_sample(sampler, ctx, -1);
-            if (llama_vocab_is_eog(vocab, nextTok)) break;
-            llama_sampler_accept(sampler, nextTok);
-
-            int pieceLen = llama_token_to_piece(
-                vocab, nextTok, pieceBuf.data(), static_cast<int>(pieceBuf.size()), 0, true);
-            if (pieceLen < 0) {
-                pieceBuf.resize(static_cast<size_t>(-pieceLen));
-                pieceLen = llama_token_to_piece(
-                    vocab, nextTok, pieceBuf.data(), static_cast<int>(pieceBuf.size()), 0, true);
-            }
-            if (pieceLen > 0) {
-                generated.append(pieceBuf.data(), static_cast<size_t>(pieceLen));
-                const size_t imEndPos = generated.find("<|im_end|>");
-                if (imEndPos != std::string::npos) {
-                    generated.erase(imEndPos);
-                    break;
-                }
-            }
-
-            auto nextBatch = llama_batch_get_one(&nextTok, 1);
-            if (llama_decode(ctx, nextBatch) != 0) {
-                break;
-            }
-        }
-
-        llama_sampler_free(sampler);
+        std::string firstOut;
+        bool genOk = false;
+        runGeneration(prompt, /*retrySampling=*/false, firstOut, genOk);
         if (failed) break;
-        const std::string cleanOut = trimWhitespace(sanitizeUtf8Trailing(generated));
-        outTranslations.push_back(cleanOut.empty() ? plainSource : cleanOut);
+        if (!genOk) {
+            outTranslations.push_back(plainSource);
+            continue;
+        }
+
+        if (isDegenerateOutput(plainSource, firstOut)) {
+            std::string retryOut;
+            bool retryOk = false;
+            const std::string retryPrompt = buildTranslationPrompt(
+                request.source_language, request.target_language, plainSource, /*includeFewShot=*/false);
+            runGeneration(retryPrompt, /*retrySampling=*/true, retryOut, retryOk);
+            if (failed) break;
+            if (retryOk && !isDegenerateOutput(plainSource, retryOut)) {
+                outTranslations.push_back(retryOut);
+            } else {
+                outTranslations.push_back(!retryOut.empty() ? retryOut : (firstOut.empty() ? plainSource : firstOut));
+            }
+        } else {
+            outTranslations.push_back(firstOut);
+        }
     }
 
     llama_set_abort_callback(ctx, nullptr, nullptr);

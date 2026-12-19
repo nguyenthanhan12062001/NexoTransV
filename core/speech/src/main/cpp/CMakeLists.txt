@@ -12,8 +12,8 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(NEXO_BUILD_FULL_ENGINES "Fetch and compile sherpa-onnx + llama.cpp Vulkan backends" ON)
 option(NEXO_ARM64_DOTPROD "Tune GGML CPU kernels for ARMv8.2-A dotprod+fp16 devices (e.g. SD778G+)" OFF)
-option(NEXO_ENABLE_DIARIZATION "Enable sherpa-onnx speaker diarization support" ON)
-option(NEXO_ENABLE_SOURCE_SEPARATION "Enable sherpa-onnx offline source separation support (v1.12.1+)" ON)
+option(NEXO_ENABLE_DIARIZATION "Enable sherpa-onnx speaker diarization support (v1.12.10)" ON)
+option(NEXO_ENABLE_SOURCE_SEPARATION "Enable sherpa-onnx offline source separation support (requires sherpa-onnx v2.0.2+)" OFF)
 
 if(ANDROID AND NOT ANDROID_ABI STREQUAL "arm64-v8a" AND NOT ANDROID_ABI STREQUAL "x86_64")
     add_library(nexo_tts SHARED src/tts_unavailable.cpp)
@@ -168,6 +168,30 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
             "${sherpa_onnx_SOURCE_DIR}/cmake")
         include_directories("${sherpa_onnx_SOURCE_DIR}")
         add_subdirectory("${sherpa_onnx_SOURCE_DIR}" "${sherpa_onnx_BINARY_DIR}" EXCLUDE_FROM_ALL)
+    endif()
+
+    set(_NEXO_SHERPA_C_API_HEADER "${sherpa_onnx_SOURCE_DIR}/sherpa-onnx/c-api/c-api.h")
+    if(EXISTS "${_NEXO_SHERPA_C_API_HEADER}")
+        file(READ "${_NEXO_SHERPA_C_API_HEADER}" _NEXO_SHERPA_HEADER_CONTENT)
+        if(NEXO_ENABLE_SOURCE_SEPARATION)
+            string(FIND "${_NEXO_SHERPA_HEADER_CONTENT}" "SherpaOnnxOfflineSourceSeparationConfig" _NEXO_HAS_SS_CFG)
+            string(FIND "${_NEXO_SHERPA_HEADER_CONTENT}" "SherpaOnnxCreateOfflineSourceSeparation" _NEXO_HAS_SS_FN)
+            if(_NEXO_HAS_SS_CFG EQUAL -1 OR _NEXO_HAS_SS_FN EQUAL -1)
+                message(FATAL_ERROR
+                    "NEXO_ENABLE_SOURCE_SEPARATION=ON, but ${_NEXO_SHERPA_C_API_HEADER} does not declare "
+                    "SherpaOnnxOfflineSourceSeparationConfig / SherpaOnnxCreateOfflineSourceSeparation. "
+                    "Pin sherpa-onnx v2.0.2+ (and verify matching ONNX Runtime ABI) or pass -DNEXO_ENABLE_SOURCE_SEPARATION=OFF.")
+            endif()
+        endif()
+        if(NEXO_ENABLE_DIARIZATION)
+            string(FIND "${_NEXO_SHERPA_HEADER_CONTENT}" "SherpaOnnxCreateOfflineSpeakerDiarization" _NEXO_HAS_DIAR_FN)
+            if(_NEXO_HAS_DIAR_FN EQUAL -1)
+                message(WARNING
+                    "NEXO_ENABLE_DIARIZATION=ON, but ${_NEXO_SHERPA_C_API_HEADER} does not declare "
+                    "SherpaOnnxCreateOfflineSpeakerDiarization; disabling diarization for this build.")
+                set(NEXO_ENABLE_DIARIZATION OFF CACHE BOOL "" FORCE)
+            endif()
+        endif()
     endif()
 
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${_NEXO_SAVED_ARCHIVE_OUT}")

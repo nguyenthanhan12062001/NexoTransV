@@ -91,6 +91,25 @@ class JsonProjectStorage(
         }.getOrNull()
     }
 
+    fun saveTranslationContentCache(projectId: String, cache: Map<String, String>) {
+        if (cache.isEmpty()) return
+        val capped = if (cache.size > 500) cache.entries.toList().takeLast(500).associate { it.toPair() } else cache
+        writeAtomic(
+            File(projectDir(projectId), "cache_translations.json"),
+            json.encodeToString(TranslationContentCache.serializer(), TranslationContentCache(capped)),
+        )
+    }
+
+    fun loadTranslationContentCache(projectId: String): MutableMap<String, String> {
+        val f = File(projectDir(projectId), "cache_translations.json")
+        if (!f.exists()) return LinkedHashMap()
+        return runCatching {
+            json.decodeFromString(TranslationContentCache.serializer(), f.readText(Charsets.UTF_8))
+                .entries
+                .toMutableMap()
+        }.getOrElse { LinkedHashMap() }
+    }
+
     fun clearPhase1Checkpoints(projectId: String) {
         val dir = File(projectsRootDir, projectId)
         File(dir, "checkpoint_asr.json").delete()
@@ -132,4 +151,9 @@ data class TranslationCheckpointData(
     val sourceLanguageCode: String,
     val segmentCount: Int,
     val translatedByIndex: Map<Int, String>,
+)
+
+@kotlinx.serialization.Serializable
+data class TranslationContentCache(
+    val entries: Map<String, String> = emptyMap(),
 )

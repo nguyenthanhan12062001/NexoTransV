@@ -163,7 +163,8 @@ object AnchorTimeAligner {
 
     /**
      * Computes final anchor placement after TTS synthesis.
-     * Always anchors at [segmentStartMs] so delays never accumulate across the video.
+     * Always anchors at [segmentStartMs] unless [prevActiveSegmentEndMs] leaves safe leading silence
+     * and [synthesizedAudioMs] exceeds the trailing slot, avoiding excessive time-stretching.
      */
     fun planFinalPlacement(
         segmentStartMs: Long,
@@ -173,13 +174,26 @@ object AnchorTimeAligner {
         speedOverride: Float?,
         maxSpeedCap: Float,
         totalVideoDurationMs: Long? = null,
+        prevActiveSegmentEndMs: Long? = null,
+        maxLeadBorrowMs: Long = 250L,
     ): AlignedAudioPlacement {
-        val slotMs = computeAvailableSlotMs(
+        val baseSlotMs = computeAvailableSlotMs(
             segmentStartMs = segmentStartMs,
             segmentEndMs = segmentEndMs,
             nextActiveSegmentStartMs = nextActiveSegmentStartMs,
             totalVideoDurationMs = totalVideoDurationMs,
         )
+        var effectiveStartMs = segmentStartMs
+        var slotMs = baseSlotMs
+        if (speedOverride == null && prevActiveSegmentEndMs != null && synthesizedAudioMs > baseSlotMs) {
+            val availLead = (segmentStartMs - prevActiveSegmentEndMs - INTER_SEGMENT_GAP_MS).coerceAtLeast(0L)
+            val neededExtra = synthesizedAudioMs - baseSlotMs
+            val borrowedLead = minOf(neededExtra, availLead, maxLeadBorrowMs.coerceAtLeast(0L))
+            if (borrowedLead > 0L) {
+                effectiveStartMs = (segmentStartMs - borrowedLead).coerceAtLeast(0L)
+                slotMs = baseSlotMs + borrowedLead
+            }
+        }
         val cappedMax = maxSpeedCap.coerceIn(1.0f, 1.6f)
         val requiredStretch = if (synthesizedAudioMs > slotMs && slotMs > 0L) {
             (synthesizedAudioMs.toFloat() / slotMs.toFloat()).coerceIn(1.0f, cappedMax)
@@ -188,7 +202,7 @@ object AnchorTimeAligner {
         }
         val finalStretch = (speedOverride ?: requiredStretch).coerceIn(1.0f, cappedMax)
         return AlignedAudioPlacement(
-            anchorStartMs = segmentStartMs,
+            anchorStartMs = effectiveStartMs,
             availableSlotMs = slotMs,
             timeStretchSpeed = finalStretch,
             maxOutputDurationMs = slotMs,

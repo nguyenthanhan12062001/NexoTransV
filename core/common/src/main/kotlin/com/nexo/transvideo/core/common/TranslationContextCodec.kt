@@ -13,19 +13,23 @@ object TranslationContextCodec {
         val prevContext: String? = null,
         val nextContext: String? = null,
         val glossary: List<Pair<String, String>> = emptyList(),
+        val speakerPronouns: String? = null,
     )
 
     fun encodeLineWithContext(sourceText: String, context: LineContext?): String {
         if (context == null) return sourceText
-        val parts = ArrayList<String>(4)
+        val parts = ArrayList<String>(5)
         if (context.maxSyllables != null && context.maxSyllables > 0) {
             parts.add("MAX_SYL=${context.maxSyllables}")
         }
         context.prevContext?.trim()?.takeIf { it.isNotEmpty() }?.let {
-            parts.add("PREV=${it.replace('\n', ' ').take(120)}")
+            parts.add("PREV=${it.replace('\n', ' ').replace('|', ' ').take(120)}")
         }
         context.nextContext?.trim()?.takeIf { it.isNotEmpty() }?.let {
-            parts.add("NEXT=${it.replace('\n', ' ').take(120)}")
+            parts.add("NEXT=${it.replace('\n', ' ').replace('|', ' ').take(120)}")
+        }
+        context.speakerPronouns?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            parts.add("PRON=${it.replace('\n', ' ').replace('|', ' ').take(48)}")
         }
         if (context.glossary.isNotEmpty()) {
             val g = context.glossary
