@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
+import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.HardwareCapability
 import com.nexo.transvideo.core.model.ModelPack
@@ -16,6 +17,7 @@ import com.nexo.transvideo.core.model.ModelReadiness
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.model.SourceLanguage
+import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.speech.TtsModelPaths
 import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
@@ -33,7 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+@Config(sdk = [36], qualifiers = "vi-w960dp-h540dp-land")
 class DubbingHomeRobolectricTest {
 
     @get:Rule
@@ -83,7 +85,7 @@ class DubbingHomeRobolectricTest {
 
         composeRule.onNodeWithTag("lang_chip_en").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Tiếng Anh đang ở khung mở rộng cho bản cập nhật sau.")
+        composeRule.onNodeWithText("EN đang ở khung mở rộng cho bản cập nhật sau.")
             .assertIsDisplayed()
 
         composeRule.onNodeWithTag("battery_optimization_button")
@@ -161,6 +163,49 @@ internal class FakeDubbingRepository(
     override suspend fun deleteProject(projectId: String): Result<Unit> {
         projects.value = projects.value.filterNot { it.id == projectId }
         return Result.success(Unit)
+    }
+
+    override suspend fun updateSegmentSpeaker(
+        projectId: String,
+        segmentId: String,
+        speakerLabel: String,
+    ): Result<DubbingProject> {
+        var updatedProj: DubbingProject? = null
+        projects.value = projects.value.map { proj ->
+            if (proj.id != projectId) proj
+            else proj.copy(
+                segments = proj.segments.map { seg ->
+                    if (seg.id == segmentId) seg.copy(speakerLabel = speakerLabel) else seg
+                }
+            ).also { updatedProj = it }
+        }
+        return Result.success(updatedProj!!)
+    }
+
+    override suspend fun updateSpeakerVoiceProfile(
+        projectId: String,
+        profile: SpeakerVoiceProfile,
+    ): Result<DubbingProject> {
+        var updatedProj: DubbingProject? = null
+        projects.value = projects.value.map { proj ->
+            if (proj.id != projectId) proj
+            else {
+                val others = proj.speakerProfiles.filterNot { it.speakerLabel == profile.speakerLabel }
+                proj.copy(speakerProfiles = others + profile).also { updatedProj = it }
+            }
+        }
+        return Result.success(updatedProj!!)
+    }
+
+    override suspend fun updateGlossary(
+        projectId: String,
+        glossary: List<DubbingGlossaryEntry>,
+    ): Result<DubbingProject> {
+        var updatedProj: DubbingProject? = null
+        projects.value = projects.value.map { proj ->
+            if (proj.id != projectId) proj else proj.copy(glossary = glossary).also { updatedProj = it }
+        }
+        return Result.success(updatedProj!!)
     }
 
     override fun cancelActivePipeline(projectId: String) = Unit

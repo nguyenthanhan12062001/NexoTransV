@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_back_cd">Back</string>
+    <string name="settings_title">App Settings</string>
+    <string name="settings_subtitle">Appearance, pipeline defaults, background execution &amp; NexoTransV info</string>
+    <string name="settings_reset_cd">Restore defaults</string>
+    <string name="settings_reset_button">Defaults</string>
+
+    <string name="settings_appearance_title">Appearance</string>
+    <string name="settings_appearance_subtitle">Choose color theme for the studio:</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+
+    <string name="settings_language_title">Language / Ngôn ngữ</string>
+    <string name="settings_language_subtitle">Select display language (instant on Android 13+):</string>
+    <string name="settings_lang_system">System</string>
+    <string name="settings_lang_vi">Tiếng Việt</string>
+    <string name="settings_lang_en">English</string>
+
+    <string name="settings_bg_title">Background, Notifications &amp; Cache</string>
+    <string name="settings_battery_on">Unrestricted ✓</string>
+    <string name="settings_battery_off">Optimized</string>
+    <string name="settings_notif_on">Enabled ✓</string>
+    <string name="settings_notif_off">Not granted</string>
+    <string name="settings_bg_status">Battery: %1$s • Notifications: %2$s</string>
+    <string name="settings_battery_btn_granted">Unrestricted battery granted</string>
+    <string name="settings_battery_btn_request">Allow unrestricted battery</string>
+    <string name="settings_notif_btn_request">Enable completion &amp; error alerts</string>
+
+    <string name="settings_cache_title">Temporary cache</string>
+    <string name="settings_cache_subtitle">%1$s (keeps projects &amp; models)</string>
+    <string name="settings_cache_clear">Clear</string>
+    <string name="settings_cache_cleared_mb">Cleared %1$.1f MB of temporary cache.</string>
+    <string name="settings_cache_empty">Cache is already empty.</string>
+    <string name="settings_cache_error">Failed to clear cache.</string>
+    <string name="settings_reset_done">Default settings restored.</string>
+
+    <string name="settings_about_title">About</string>
+    <string name="settings_about_author_cd">Author</string>
+    <string name="settings_about_author">Author: %1$s</string>
+    <string name="settings_about_version">v%1$s (%2$d)</string>
+    <string name="settings_about_desc">NexoTransV is an offline landscape video translation and dubbing studio. It combines Silero VAD, SenseVoice/Paraformer ASR, and quantized GGUF translation models (llama.cpp), letting you review and edit every line before synthesizing natural Vietnamese speech (Piper / VieNeu-TTS) and muxing fast MP4 output with Media3.</string>
+
+    <string name="settings_defaults_title">Defaults for New Projects</string>
+    <string name="settings_default_source_lang">Default source language</string>
+    <string name="settings_lang_coming_soon">%1$s (Soon)</string>
+    <string name="settings_default_tts">Vietnamese TTS Engine</string>
+    <string name="settings_tts_piper">Piper VITS (Fast &amp; Light)</string>
+    <string name="settings_tts_vieneu">VieNeu-TTS Turbo 48kHz (Natural)</string>
+    <string name="settings_speed_cap">Max speech speed-up for long lines</string>
+    <string name="settings_gpu_title">GPU / Vulkan Acceleration</string>
+    <string name="settings_gpu_subtitle">Speeds up offline translation and VieNeu-TTS when supported.</string>
+    <string name="settings_ducking_title">Auto-ducking</string>
+    <string name="settings_ducking_subtitle">Lowers original audio during Vietnamese dubbed lines.</string>
+    <string name="settings_srt_title">Export .SRT subtitle</string>
+    <string name="settings_srt_subtitle">Saves a matching Vietnamese .srt alongside output MP4.</string>
+
+    <string name="settings_src_zh">Chinese (Mandarin)</string>
+    <string name="settings_src_yue">Cantonese</string>
+    <string name="settings_src_en">English</string>
+    <string name="settings_src_ja">Japanese</string>
+    <string name="settings_src_ko">Korean</string>
+    <string name="settings_src_th">Thai</string>
+</resources>

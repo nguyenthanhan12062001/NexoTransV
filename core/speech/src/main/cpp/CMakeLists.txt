@@ -12,6 +12,8 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(NEXO_BUILD_FULL_ENGINES "Fetch and compile sherpa-onnx + llama.cpp Vulkan backends" ON)
 option(NEXO_ARM64_DOTPROD "Tune GGML CPU kernels for ARMv8.2-A dotprod+fp16 devices (e.g. SD778G+)" OFF)
+option(NEXO_ENABLE_DIARIZATION "Enable sherpa-onnx speaker diarization support" ON)
+option(NEXO_ENABLE_SOURCE_SEPARATION "Enable sherpa-onnx offline source separation support (v1.12.1+)" ON)
 
 if(ANDROID AND NOT ANDROID_ABI STREQUAL "arm64-v8a" AND NOT ANDROID_ABI STREQUAL "x86_64")
     add_library(nexo_tts SHARED src/tts_unavailable.cpp)
@@ -133,7 +135,11 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     set(SHERPA_ONNXRUNTIME_USE_PRE_INSTALLED_ONNXRUNTIME_IF_AVAILABLE ON CACHE BOOL "" FORCE)
     set(SHERPA_ONNX_ENABLE_C_API ON CACHE BOOL "" FORCE)
     set(SHERPA_ONNX_ENABLE_TTS ON CACHE BOOL "" FORCE)
-    set(SHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION OFF CACHE BOOL "" FORCE)
+    if(NEXO_ENABLE_DIARIZATION)
+        set(SHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION ON CACHE BOOL "" FORCE)
+    else()
+        set(SHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION OFF CACHE BOOL "" FORCE)
+    endif()
     set(SHERPA_ONNX_ENABLE_BINARY OFF CACHE BOOL "" FORCE)
     set(SHERPA_ONNX_ENABLE_WEBSOCKET OFF CACHE BOOL "" FORCE)
     set(SHERPA_ONNX_ENABLE_PYTHON OFF CACHE BOOL "" FORCE)
@@ -153,7 +159,7 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     set(_NEXO_SAVED_RUNTIME_OUT "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 
     FetchContent_Declare(sherpa_onnx
-        URL https://github.com/k2-fsa/sherpa-onnx/archive/refs/tags/v1.11.5.tar.gz)
+        URL https://github.com/k2-fsa/sherpa-onnx/archive/refs/tags/v1.12.10.tar.gz)
     FetchContent_GetProperties(sherpa_onnx)
     if(NOT sherpa_onnx_POPULATED)
         FetchContent_Populate(sherpa_onnx)
@@ -174,6 +180,8 @@ add_library(nexo_tts SHARED
     src/hardware_probe.cpp
     src/sherpa_engine.cpp
     src/sherpa_asr_engine.cpp
+    src/sherpa_diarization_engine.cpp
+    src/sherpa_source_separation_engine.cpp
     src/vieneu_engine.cpp
     src/llama_translator_engine.cpp
 )
@@ -195,6 +203,12 @@ endif()
 if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB32_SETUP FALSE)
     target_compile_definitions(nexo_tts PRIVATE NEXO_HAS_LLAMA=1 NEXO_HAS_SHERPA=1)
+    if(NEXO_ENABLE_DIARIZATION)
+        target_compile_definitions(nexo_tts PRIVATE NEXO_HAS_SHERPA_DIARIZATION=1)
+    endif()
+    if(NEXO_ENABLE_SOURCE_SEPARATION)
+        target_compile_definitions(nexo_tts PRIVATE NEXO_HAS_SHERPA_SOURCE_SEP=1)
+    endif()
     target_link_libraries(nexo_tts PRIVATE llama sherpa-onnx-c-api)
     if(TARGET ucd)
         target_link_libraries(nexo_tts PRIVATE ucd)

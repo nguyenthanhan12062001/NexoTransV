@@ -16,6 +16,21 @@ enum class DurationFitStatus {
 }
 
 @Serializable
+data class SpeakerVoiceProfile(
+    val speakerLabel: String,
+    val displayName: String,
+    val speakerId: Int = 0,
+    val ttsEngineKind: TtsEngineKind? = null,
+    val referenceAudioPath: String? = null,
+)
+
+@Serializable
+data class DubbingGlossaryEntry(
+    val sourceTerm: String,
+    val targetTerm: String,
+)
+
+@Serializable
 data class DubSegment(
     val id: String,
     val index: Int,
@@ -28,6 +43,7 @@ data class DubSegment(
     val estimatedTtsMs: Long = 0L,
     val fitStatus: DurationFitStatus = DurationFitStatus.FITS,
     val synthesizedAudioPath: String? = null,
+    val speakerLabel: String = "SPK_0",
 ) {
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(1L)
 }
@@ -42,6 +58,9 @@ data class DubbingAudioConfig(
     val maxSpeedCap: Float = 1.35f,
     val exportSrt: Boolean = true,
     val useGpuIfAvailable: Boolean = true,
+    val enableVocalSeparation: Boolean = true,
+    val enableMultiSpeakerDiarization: Boolean = true,
+    val enableHardcodedSubtitleOcr: Boolean = false,
 )
 
 @Serializable
@@ -58,6 +77,7 @@ enum class ProjectStage {
 @Serializable
 enum class PipelinePhase {
     EXTRACT_AUDIO,
+    VOCAL_SEPARATION,
     VAD_ASR,
     TRANSLATE,
     TTS_SYNTHESIS,
@@ -92,4 +112,8 @@ data class DubbingProject(
     val outputSrtPath: String? = null,
     val lastError: String? = null,
     val updatedAtEpochMs: Long = 0L,
+    val accompanimentStemPath: String? = null,
+    val vocalsStemPath: String? = null,
+    val speakerProfiles: List<SpeakerVoiceProfile> = emptyList(),
+    val glossary: List<DubbingGlossaryEntry> = emptyList(),
 )

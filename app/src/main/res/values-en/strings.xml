@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">NexoTransV</string>
+    <string name="studio_title">NexoTransV Studio</string>
+    <string name="action_new_project">New Project</string>
+    <string name="action_manage_models">Manage Models</string>
+    <string name="action_analyze_translate">Analyze &amp; Translate</string>
+    <string name="action_dub_export">Dub &amp; Export</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_back">Back</string>
+    <string name="action_export_gallery">Save to Gallery</string>
+    <string name="action_share">Share</string>
+    <string name="models_ready_all">Ready Offline</string>
+    <string name="models_missing_some">Download Required Models</string>
+    <string name="cd_app_logo">NexoTransV logo</string>
+    <string name="cd_play_pause">Play or pause</string>
+    <string name="cd_seek_back">Seek back 5 seconds</string>
+    <string name="cd_seek_forward">Seek forward 5 seconds</string>
+    <string name="cd_audio_settings">Audio and voice settings</string>
+    <string name="cd_delete_project">Delete project</string>
+    <string name="settings_language_title">App Language</string>
+    <string name="settings_language_subtitle">Choose display language (Android 13+ applies immediately):</string>
+    <string name="settings_language_system">System</string>
+    <string name="settings_language_vi">Tiếng Việt</string>
+    <string name="settings_language_en">English</string>
+    <string name="studio_live_preview">Live Dub Preview</string>
+    <string name="studio_vocal_separation">Vocal Separation</string>
+    <string name="studio_multi_speaker">Multi-Speaker</string>
+    <string name="studio_ocr_align">Hardcoded Subtitle OCR</string>
+</resources>

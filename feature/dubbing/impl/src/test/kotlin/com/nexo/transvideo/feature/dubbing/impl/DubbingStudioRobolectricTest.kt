@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingProject
@@ -80,13 +81,29 @@ class DubbingStudioRobolectricTest {
         // Open audio settings and switch TTS engine to VieNeu-TTS Turbo
         composeRule.onNodeWithTag("studio_audio_settings_button").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tts_engine_vieneu_turbo").performClick()
-        composeRule.onNodeWithTag("audio_settings_save_button").performClick()
+        composeRule.onNodeWithTag("tts_engine_vieneu_turbo").performScrollTo().performClick()
+        composeRule.onNodeWithTag("audio_settings_save_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         assertEquals(
             TtsEngineKind.VIENEU_TURBO,
             dubbingRepo.projects.value.first().audioConfig.ttsEngineKind,
+        )
+
+        // Open Speaker & Glossary dialog, add speaker & glossary entry, save
+        composeRule.onNodeWithTag("studio_speakers_glossary_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("speaker_glossary_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("sg_add_speaker_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sg_glossary_source_input").performScrollTo().performTextReplacement("AI")
+        composeRule.onNodeWithTag("sg_glossary_target_input").performScrollTo().performTextReplacement("Trí tuệ nhân tạo")
+        composeRule.onNodeWithTag("sg_add_term_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sg_save_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(
+            "Trí tuệ nhân tạo",
+            dubbingRepo.projects.value.first().glossary.firstOrNull()?.targetTerm,
         )
     }
 }

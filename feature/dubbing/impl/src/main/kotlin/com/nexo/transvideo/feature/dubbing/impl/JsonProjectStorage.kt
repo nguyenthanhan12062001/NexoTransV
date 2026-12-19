@@ -60,4 +60,76 @@ class JsonProjectStorage(
     fun deleteProject(projectId: String) {
         File(projectsRootDir, projectId).deleteRecursively()
     }
+
+    fun saveAsrCheckpoint(projectId: String, checkpoint: AsrCheckpointData) {
+        writeAtomic(
+            File(projectDir(projectId), "checkpoint_asr.json"),
+            json.encodeToString(AsrCheckpointData.serializer(), checkpoint),
+        )
+    }
+
+    fun loadAsrCheckpoint(projectId: String): AsrCheckpointData? {
+        val f = File(projectDir(projectId), "checkpoint_asr.json")
+        if (!f.exists()) return null
+        return runCatching {
+            json.decodeFromString(AsrCheckpointData.serializer(), f.readText(Charsets.UTF_8))
+        }.getOrNull()
+    }
+
+    fun saveTranslationCheckpoint(projectId: String, checkpoint: TranslationCheckpointData) {
+        writeAtomic(
+            File(projectDir(projectId), "checkpoint_translations.json"),
+            json.encodeToString(TranslationCheckpointData.serializer(), checkpoint),
+        )
+    }
+
+    fun loadTranslationCheckpoint(projectId: String): TranslationCheckpointData? {
+        val f = File(projectDir(projectId), "checkpoint_translations.json")
+        if (!f.exists()) return null
+        return runCatching {
+            json.decodeFromString(TranslationCheckpointData.serializer(), f.readText(Charsets.UTF_8))
+        }.getOrNull()
+    }
+
+    fun clearPhase1Checkpoints(projectId: String) {
+        val dir = File(projectsRootDir, projectId)
+        File(dir, "checkpoint_asr.json").delete()
+        File(dir, "checkpoint_translations.json").delete()
+    }
+
+    private fun writeAtomic(target: File, content: String) {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content, Charsets.UTF_8)
+        if (target.exists()) target.delete()
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+    }
 }
+
+@kotlinx.serialization.Serializable
+data class AsrCheckpointSegment(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+)
+
+@kotlinx.serialization.Serializable
+data class AsrCheckpointData(
+    val sourceUriString: String,
+    val durationMs: Long,
+    val sourceLanguageCode: String,
+    val segments: List<AsrCheckpointSegment>,
+    val schemaVersion: Int = 1,
+    val pcmBytes: Long = 0L,
+)
+
+@kotlinx.serialization.Serializable
+data class TranslationCheckpointData(
+    val sourceUriString: String,
+    val durationMs: Long,
+    val sourceLanguageCode: String,
+    val segmentCount: Int,
+    val translatedByIndex: Map<Int, String>,
+)

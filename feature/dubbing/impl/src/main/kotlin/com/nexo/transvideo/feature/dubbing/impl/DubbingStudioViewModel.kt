@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
+import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.ModelReadiness
 import com.nexo.transvideo.core.model.PipelineProgress
+import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
 import com.nexo.transvideo.feature.models.api.ModelCatalogRepository
 import kotlinx.coroutines.channels.Channel
@@ -37,10 +39,12 @@ data class DubbingStudioUiState(
     val playheadMs: Long = 0L,
     val isPlaying: Boolean = false,
     val previewMode: PreviewAudioMode = PreviewAudioMode.DUBBED_IF_AVAILABLE,
+    val liveDubOverlayEnabled: Boolean = false,
     val pxPerSec: Float = 56f,
     val selectedSegmentId: String? = null,
     val editingSegmentId: String? = null,
     val isAudioSettingsOpen: Boolean = false,
+    val isSpeakerGlossaryOpen: Boolean = false,
     val inspectorTab: InspectorTab = InspectorTab.SELECTED_DETAIL,
     val isAuditioning: Boolean = false,
 ) {
@@ -59,6 +63,9 @@ data class DubbingStudioUiState(
         get() = project?.segments?.firstOrNull {
             !it.isMuted && playheadMs in it.startMs..it.endMs
         }
+
+    val hasSynthesizedClips: Boolean
+        get() = project?.segments?.any { !it.isMuted && !it.synthesizedAudioPath.isNullOrBlank() } == true
 }
 
 sealed interface DubbingStudioUiEvent {
@@ -69,10 +76,14 @@ sealed interface DubbingStudioUiEvent {
     data class OpenEditSegment(val segmentId: String) : DubbingStudioUiEvent
     data object DismissEditSegment : DubbingStudioUiEvent
     data class SaveSegmentEdit(val segmentId: String, val translatedText: String, val isMuted: Boolean) : DubbingStudioUiEvent
+    data class UpdateSegmentSpeaker(val segmentId: String, val speakerLabel: String) : DubbingStudioUiEvent
     data class ToggleMuteSegment(val segment: DubSegment) : DubbingStudioUiEvent
     data class MergeSegmentWithNext(val segmentId: String) : DubbingStudioUiEvent
     data class AuditionSegmentTts(val segmentId: String) : DubbingStudioUiEvent
     data class SetAudioSettingsOpen(val open: Boolean) : DubbingStudioUiEvent
+    data class SetSpeakerGlossaryOpen(val open: Boolean) : DubbingStudioUiEvent
+    data class SaveSpeakerProfile(val profile: SpeakerVoiceProfile) : DubbingStudioUiEvent
+    data class SaveGlossary(val entries: List<DubbingGlossaryEntry>) : DubbingStudioUiEvent
     data class UpdateAudioConfig(val config: DubbingAudioConfig) : DubbingStudioUiEvent
     data class SelectInspectorTab(val tab: InspectorTab) : DubbingStudioUiEvent
     data class ScrubTo(val positionMs: Long) : DubbingStudioUiEvent
@@ -81,6 +92,7 @@ sealed interface DubbingStudioUiEvent {
     data object TogglePlayPause : DubbingStudioUiEvent
     data class SeekRelative(val deltaMs: Long) : DubbingStudioUiEvent
     data object TogglePreviewAudioMode : DubbingStudioUiEvent
+    data object ToggleLiveDubOverlay : DubbingStudioUiEvent
     data class ChangeZoom(val factor: Float) : DubbingStudioUiEvent
     data object ExportToGallery : DubbingStudioUiEvent
     data object ShareOutputVideo : DubbingStudioUiEvent
@@ -88,10 +100,10 @@ sealed interface DubbingStudioUiEvent {
 }
 
 sealed interface DubbingStudioEffect {
-    data class ShowMessage(val message: String) : DubbingStudioEffect
+    data class ShowMessage(val text: DubbingUiText) : DubbingStudioEffect
     data class SeekPlayer(val positionMs: Long) : DubbingStudioEffect
     data class PlayAuditionWav(val wavPath: String) : DubbingStudioEffect
-    data class ShareFile(val path: String, val mimeType: String, val chooserTitle: String) : DubbingStudioEffect
+    data class ShareFile(val path: String, val mimeType: String, val chooserTitleResId: Int) : DubbingStudioEffect
     data object OpenModelsManager : DubbingStudioEffect
 }
 
@@ -99,10 +111,12 @@ private data class LocalStudioState(
     val playheadMs: Long = 0L,
     val isPlaying: Boolean = false,
     val previewMode: PreviewAudioMode = PreviewAudioMode.DUBBED_IF_AVAILABLE,
+    val liveDubOverlayEnabled: Boolean = false,
     val pxPerSec: Float = 56f,
     val selectedSegmentId: String? = null,
     val editingSegmentId: String? = null,
     val isAudioSettingsOpen: Boolean = false,
+    val isSpeakerGlossaryOpen: Boolean = false,
     val inspectorTab: InspectorTab = InspectorTab.SELECTED_DETAIL,
     val isAuditioning: Boolean = false,
 )
@@ -135,10 +149,12 @@ class DubbingStudioViewModel(
             playheadMs = local.playheadMs,
             isPlaying = local.isPlaying,
             previewMode = local.previewMode,
+            liveDubOverlayEnabled = local.liveDubOverlayEnabled,
             pxPerSec = local.pxPerSec,
             selectedSegmentId = validSelection,
             editingSegmentId = local.editingSegmentId,
             isAudioSettingsOpen = local.isAudioSettingsOpen,
+            isSpeakerGlossaryOpen = local.isSpeakerGlossaryOpen,
             inspectorTab = local.inspectorTab,
             isAuditioning = local.isAuditioning,
         )
@@ -181,10 +197,18 @@ class DubbingStudioViewModel(
                     dubbingRepository.updateSegment(projectId, event.segmentId, event.translatedText, event.isMuted)
                         .onSuccess {
                             localState.update { it.copy(editingSegmentId = null) }
-                            _effects.trySend(DubbingStudioEffect.ShowMessage("Đã cập nhật bản dịch câu thoại."))
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_segment_saved)))
                         }
                         .onFailure { err ->
-                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.message ?: "Không lưu được chỉnh sửa."))
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_segment_save_err)))
+                        }
+                }
+            }
+            is DubbingStudioUiEvent.UpdateSegmentSpeaker -> {
+                viewModelScope.launch {
+                    dubbingRepository.updateSegmentSpeaker(projectId, event.segmentId, event.speakerLabel)
+                        .onFailure { err ->
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_segment_save_err)))
                         }
                 }
             }
@@ -203,10 +227,10 @@ class DubbingStudioViewModel(
                     dubbingRepository.mergeWithNextSegment(projectId, event.segmentId)
                         .onSuccess {
                             localState.update { it.copy(editingSegmentId = null) }
-                            _effects.trySend(DubbingStudioEffect.ShowMessage("Đã gộp với câu kế tiếp."))
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_merged)))
                         }
                         .onFailure { err ->
-                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.message ?: "Không thể gộp câu."))
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_merge_err)))
                         }
                 }
             }
@@ -219,22 +243,47 @@ class DubbingStudioViewModel(
                     res.onSuccess { wavPath ->
                         _effects.trySend(DubbingStudioEffect.PlayAuditionWav(wavPath))
                     }.onFailure { err ->
-                        _effects.trySend(DubbingStudioEffect.ShowMessage(err.message ?: "Chưa thể nghe thử TTS."))
+                        _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_audition_err)))
                     }
                 }
             }
             is DubbingStudioUiEvent.SetAudioSettingsOpen -> {
                 localState.update { it.copy(isAudioSettingsOpen = event.open) }
             }
+            is DubbingStudioUiEvent.SetSpeakerGlossaryOpen -> {
+                localState.update { it.copy(isSpeakerGlossaryOpen = event.open) }
+            }
+            is DubbingStudioUiEvent.SaveSpeakerProfile -> {
+                viewModelScope.launch {
+                    dubbingRepository.updateSpeakerVoiceProfile(projectId, event.profile)
+                        .onSuccess {
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_speaker_saved)))
+                        }
+                        .onFailure { err ->
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_audio_save_err)))
+                        }
+                }
+            }
+            is DubbingStudioUiEvent.SaveGlossary -> {
+                viewModelScope.launch {
+                    dubbingRepository.updateGlossary(projectId, event.entries)
+                        .onSuccess {
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_glossary_saved)))
+                        }
+                        .onFailure { err ->
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_audio_save_err)))
+                        }
+                }
+            }
             is DubbingStudioUiEvent.UpdateAudioConfig -> {
                 viewModelScope.launch {
                     dubbingRepository.updateAudioConfig(projectId, event.config)
                         .onSuccess {
                             localState.update { it.copy(isAudioSettingsOpen = false) }
-                            _effects.trySend(DubbingStudioEffect.ShowMessage("Đã lưu cấu hình âm thanh & TTS."))
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_audio_saved)))
                         }
                         .onFailure { err ->
-                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.message ?: "Lỗi lưu cấu hình."))
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_audio_save_err)))
                         }
                 }
             }
@@ -272,6 +321,9 @@ class DubbingStudioViewModel(
                     it.copy(previewMode = next)
                 }
             }
+            DubbingStudioUiEvent.ToggleLiveDubOverlay -> {
+                localState.update { it.copy(liveDubOverlayEnabled = !it.liveDubOverlayEnabled) }
+            }
             is DubbingStudioUiEvent.ChangeZoom -> {
                 localState.update {
                     it.copy(pxPerSec = (it.pxPerSec * event.factor).coerceIn(18f, 180f))
@@ -281,27 +333,31 @@ class DubbingStudioViewModel(
                 viewModelScope.launch {
                     dubbingRepository.exportToGallery(projectId)
                         .onSuccess { uri ->
-                            _effects.trySend(DubbingStudioEffect.ShowMessage("Đã lưu video vào Thư viện: $uri"))
+                            _effects.trySend(
+                                DubbingStudioEffect.ShowMessage(
+                                    DubbingUiText.Resource(R.string.dubbing_msg_export_ok, listOf(uri))
+                                )
+                            )
                         }
                         .onFailure { err ->
-                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.message ?: "Lỗi lưu vào Thư viện."))
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_export_err)))
                         }
                 }
             }
             DubbingStudioUiEvent.ShareOutputVideo -> {
                 val mp4 = uiState.value.project?.outputVideoPath
                 if (mp4.isNullOrBlank()) {
-                    _effects.trySend(DubbingStudioEffect.ShowMessage("Chưa có video lồng tiếng để chia sẻ."))
+                    _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_no_video)))
                 } else {
-                    _effects.trySend(DubbingStudioEffect.ShareFile(mp4, "video/mp4", "Chia sẻ video đã lồng tiếng"))
+                    _effects.trySend(DubbingStudioEffect.ShareFile(mp4, "video/mp4", R.string.dubbing_msg_share_video_title))
                 }
             }
             DubbingStudioUiEvent.ShareSrtSubtitle -> {
                 val srt = uiState.value.project?.outputSrtPath
                 if (srt.isNullOrBlank()) {
-                    _effects.trySend(DubbingStudioEffect.ShowMessage("Chưa có tệp phụ đề .srt."))
+                    _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_no_srt)))
                 } else {
-                    _effects.trySend(DubbingStudioEffect.ShareFile(srt, "application/x-subrip", "Chia sẻ phụ đề .srt"))
+                    _effects.trySend(DubbingStudioEffect.ShareFile(srt, "application/x-subrip", R.string.dubbing_msg_share_srt_title))
                 }
             }
         }
@@ -310,7 +366,7 @@ class DubbingStudioViewModel(
     private fun launchPhase1() {
         val state = uiState.value
         if (!state.readiness.isPhase1Ready) {
-            _effects.trySend(DubbingStudioEffect.ShowMessage("Cần tải đủ VAD, ASR và AI Dịch trước khi phân tích."))
+            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_need_phase1_models)))
             _effects.trySend(DubbingStudioEffect.OpenModelsManager)
             return
         }
@@ -320,11 +376,13 @@ class DubbingStudioViewModel(
                     val firstId = updated.segments.firstOrNull()?.id
                     localState.update { it.copy(selectedSegmentId = firstId) }
                     _effects.trySend(
-                        DubbingStudioEffect.ShowMessage("Đã dịch xong ${updated.segments.size} câu. Hãy kiểm tra trên Timeline.")
+                        DubbingStudioEffect.ShowMessage(
+                            DubbingUiText.Resource(R.string.dubbing_msg_phase1_done, listOf(updated.segments.size))
+                        )
                     )
                 }
                 .onFailure { err ->
-                    _effects.trySend(DubbingStudioEffect.ShowMessage(err.message ?: "Phân tích thất bại."))
+                    _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_phase1_err)))
                 }
         }
     }
@@ -332,7 +390,7 @@ class DubbingStudioViewModel(
     private fun launchPhase2() {
         val state = uiState.value
         if (!state.readiness.ttsReady) {
-            _effects.trySend(DubbingStudioEffect.ShowMessage("Cần tải ít nhất 1 giọng đọc Tiếng Việt (TTS) trước."))
+            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_need_tts_model)))
             _effects.trySend(DubbingStudioEffect.OpenModelsManager)
             return
         }
@@ -340,10 +398,10 @@ class DubbingStudioViewModel(
             dubbingRepository.runPhase2DubAndRemux(projectId)
                 .onSuccess {
                     localState.update { it.copy(previewMode = PreviewAudioMode.DUBBED_IF_AVAILABLE) }
-                    _effects.trySend(DubbingStudioEffect.ShowMessage("Đã lồng tiếng & xuất video hoàn tất!"))
+                    _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_phase2_done)))
                 }
                 .onFailure { err ->
-                    _effects.trySend(DubbingStudioEffect.ShowMessage(err.message ?: "Lồng tiếng thất bại."))
+                    _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_phase2_err)))
                 }
         }
     }

@@ -443,34 +443,42 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeRunVadAsrJson(
     // Release any cached TTS/LLM engine before running VAD+ASR to keep peak RAM low.
     clearEngineLocked();
 
-    nexo::tts::VadAsrConfig cfg;
-    cfg.vad_model_path = toStdString(env, vadModelPath);
-    cfg.asr_model_path = toStdString(env, asrModelPath);
-    cfg.tokens_path = toStdString(env, tokensPath);
-    cfg.model_kind = toStdString(env, modelKind);
-    cfg.language_hint = toStdString(env, languageHint);
-    cfg.pcm16_mono_path = toStdString(env, pcm16MonoPath);
-    cfg.sample_rate = sampleRate;
-    cfg.num_threads = numThreads;
-    cfg.external_cancelled = &g_cancel_requested;
-
     std::vector<nexo::tts::AsrSegmentResult> segments;
     std::string err;
-    if (!nexo::tts::runSherpaVadAsr(cfg, segments, err)) {
-        setLastError(err.empty() ? "VAD/ASR failed." : err);
+    try {
+        nexo::tts::VadAsrConfig cfg;
+        cfg.vad_model_path = toStdString(env, vadModelPath);
+        cfg.asr_model_path = toStdString(env, asrModelPath);
+        cfg.tokens_path = toStdString(env, tokensPath);
+        cfg.model_kind = toStdString(env, modelKind);
+        cfg.language_hint = toStdString(env, languageHint);
+        cfg.pcm16_mono_path = toStdString(env, pcm16MonoPath);
+        cfg.sample_rate = sampleRate;
+        cfg.num_threads = numThreads;
+        cfg.external_cancelled = &g_cancel_requested;
+
+        if (!nexo::tts::runSherpaVadAsr(cfg, segments, err)) {
+            setLastError(err.empty() ? "VAD/ASR failed." : err);
+            return nullptr;
+        }
+
+        std::ostringstream oss;
+        oss << "[";
+        for (size_t i = 0; i < segments.size(); ++i) {
+            if (i > 0) oss << ",";
+            oss << "{\"startMs\":" << segments[i].start_ms
+                << ",\"endMs\":" << segments[i].end_ms
+                << ",\"text\":\"" << escapeJson(segments[i].text) << "\"}";
+        }
+        oss << "]";
+        return newJStringFromUtf8(env, oss.str());
+    } catch (const std::exception& ex) {
+        setLastError(std::string("Native VAD/ASR exception: ") + ex.what());
+        return nullptr;
+    } catch (...) {
+        setLastError("Unexpected native exception during VAD/ASR.");
         return nullptr;
     }
-
-    std::ostringstream oss;
-    oss << "[";
-    for (size_t i = 0; i < segments.size(); ++i) {
-        if (i > 0) oss << ",";
-        oss << "{\"startMs\":" << segments[i].start_ms
-            << ",\"endMs\":" << segments[i].end_ms
-            << ",\"text\":\"" << escapeJson(segments[i].text) << "\"}";
-    }
-    oss << "]";
-    return newJStringFromUtf8(env, oss.str());
 }
 
 extern "C" JNIEXPORT jobjectArray JNICALL
@@ -487,51 +495,66 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeTranslateBatch(
     setLastError("");
     clearEngineLocked();
 
-    nexo::tts::TranslationLlmRequest req;
-    req.model_path = toStdString(env, modelPath);
-    req.source_language = toStdString(env, sourceLang);
-    req.target_language = toStdString(env, targetLang);
-    req.num_threads = numThreads;
-    req.use_gpu = static_cast<bool>(useGpu);
-    req.external_cancelled = &g_cancel_requested;
+    jclass strClass = nullptr;
+    jobjectArray outArr = nullptr;
+    try {
+        nexo::tts::TranslationLlmRequest req;
+        req.model_path = toStdString(env, modelPath);
+        req.source_language = toStdString(env, sourceLang);
+        req.target_language = toStdString(env, targetLang);
+        req.num_threads = numThreads;
+        req.use_gpu = static_cast<bool>(useGpu);
+        req.external_cancelled = &g_cancel_requested;
 
-    const jsize count = sourceTexts ? env->GetArrayLength(sourceTexts) : 0;
-    req.source_texts.reserve(static_cast<size_t>(std::max<jsize>(0, count)));
-    for (jsize i = 0; i < count; ++i) {
-        auto jstr = static_cast<jstring>(env->GetObjectArrayElement(sourceTexts, i));
-        req.source_texts.push_back(toStdString(env, jstr));
-        if (jstr) env->DeleteLocalRef(jstr);
-    }
-
-    std::vector<std::string> results;
-    std::string err;
-    if (!nexo::tts::translateBatchWithLlama(req, results, err)) {
-        setLastError(err.empty() ? "Offline translation failed." : err);
-        return nullptr;
-    }
-
-    jclass strClass = env->FindClass("java/lang/String");
-    if (!strClass) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        setLastError("Failed to locate java/lang/String class.");
-        return nullptr;
-    }
-    jobjectArray outArr = env->NewObjectArray(static_cast<jsize>(results.size()), strClass, nullptr);
-    if (!outArr) {
-        env->DeleteLocalRef(strClass);
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        setLastError("Failed to allocate String[] translation result array.");
-        return nullptr;
-    }
-    for (size_t i = 0; i < results.size(); ++i) {
-        jstring s = newJStringFromUtf8(env, results[i]);
-        if (s) {
-            env->SetObjectArrayElement(outArr, static_cast<jsize>(i), s);
-            env->DeleteLocalRef(s);
+        const jsize count = sourceTexts ? env->GetArrayLength(sourceTexts) : 0;
+        req.source_texts.reserve(static_cast<size_t>(std::max<jsize>(0, count)));
+        for (jsize i = 0; i < count; ++i) {
+            auto jstr = static_cast<jstring>(env->GetObjectArrayElement(sourceTexts, i));
+            req.source_texts.push_back(toStdString(env, jstr));
+            if (jstr) env->DeleteLocalRef(jstr);
         }
+
+        std::vector<std::string> results;
+        std::string err;
+        if (!nexo::tts::translateBatchWithLlama(req, results, err)) {
+            setLastError(err.empty() ? "Offline translation failed." : err);
+            return nullptr;
+        }
+
+        strClass = env->FindClass("java/lang/String");
+        if (!strClass) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            setLastError("Failed to locate java/lang/String class.");
+            return nullptr;
+        }
+        outArr = env->NewObjectArray(static_cast<jsize>(results.size()), strClass, nullptr);
+        if (!outArr) {
+            env->DeleteLocalRef(strClass);
+            strClass = nullptr;
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            setLastError("Failed to allocate String[] translation result array.");
+            return nullptr;
+        }
+        for (size_t i = 0; i < results.size(); ++i) {
+            jstring s = newJStringFromUtf8(env, results[i]);
+            if (s) {
+                env->SetObjectArrayElement(outArr, static_cast<jsize>(i), s);
+                env->DeleteLocalRef(s);
+            }
+        }
+        env->DeleteLocalRef(strClass);
+        return outArr;
+    } catch (const std::exception& ex) {
+        if (outArr) env->DeleteLocalRef(outArr);
+        if (strClass) env->DeleteLocalRef(strClass);
+        setLastError(std::string("Native translation exception: ") + ex.what());
+        return nullptr;
+    } catch (...) {
+        if (outArr) env->DeleteLocalRef(outArr);
+        if (strClass) env->DeleteLocalRef(strClass);
+        setLastError("Unexpected native exception during offline translation.");
+        return nullptr;
     }
-    env->DeleteLocalRef(strClass);
-    return outArr;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -551,6 +574,95 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeActiveBackendName(J
     std::lock_guard<std::mutex> lock(g_engine_mutex);
     const std::string name = g_active_engine ? g_active_engine->activeBackendName() : "";
     return newJStringFromUtf8(env, name);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeRunDiarizationJson(
+    JNIEnv* env,
+    jobject,
+    jstring segmentationModelPath,
+    jstring embeddingModelPath,
+    jstring pcm16MonoPath,
+    jint sampleRate,
+    jint numThreads) {
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
+    setLastError("");
+    clearEngineLocked();
+
+    std::vector<nexo::tts::SpeakerTurnResult> turns;
+    std::string err;
+    try {
+        nexo::tts::DiarizationConfig cfg;
+        cfg.segmentation_model_path = toStdString(env, segmentationModelPath);
+        cfg.embedding_model_path = toStdString(env, embeddingModelPath);
+        cfg.pcm16_mono_path = toStdString(env, pcm16MonoPath);
+        cfg.sample_rate = sampleRate;
+        cfg.num_threads = numThreads;
+        cfg.external_cancelled = &g_cancel_requested;
+
+        if (!nexo::tts::runSherpaDiarization(cfg, turns, err)) {
+            setLastError(err.empty() ? "Speaker diarization failed." : err);
+            return nullptr;
+        }
+        std::ostringstream oss;
+        oss << "[";
+        for (size_t i = 0; i < turns.size(); ++i) {
+            if (i > 0) oss << ",";
+            oss << "{\"startMs\":" << turns[i].start_ms
+                << ",\"endMs\":" << turns[i].end_ms
+                << ",\"speakerLabel\":\"" << escapeJson(turns[i].speaker_label) << "\"}";
+        }
+        oss << "]";
+        return newJStringFromUtf8(env, oss.str());
+    } catch (const std::exception& ex) {
+        setLastError(std::string("Native diarization exception: ") + ex.what());
+        return nullptr;
+    } catch (...) {
+        setLastError("Unexpected native exception during speaker diarization.");
+        return nullptr;
+    }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeSeparateStemsJson(
+    JNIEnv* env,
+    jobject,
+    jstring vocalsModelPath,
+    jstring accompanimentModelPath,
+    jstring inputWavPath,
+    jstring outputDir,
+    jint numThreads) {
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
+    setLastError("");
+    clearEngineLocked();
+
+    nexo::tts::SourceSeparationResult result;
+    std::string err;
+    try {
+        nexo::tts::SourceSeparationConfig cfg;
+        cfg.vocals_model_path = toStdString(env, vocalsModelPath);
+        cfg.accompaniment_model_path = toStdString(env, accompanimentModelPath);
+        cfg.input_wav_path = toStdString(env, inputWavPath);
+        cfg.output_dir = toStdString(env, outputDir);
+        cfg.num_threads = numThreads;
+        cfg.external_cancelled = &g_cancel_requested;
+
+        if (!nexo::tts::runSherpaSourceSeparation(cfg, result, err)) {
+            setLastError(err.empty() ? "Source separation failed." : err);
+            return nullptr;
+        }
+        std::ostringstream oss;
+        oss << "{\"vocalsWavPath\":\"" << escapeJson(result.vocals_wav_path)
+            << "\",\"accompanimentWavPath\":\"" << escapeJson(result.accompaniment_wav_path)
+            << "\",\"backendLabel\":\"" << escapeJson(result.backend_label) << "\"}";
+        return newJStringFromUtf8(env, oss.str());
+    } catch (const std::exception& ex) {
+        setLastError(std::string("Native source separation exception: ") + ex.what());
+        return nullptr;
+    } catch (...) {
+        setLastError("Unexpected native exception during source separation.");
+        return nullptr;
+    }
 }
 
 extern "C" JNIEXPORT jstring JNICALL

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="models_back_cd">Quay lại</string>
+    <string name="models_title">Kho Model Offline</string>
+    <string name="models_ready">Sẵn sàng chạy không cần mạng</string>
+    <string name="models_need_download">Tải đủ VAD + ASR + Dịch + TTS</string>
+    <string name="models_hw_cd">Thông số phần cứng</string>
+    <string name="models_hw_title">Phần cứng thiết bị</string>
+    <string name="models_hw_cpu">CPU: %1$d/%2$d nhân mạnh • Đề xuất %3$d luồng</string>
+    <string name="models_hw_gpu">GPU: %1$s</string>
+    <string name="models_hw_no_gpu">GPU Vulkan: Không hỗ trợ (dùng CPU)</string>
+    <string name="models_installed_cd">Đã cài đặt</string>
+    <string name="models_languages">Ngôn ngữ: %1$s</string>
+    <string name="models_low_ram_badge">• Nhẹ / RAM 4GB+</string>
+    <string name="models_download_cd">Tải về</string>
+    <string name="models_download">Tải model</string>
+    <string name="models_retry">Tải lại</string>
+    <string name="models_cancel_progress">Hủy (%1$d%%)</string>
+    <string name="models_delete_cd">Xóa model</string>
+    <string name="models_delete_size">Xóa (%1$d MB)</string>
+    <string name="models_cat_vad">Tách thoại (VAD)</string>
+    <string name="models_cat_asr">Nhận dạng giọng nói (ASR)</string>
+    <string name="models_cat_translation">AI Dịch thuật</string>
+    <string name="models_cat_tts">Giọng đọc Việt (TTS)</string>
+    <string name="models_cat_vocal_sep">Tách giọng/nhạc nền</string>
+    <string name="models_cat_diarization">Phân tách người nói</string>
+    <string name="models_cat_ocr">Phụ đề cứng (OCR)</string>
+    <string name="models_msg_install_ok">Đã cài đặt model thành công.</string>
+    <string name="models_msg_delete_ok">Đã xóa gói model khỏi máy.</string>
+    <string name="models_msg_download_err">Lỗi tải model</string>
+    <string name="models_empty_category">Chưa có gói model được xác minh trong nhóm này.</string>
+</resources>

@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,8 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MergeType
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -49,25 +52,31 @@ import androidx.compose.ui.window.DialogProperties
 import com.nexo.transvideo.core.common.AnchorTimeAligner
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
-import com.nexo.transvideo.core.model.PipelinePhase
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.TtsEngineKind
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SegmentEditDialog(
     segment: DubSegment,
+    availableSpeakers: List<String> = listOf("SPK_0", "SPK_1"),
     canMergeWithNext: Boolean,
     isAuditioning: Boolean,
     onDismiss: () -> Unit,
     onAuditionTts: () -> Unit,
     onMergeWithNext: () -> Unit,
+    onSelectSpeaker: (String) -> Unit = {},
     onSave: (translatedText: String, isMuted: Boolean) -> Unit,
 ) {
     var draftText by remember(segment.id) { mutableStateOf(segment.translatedText) }
     var muted by remember(segment.id) { mutableStateOf(segment.isMuted) }
+    var selectedSpeaker by remember(segment.id) { mutableStateOf(segment.speakerLabel) }
     val estimatedMs = remember(draftText) { AnchorTimeAligner.estimateVietnameseTtsDurationMs(draftText) }
     val slotMs = segment.durationMs
+    val speakerOptions = remember(availableSpeakers, segment.speakerLabel) {
+        (availableSpeakers + segment.speakerLabel + listOf("SPK_0", "SPK_1")).distinct().sorted()
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -94,12 +103,20 @@ fun SegmentEditDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Chỉnh sửa câu #${segment.index + 1} (${formatRange(segment.startMs, segment.endMs)})",
+                        text = stringResource(
+                            R.string.dubbing_dialog_edit_title,
+                            segment.index + 1,
+                            formatRange(segment.startMs, segment.endMs),
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "Ước tính đọc: ${String.format(Locale.US, "%.1fs", estimatedMs / 1000f)} / khung ${String.format(Locale.US, "%.1fs", slotMs / 1000f)}",
+                        text = stringResource(
+                            R.string.dubbing_dialog_estimate,
+                            estimatedMs / 1000f,
+                            slotMs / 1000f,
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (estimatedMs <= slotMs) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
                     )
@@ -113,7 +130,7 @@ fun SegmentEditDialog(
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = "Lời thoại gốc",
+                            text = stringResource(R.string.dubbing_dialog_source_label),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -128,13 +145,37 @@ fun SegmentEditDialog(
                 OutlinedTextField(
                     value = draftText,
                     onValueChange = { draftText = it },
-                    label = { Text("Bản dịch Tiếng Việt (dùng để đọc TTS)") },
+                    label = { Text(stringResource(R.string.dubbing_dialog_translated_label)) },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("edit_segment_text_field"),
                 )
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.dubbing_dialog_speaker_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        speakerOptions.forEach { label ->
+                            FilterChip(
+                                selected = selectedSpeaker == label,
+                                onClick = {
+                                    selectedSpeaker = label
+                                    onSelectSpeaker(label)
+                                },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.testTag("edit_segment_speaker_$label"),
+                            )
+                        }
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -151,7 +192,7 @@ fun SegmentEditDialog(
                             modifier = Modifier.testTag("edit_segment_mute_switch"),
                         )
                         Text(
-                            text = "Tắt tiếng câu này (giữ âm thanh gốc)",
+                            text = stringResource(R.string.dubbing_dialog_mute_label),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -167,10 +208,14 @@ fun SegmentEditDialog(
                             if (isAuditioning) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             } else {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Nghe thử TTS", modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Default.PlayArrow,
+                                    contentDescription = stringResource(R.string.dubbing_audition_cd),
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                             Spacer(Modifier.width(6.dp))
-                            Text("Nghe thử")
+                            Text(stringResource(R.string.dubbing_dialog_audition))
                         }
 
                         if (canMergeWithNext) {
@@ -180,9 +225,13 @@ fun SegmentEditDialog(
                                     .height(48.dp)
                                     .testTag("edit_segment_merge_button"),
                             ) {
-                                Icon(Icons.Default.MergeType, contentDescription = "Gộp câu kế tiếp", modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.AutoMirrored.Filled.MergeType,
+                                    contentDescription = stringResource(R.string.dubbing_dialog_merge_cd),
+                                    modifier = Modifier.size(18.dp),
+                                )
                                 Spacer(Modifier.width(6.dp))
-                                Text("Gộp câu sau")
+                                Text(stringResource(R.string.dubbing_dialog_merge))
                             }
                         }
                     }
@@ -199,7 +248,7 @@ fun SegmentEditDialog(
                         onClick = onDismiss,
                         modifier = Modifier.height(48.dp),
                     ) {
-                        Text("Hủy")
+                        Text(stringResource(R.string.dubbing_cancel))
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
@@ -208,9 +257,13 @@ fun SegmentEditDialog(
                             .height(48.dp)
                             .testTag("edit_segment_save_button"),
                     ) {
-                        Icon(Icons.Default.Check, contentDescription = "Lưu bản dịch", modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = stringResource(R.string.dubbing_save_cd),
+                            modifier = Modifier.size(18.dp),
+                        )
                         Spacer(Modifier.width(6.dp))
-                        Text("Lưu chỉnh sửa")
+                        Text(stringResource(R.string.dubbing_save_edit))
                     }
                 }
             }
@@ -231,6 +284,9 @@ fun AudioSettingsDialog(
     var autoDuck by remember(initialConfig) { mutableStateOf(initialConfig.autoDucking) }
     var useGpu by remember(initialConfig) { mutableStateOf(initialConfig.useGpuIfAvailable) }
     var exportSrt by remember(initialConfig) { mutableStateOf(initialConfig.exportSrt) }
+    var enableVocalSep by remember(initialConfig) { mutableStateOf(initialConfig.enableVocalSeparation) }
+    var enableDiarization by remember(initialConfig) { mutableStateOf(initialConfig.enableMultiSpeakerDiarization) }
+    var enableOcr by remember(initialConfig) { mutableStateOf(initialConfig.enableHardcodedSubtitleOcr) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -252,7 +308,7 @@ fun AudioSettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Cài đặt Giọng đọc & Trộn âm thanh",
+                    text = stringResource(R.string.dubbing_audio_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -267,44 +323,31 @@ fun AudioSettingsDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Bộ tổng hợp giọng nói Việt (TTS)",
+                            text = stringResource(R.string.dubbing_audio_tts_label),
                             style = MaterialTheme.typography.labelLarge,
                         )
                         TtsEngineKind.entries.forEach { kind ->
                             FilterChip(
                                 selected = ttsEngine == kind,
                                 onClick = { ttsEngine = kind },
-                                label = { Text(kind.displayName, style = MaterialTheme.typography.labelMedium) },
+                                label = {
+                                    Text(
+                                        stringResource(kind.toDubbingLabelRes()),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("tts_engine_${kind.name.lowercase()}"),
                             )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Auto-Ducking (tự nhỏ nhạc nền khi đọc)", style = MaterialTheme.typography.bodySmall)
-                            Switch(checked = autoDuck, onCheckedChange = { autoDuck = it })
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Dùng GPU Vulkan (nếu máy hỗ trợ)", style = MaterialTheme.typography.bodySmall)
-                            Switch(checked = useGpu, onCheckedChange = { useGpu = it })
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Xuất kèm tệp phụ đề .srt", style = MaterialTheme.typography.bodySmall)
-                            Switch(checked = exportSrt, onCheckedChange = { exportSrt = it })
-                        }
+                        DialogToggleRow(stringResource(R.string.dubbing_audio_ducking), autoDuck) { autoDuck = it }
+                        DialogToggleRow(stringResource(R.string.dubbing_audio_gpu), useGpu) { useGpu = it }
+                        DialogToggleRow(stringResource(R.string.dubbing_audio_srt), exportSrt) { exportSrt = it }
+                        DialogToggleRow(stringResource(R.string.dubbing_audio_vocal_sep), enableVocalSep) { enableVocalSep = it }
+                        DialogToggleRow(stringResource(R.string.dubbing_audio_diarization), enableDiarization) { enableDiarization = it }
+                        DialogToggleRow(stringResource(R.string.dubbing_audio_ocr), enableOcr) { enableOcr = it }
                     }
 
                     // Right column: Sliders
@@ -313,34 +356,22 @@ fun AudioSettingsDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "Âm lượng giọng lồng tiếng: ${(dubVol * 100).toInt()}%",
+                            text = stringResource(R.string.dubbing_audio_dub_vol, (dubVol * 100).toInt()),
                             style = MaterialTheme.typography.labelLarge,
                         )
-                        Slider(
-                            value = dubVol,
-                            onValueChange = { dubVol = it },
-                            valueRange = 0.2f..1.5f,
-                        )
+                        Slider(value = dubVol, onValueChange = { dubVol = it }, valueRange = 0.2f..1.5f)
 
                         Text(
-                            text = "Âm lượng tiếng gốc (nền): ${(origVol * 100).toInt()}%",
+                            text = stringResource(R.string.dubbing_audio_orig_vol, (origVol * 100).toInt()),
                             style = MaterialTheme.typography.labelLarge,
                         )
-                        Slider(
-                            value = origVol,
-                            onValueChange = { origVol = it },
-                            valueRange = 0.0f..1.0f,
-                        )
+                        Slider(value = origVol, onValueChange = { origVol = it }, valueRange = 0.0f..1.0f)
 
                         Text(
-                            text = "Tốc độ tua tối đa khi câu dài: ${String.format(Locale.US, "%.2fx", maxSpeed)}",
+                            text = stringResource(R.string.dubbing_audio_speed_cap, maxSpeed),
                             style = MaterialTheme.typography.labelLarge,
                         )
-                        Slider(
-                            value = maxSpeed,
-                            onValueChange = { maxSpeed = it },
-                            valueRange = 1.0f..1.55f,
-                        )
+                        Slider(value = maxSpeed, onValueChange = { maxSpeed = it }, valueRange = 1.0f..1.55f)
                     }
                 }
 
@@ -351,7 +382,7 @@ fun AudioSettingsDialog(
                     horizontalArrangement = Arrangement.End,
                 ) {
                     TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
-                        Text("Hủy")
+                        Text(stringResource(R.string.dubbing_cancel))
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
@@ -365,6 +396,9 @@ fun AudioSettingsDialog(
                                     maxSpeedCap = maxSpeed,
                                     useGpuIfAvailable = useGpu,
                                     exportSrt = exportSrt,
+                                    enableVocalSeparation = enableVocalSep,
+                                    enableMultiSpeakerDiarization = enableDiarization,
+                                    enableHardcodedSubtitleOcr = enableOcr,
                                 )
                             )
                         },
@@ -372,11 +406,27 @@ fun AudioSettingsDialog(
                             .height(48.dp)
                             .testTag("audio_settings_save_button"),
                     ) {
-                        Text("Áp dụng")
+                        Text(stringResource(R.string.dubbing_apply))
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DialogToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(end = 8.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -411,7 +461,7 @@ fun ProcessingOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = phaseTitleVi(progress.phase),
+                        text = stringResource(progress.phase.toDubbingLabelRes()),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -445,6 +495,7 @@ fun ProcessingOverlay(
                         text = progress.message,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
                     OutlinedButton(
                         onClick = onCancel,
@@ -452,21 +503,12 @@ fun ProcessingOverlay(
                             .height(48.dp)
                             .testTag("cancel_pipeline_button"),
                     ) {
-                        Text("Hủy")
+                        Text(stringResource(R.string.dubbing_cancel))
                     }
                 }
             }
         }
     }
-}
-
-private fun phaseTitleVi(phase: PipelinePhase): String = when (phase) {
-    PipelinePhase.EXTRACT_AUDIO -> "Bước 1/3: Tách âm thanh & Waveform"
-    PipelinePhase.VAD_ASR -> "Bước 2/3: Tách thoại & Nhận dạng giọng nói"
-    PipelinePhase.TRANSLATE -> "Bước 3/3: AI Dịch sang Tiếng Việt"
-    PipelinePhase.TTS_SYNTHESIS -> "Bước 1/3: Tổng hợp giọng Việt (TTS)"
-    PipelinePhase.TIME_ALIGN -> "Bước 2/3: Căn chỉnh thời lượng"
-    PipelinePhase.AUDIO_MIX_REMUX -> "Bước 3/3: Trộn âm & Đóng gói MP4"
 }
 
 private fun formatRange(startMs: Long, endMs: Long): String {

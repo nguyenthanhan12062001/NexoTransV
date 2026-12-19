@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_back_cd">Quay lại</string>
+    <string name="settings_title">Cài đặt ứng dụng</string>
+    <string name="settings_subtitle">Giao diện, thông số mặc định, chạy nền &amp; thông tin NexoTransV</string>
+    <string name="settings_reset_cd">Khôi phục mặc định</string>
+    <string name="settings_reset_button">Mặc định</string>
+
+    <string name="settings_appearance_title">Giao diện hiển thị</string>
+    <string name="settings_appearance_subtitle">Chọn tông màu cho toàn bộ studio:</string>
+    <string name="settings_theme_system">Theo hệ thống</string>
+    <string name="settings_theme_light">Sáng</string>
+    <string name="settings_theme_dark">Tối</string>
+
+    <string name="settings_language_title">Ngôn ngữ / Language</string>
+    <string name="settings_language_subtitle">Chọn ngôn ngữ hiển thị (Android 13+ áp dụng ngay):</string>
+    <string name="settings_lang_system">Hệ thống</string>
+    <string name="settings_lang_vi">Tiếng Việt</string>
+    <string name="settings_lang_en">English</string>
+
+    <string name="settings_bg_title">Chạy nền, Thông báo &amp; Bộ nhớ đệm</string>
+    <string name="settings_battery_on">Đã tắt tối ưu pin ✓</string>
+    <string name="settings_battery_off">Chưa tắt tối ưu pin</string>
+    <string name="settings_notif_on">Đã bật ✓</string>
+    <string name="settings_notif_off">Chưa cấp</string>
+    <string name="settings_bg_status">Pin: %1$s • Thông báo: %2$s</string>
+    <string name="settings_battery_btn_granted">Đã cấp quyền Không tối ưu pin</string>
+    <string name="settings_battery_btn_request">Xin quyền Không tối ưu pin</string>
+    <string name="settings_notif_btn_request">Bật thông báo hoàn tất / lỗi</string>
+
+    <string name="settings_cache_title">Bộ nhớ đệm tạm</string>
+    <string name="settings_cache_subtitle">%1$s (không xóa dự án &amp; model)</string>
+    <string name="settings_cache_clear">Dọn đệm</string>
+    <string name="settings_cache_cleared_mb">Đã dọn %1$.1f MB bộ nhớ đệm.</string>
+    <string name="settings_cache_empty">Bộ nhớ đệm đã trống.</string>
+    <string name="settings_cache_error">Không thể dọn bộ nhớ đệm.</string>
+    <string name="settings_reset_done">Đã khôi phục cài đặt mặc định.</string>
+
+    <string name="settings_about_title">Giới thiệu (About)</string>
+    <string name="settings_about_author_cd">Tác giả</string>
+    <string name="settings_about_author">Tác giả: %1$s</string>
+    <string name="settings_about_version">v%1$s (%2$d)</string>
+    <string name="settings_about_desc">NexoTransV là studio dịch thuật và lồng tiếng video ngoại tuyến (offline) thiết kế theo giao diện ngang chuyên nghiệp. Ứng dụng tích hợp Silero VAD, SenseVoice/Paraformer ASR và mô hình AI dịch thuật lượng tử hóa GGUF (llama.cpp), cho phép rà soát &amp; chỉnh sửa từng câu thoại trước khi tổng hợp giọng Tiếng Việt tự nhiên (Piper / VieNeu-TTS) và đóng gói MP4 tốc độ cao bằng Media3.</string>
+
+    <string name="settings_defaults_title">Thông số mặc định cho dự án mới</string>
+    <string name="settings_default_source_lang">Ngôn ngữ nguồn mặc định</string>
+    <string name="settings_lang_coming_soon">%1$s (Sắp có)</string>
+    <string name="settings_default_tts">Bộ tổng hợp giọng nói Tiếng Việt (TTS)</string>
+    <string name="settings_tts_piper">Piper VITS (Nhanh &amp; Nhẹ)</string>
+    <string name="settings_tts_vieneu">VieNeu-TTS Turbo 48kHz (Tự nhiên)</string>
+    <string name="settings_speed_cap">Giới hạn nén tốc độ giọng nói khi câu thoại dài</string>
+    <string name="settings_gpu_title">Tăng tốc phần cứng GPU / Vulkan</string>
+    <string name="settings_gpu_subtitle">Tăng tốc dịch AI offline và tổng hợp VieNeu-TTS nếu thiết bị hỗ trợ.</string>
+    <string name="settings_ducking_title">Tự động giảm âm nền gốc (Auto-ducking)</string>
+    <string name="settings_ducking_subtitle">Hạ nhẹ âm lượng gốc tại các đoạn có lời lồng tiếng Việt.</string>
+    <string name="settings_srt_title">Xuất kèm tệp phụ đề .SRT</string>
+    <string name="settings_srt_subtitle">Tạo song song file phụ đề Tiếng Việt cạnh video MP4 đầu ra.</string>
+
+    <string name="settings_src_zh">Tiếng Trung (Phổ thông)</string>
+    <string name="settings_src_yue">Tiếng Quảng Đông</string>
+    <string name="settings_src_en">Tiếng Anh</string>
+    <string name="settings_src_ja">Tiếng Nhật</string>
+    <string name="settings_src_ko">Tiếng Hàn</string>
+    <string name="settings_src_th">Tiếng Thái</string>
+</resources>

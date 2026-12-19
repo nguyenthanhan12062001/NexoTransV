@@ -1,7 +1,9 @@
 package com.nexo.transvideo.feature.models.impl
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,7 +26,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Translate
@@ -49,7 +53,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,10 +72,12 @@ fun ModelsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
 
-    LaunchedEffect(viewModel) {
+    LaunchedEffect(viewModel, context) {
         viewModel.effects.collect { effect ->
             when (effect) {
+                is ModelsEffect.ShowResourceMessage -> snackbarHostState.showSnackbar(context.getString(effect.resId))
                 is ModelsEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.message)
             }
         }
@@ -89,7 +97,6 @@ fun ModelsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Left rail: Header, Hardware info & 4 category tabs
             Column(
                 modifier = Modifier
                     .weight(0.36f)
@@ -106,18 +113,19 @@ fun ModelsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Quay lại",
+                            contentDescription = stringResource(R.string.models_back_cd),
                         )
                     }
                     Column {
                         Text(
-                            text = "Kho Model Offline",
+                            text = stringResource(R.string.models_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = if (state.readiness.isAllReady) "Sẵn sàng chạy không cần mạng"
-                            else "Tải đủ VAD + ASR + Dịch + TTS",
+                            text = stringResource(
+                                if (state.readiness.isAllReady) R.string.models_ready else R.string.models_need_download
+                            ),
                             style = MaterialTheme.typography.labelMedium,
                             color = if (state.readiness.isAllReady) {
                                 MaterialTheme.colorScheme.primary
@@ -128,7 +136,6 @@ fun ModelsScreen(
                     }
                 }
 
-                // Hardware probe summary
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -146,26 +153,31 @@ fun ModelsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Memory,
-                                contentDescription = "Thông số phần cứng",
+                                contentDescription = stringResource(R.string.models_hw_cd),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = "Phần cứng thiết bị",
+                                text = stringResource(R.string.models_hw_title),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                         Text(
-                            text = "CPU: ${state.hardware.bigCores}/${state.hardware.totalCores} nhân mạnh • Đề xuất ${state.hardware.recommendedThreads} luồng",
+                            text = stringResource(
+                                R.string.models_hw_cpu,
+                                state.hardware.bigCores,
+                                state.hardware.totalCores,
+                                state.hardware.recommendedThreads,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
                             text = if (state.hardware.gpuSupported) {
-                                "GPU: ${state.hardware.gpuName}"
+                                stringResource(R.string.models_hw_gpu, state.hardware.gpuName)
                             } else {
-                                "GPU Vulkan: Không hỗ trợ (dùng CPU)"
+                                stringResource(R.string.models_hw_no_gpu)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -184,6 +196,7 @@ fun ModelsScreen(
                         val readyForCat = state.packs.any {
                             it.category == category && it.installState == ModelInstallState.INSTALLED
                         }
+                        val label = stringResource(category.toLabelRes())
                         Surface(
                             onClick = { viewModel.onEvent(ModelsUiEvent.SelectCategory(category)) },
                             shape = RoundedCornerShape(10.dp),
@@ -206,19 +219,23 @@ fun ModelsScreen(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f),
                                 ) {
                                     Icon(
                                         imageVector = when (category) {
                                             ModelCategory.VAD -> Icons.Default.GraphicEq
+                                            ModelCategory.VOCAL_SEPARATION -> Icons.Default.GraphicEq
                                             ModelCategory.ASR -> Icons.Default.RecordVoiceOver
+                                            ModelCategory.DIARIZATION -> Icons.Default.Groups
                                             ModelCategory.TRANSLATION -> Icons.Default.Translate
                                             ModelCategory.TTS -> Icons.Default.RecordVoiceOver
+                                            ModelCategory.OCR -> Icons.Default.Description
                                         },
-                                        contentDescription = category.titleVi,
+                                        contentDescription = label,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Text(
-                                        text = category.titleVi,
+                                        text = label,
                                         style = MaterialTheme.typography.labelLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -227,7 +244,7 @@ fun ModelsScreen(
                                 if (readyForCat) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Đã cài đặt",
+                                        contentDescription = stringResource(R.string.models_installed_cd),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -238,21 +255,35 @@ fun ModelsScreen(
                 }
             }
 
-            // Right pane: Model cards for selected category
-            LazyColumn(
-                modifier = Modifier
-                    .weight(0.64f)
-                    .fillMaxHeight(),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(state.filteredPacks, key = { it.id }) { pack ->
-                    ModelPackCard(
-                        pack = pack,
-                        onDownload = { viewModel.onEvent(ModelsUiEvent.DownloadPack(pack.id)) },
-                        onCancel = { viewModel.onEvent(ModelsUiEvent.CancelDownload(pack.id)) },
-                        onDelete = { viewModel.onEvent(ModelsUiEvent.DeletePack(pack.id)) },
+            if (state.filteredPacks.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(0.64f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.models_empty_category),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.64f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(state.filteredPacks, key = { it.id }) { pack ->
+                        ModelPackCard(
+                            pack = pack,
+                            onDownload = { viewModel.onEvent(ModelsUiEvent.DownloadPack(pack.id)) },
+                            onCancel = { viewModel.onEvent(ModelsUiEvent.CancelDownload(pack.id)) },
+                            onDelete = { viewModel.onEvent(ModelsUiEvent.DeletePack(pack.id)) },
+                        )
+                    }
                 }
             }
         }
@@ -325,13 +356,16 @@ private fun ModelPackCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Ngôn ngữ: ${pack.supportedLanguages.joinToString(", ") { it.code.uppercase() }}",
+                    text = stringResource(
+                        R.string.models_languages,
+                        pack.supportedLanguages.joinToString(", ") { it.code.uppercase() },
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (pack.recommendedForLowRam) {
                     Text(
-                        text = "• Nhẹ / RAM 4GB+",
+                        text = stringResource(R.string.models_low_ram_badge),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary,
                     )
@@ -368,11 +402,15 @@ private fun ModelPackCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CloudDownload,
-                                contentDescription = "Tải về",
+                                contentDescription = stringResource(R.string.models_download_cd),
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text(if (pack.installState == ModelInstallState.ERROR) "Tải lại" else "Tải model")
+                            Text(
+                                stringResource(
+                                    if (pack.installState == ModelInstallState.ERROR) R.string.models_retry else R.string.models_download
+                                )
+                            )
                         }
                     }
                     ModelInstallState.DOWNLOADING -> {
@@ -380,7 +418,7 @@ private fun ModelPackCard(
                             onClick = onCancel,
                             modifier = Modifier.testTag("cancel_${pack.id}"),
                         ) {
-                            Text("Hủy (${(pack.downloadProgress * 100).toInt()}%)")
+                            Text(stringResource(R.string.models_cancel_progress, (pack.downloadProgress * 100).toInt()))
                         }
                     }
                     ModelInstallState.INSTALLED -> {
@@ -390,15 +428,26 @@ private fun ModelPackCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "Xóa model",
+                                contentDescription = stringResource(R.string.models_delete_cd),
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Xóa (${pack.sizeMb} MB)")
+                            Text(stringResource(R.string.models_delete_size, pack.sizeMb))
                         }
                     }
                 }
             }
         }
     }
+}
+
+@StringRes
+private fun ModelCategory.toLabelRes(): Int = when (this) {
+    ModelCategory.VAD -> R.string.models_cat_vad
+    ModelCategory.VOCAL_SEPARATION -> R.string.models_cat_vocal_sep
+    ModelCategory.ASR -> R.string.models_cat_asr
+    ModelCategory.DIARIZATION -> R.string.models_cat_diarization
+    ModelCategory.TRANSLATION -> R.string.models_cat_translation
+    ModelCategory.TTS -> R.string.models_cat_tts
+    ModelCategory.OCR -> R.string.models_cat_ocr
 }

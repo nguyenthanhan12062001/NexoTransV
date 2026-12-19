@@ -34,6 +34,12 @@ interface ModelCatalogRepository {
 
     suspend fun resolvePhase1Models(sourceLanguage: SourceLanguage): Result<ResolvedPhase1Models>
     suspend fun resolveTtsModels(preferredKind: TtsEngineKind): Result<TtsModelPaths>
+
+    suspend fun resolveVocalSeparatorModel(): Result<String> =
+        Result.failure(IllegalStateException("Chưa cài model tách giọng/nhạc nền ONNX."))
+
+    suspend fun resolveDiarizationModels(): Result<Pair<String, String>> =
+        Result.failure(IllegalStateException("Chưa cài model phân tách người nói (segmentation + embedding)."))
 }
 
 data class ResolvedPhase1Models(

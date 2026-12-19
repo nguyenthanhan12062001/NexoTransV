@@ -72,4 +72,34 @@ class AnchorTimeAlignerTest {
         assertTrue(srt.contains("Xin chào"))
         assertTrue(!srt.contains("Nhạc nền"))
     }
+
+    @Test
+    fun `computeCalibratedMsPerSyllable uses median of valid clips and falls back when insufficient`() {
+        val fallback = AnchorTimeAligner.computeCalibratedMsPerSyllable(
+            listOf("Xin chào bạn" to 900L, "Hôm nay đẹp" to 900L),
+            minSamples = 3,
+        )
+        assertEquals(AnchorTimeAligner.MS_PER_SYLLABLE_NORMAL, fallback, 0.01)
+
+        // Each sample has 5 syllables, 0 punctuation, overhead 120ms:
+        // 1620ms -> 300ms/syl, 1670ms -> 310ms/syl, 3500ms (outlier clamped to 400ms/syl)
+        val calibrated = AnchorTimeAligner.computeCalibratedMsPerSyllable(
+            listOf(
+                "Một hai ba bốn năm" to 1_620L,
+                "Một hai ba bốn năm" to 1_670L,
+                "Một hai ba bốn năm" to 3_500L,
+            ),
+            minSamples = 3,
+        )
+        assertEquals(310.0, calibrated, 1.0)
+    }
+
+    @Test
+    fun `custom msPerSyllable adjusts estimated duration and overflow status`() {
+        val seg = DubSegment("1", 0, 0L, 1_500L, "测试", "Một hai ba bốn năm sáu")
+        val fastEval = AnchorTimeAligner.evaluateSegment(seg, nextActiveSegmentStartMs = 1_600L, maxSpeedCap = 1.25f, msPerSyllable = 150.0)
+        val slowEval = AnchorTimeAligner.evaluateSegment(seg, nextActiveSegmentStartMs = 1_600L, maxSpeedCap = 1.25f, msPerSyllable = 350.0)
+        assertEquals(DurationFitStatus.FITS, fastEval.fitStatus)
+        assertEquals(DurationFitStatus.OVERFLOW, slowEval.fitStatus)
+    }
 }

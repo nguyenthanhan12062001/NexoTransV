@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home -->
+    <string name="dubbing_home_subtitle">Offline video translation &amp; dubbing studio (&lt; 30 min)</string>
+    <string name="dubbing_home_settings_cd">App settings</string>
+    <string name="dubbing_home_create_cd">Create new project</string>
+    <string name="dubbing_home_create">New Project</string>
+    <string name="dubbing_home_importing">Reading video...</string>
+    <string name="dubbing_home_import_saf_cd">Choose from files</string>
+    <string name="dubbing_home_import_saf">Open from Files / SD card</string>
+    <string name="dubbing_home_source_lang_title">Source Language → Vietnamese</string>
+    <string name="dubbing_lang_coming_soon">%1$s (Soon)</string>
+    <string name="dubbing_model_status_cd">Model status</string>
+    <string name="dubbing_models_ready">All Offline Models Ready</string>
+    <string name="dubbing_models_missing">More Offline Models Needed</string>
+    <string name="dubbing_models_manage_cd">Manage models</string>
+    <string name="dubbing_models_manage">Manage Model Hub</string>
+    <string name="dubbing_home_bg_title">Background &amp; Notifications</string>
+    <string name="dubbing_home_battery_on">Battery: Unrestricted ✓</string>
+    <string name="dubbing_home_battery_off">Battery: Recommend disabling optimization</string>
+    <string name="dubbing_home_notif_on">Alerts: On ✓</string>
+    <string name="dubbing_home_notif_off">Alerts: Not granted</string>
+    <string name="dubbing_home_battery_cd">Unrestricted battery permission</string>
+    <string name="dubbing_home_battery_granted">Battery unrestricted</string>
+    <string name="dubbing_home_battery_request">Allow unrestricted battery</string>
+    <string name="dubbing_home_notif_cd">Enable result notifications</string>
+    <string name="dubbing_home_notif_request">Enable completion &amp; error alerts</string>
+    <string name="dubbing_home_recent_projects">Recent Projects (%1$d)</string>
+    <string name="dubbing_home_tap_to_open">Tap to open Timeline Studio</string>
+    <string name="dubbing_home_empty_cd">No projects</string>
+    <string name="dubbing_home_empty_title">No video projects yet</string>
+    <string name="dubbing_home_empty_desc">Tap \"New Project\" on the left to pick a video (up to 30 min).</string>
+    <string name="dubbing_home_delete_cd">Delete project</string>
+    <string name="dubbing_home_segment_count_cd">Segment count</string>
+    <string name="dubbing_home_segment_count">%1$d lines</string>
+
+    <!-- Stages -->
+    <string name="dubbing_stage_created">New</string>
+    <string name="dubbing_stage_analyzing">Analyzing</string>
+    <string name="dubbing_stage_review">Review ready</string>
+    <string name="dubbing_stage_dubbing">Dubbing</string>
+    <string name="dubbing_stage_completed">Completed</string>
+    <string name="dubbing_stage_failed">Failed</string>
+    <string name="dubbing_stage_cancelled">Cancelled</string>
+
+    <!-- Studio -->
+    <string name="dubbing_loading_project">Loading project...</string>
+    <string name="dubbing_back_cd">Back</string>
+    <string name="dubbing_audio_settings_cd">Audio and voice settings</string>
+    <string name="dubbing_speakers_glossary_cd">Speakers &amp; glossary</string>
+    <string name="dubbing_analyze_cd">Analyze and translate</string>
+    <string name="dubbing_analyze">Analyze &amp; Translate</string>
+    <string name="dubbing_retranslate">Re-translate</string>
+    <string name="dubbing_dub_export_cd">Dub and export</string>
+    <string name="dubbing_dub_export">Dub &amp; Export</string>
+    <string name="dubbing_redub">Re-dub</string>
+    <string name="dubbing_save_gallery_cd">Save to Gallery</string>
+    <string name="dubbing_share_video_cd">Share video</string>
+    <string name="dubbing_share_srt_cd">Share SRT subtitle</string>
+    <string name="dubbing_seek_back_cd">Seek back 5 seconds</string>
+    <string name="dubbing_play_pause_cd">Play or pause</string>
+    <string name="dubbing_seek_forward_cd">Seek forward 5 seconds</string>
+    <string name="dubbing_preview_original">Audio: Original</string>
+    <string name="dubbing_preview_ab_dubbed">A/B: Dubbed</string>
+    <string name="dubbing_preview_ab_original">A/B: Original</string>
+    <string name="dubbing_preview_live_overlay">Live Dub Preview</string>
+    <string name="dubbing_tab_detail">Selected Line</string>
+    <string name="dubbing_tab_all">All (%1$d)</string>
+    <string name="dubbing_inspector_empty_hint">Tap \"Analyze &amp; Translate\" above to extract speech and translate into Vietnamese.</string>
+    <string name="dubbing_edit_segment_cd">Edit line %1$d</string>
+    <string name="dubbing_segment_title">Line #%1$d (%2$.1fs)</string>
+    <string name="dubbing_source_prefix">Source: %1$s</string>
+    <string name="dubbing_edit_btn_cd">Edit translation</string>
+    <string name="dubbing_edit_btn">Edit</string>
+    <string name="dubbing_audition_cd">Preview TTS</string>
+    <string name="dubbing_unmute_cd">Unmute line</string>
+    <string name="dubbing_mute_cd">Mute line</string>
+    <string name="dubbing_fit_muted">Muted</string>
+    <string name="dubbing_fit_fits">Fits timing</string>
+    <string name="dubbing_fit_tight">Slightly long (auto speed-up)</string>
+    <string name="dubbing_fit_overflow">Too long (consider shortening)</string>
+    <string name="dubbing_audition_play_err">Unable to play preview clip.</string>
+    <string name="dubbing_studio_meta">%1$s → VI • %2$d lines • %3$s</string>
+
+    <!-- Dialogs -->
+    <string name="dubbing_dialog_edit_title">Edit line #%1$d (%2$s)</string>
+    <string name="dubbing_dialog_estimate">Est. speech: %1$.1fs / slot %2$.1fs</string>
+    <string name="dubbing_dialog_source_label">Original speech</string>
+    <string name="dubbing_dialog_translated_label">Vietnamese translation (used for TTS)</string>
+    <string name="dubbing_dialog_speaker_label">Speaker</string>
+    <string name="dubbing_dialog_mute_label">Mute this line (keep original audio)</string>
+    <string name="dubbing_dialog_audition">Preview</string>
+    <string name="dubbing_dialog_merge_cd">Merge with next line</string>
+    <string name="dubbing_dialog_merge">Merge next</string>
+    <string name="dubbing_cancel">Cancel</string>
+    <string name="dubbing_save_cd">Save translation</string>
+    <string name="dubbing_save_edit">Save Changes</string>
+    <string name="dubbing_apply">Apply</string>
+
+    <string name="dubbing_audio_title">Voice &amp; Audio Mixing Settings</string>
+    <string name="dubbing_audio_tts_label">Vietnamese TTS Engine</string>
+    <string name="dubbing_audio_ducking">Auto-ducking (lower background while speaking)</string>
+    <string name="dubbing_audio_gpu">Use Vulkan GPU (if supported)</string>
+    <string name="dubbing_audio_srt">Export matching .srt subtitle</string>
+    <string name="dubbing_audio_vocal_sep">Vocal separation (when model installed)</string>
+    <string name="dubbing_audio_diarization">Multi-speaker diarization</string>
+    <string name="dubbing_audio_ocr">Hardcoded subtitle OCR (when model installed)</string>
+    <string name="dubbing_audio_dub_vol">Dub voice volume: %1$d%%</string>
+    <string name="dubbing_audio_orig_vol">Original audio volume: %1$d%%</string>
+    <string name="dubbing_audio_speed_cap">Max speed-up for long lines: %1$.2fx</string>
+
+    <!-- Speaker & Glossary Dialog -->
+    <string name="dubbing_sg_title">Speakers &amp; Translation Glossary</string>
+    <string name="dubbing_sg_speakers_section">Per-speaker voice profiles</string>
+    <string name="dubbing_sg_speaker_id">Voice ID: %1$d</string>
+    <string name="dubbing_sg_speaker_default_tts">Project default</string>
+    <string name="dubbing_sg_add_speaker">Add speaker</string>
+    <string name="dubbing_sg_glossary_section">Glossary (enforced translations)</string>
+    <string name="dubbing_sg_glossary_empty">No glossary terms yet. Add proper names or domain terms for consistent translation.</string>
+    <string name="dubbing_sg_term_source">Source term</string>
+    <string name="dubbing_sg_term_target">Target term</string>
+    <string name="dubbing_sg_add_term">Add</string>
+    <string name="dubbing_sg_remove_cd">Remove term</string>
+
+    <!-- Pipeline Phases -->
+    <string name="dubbing_phase_extract">Step 1/3: Audio Extraction &amp; Waveform</string>
+    <string name="dubbing_phase_vocal_sep">Step 1.5: Vocal &amp; Accompaniment Separation</string>
+    <string name="dubbing_phase_vad_asr">Step 2/3: VAD &amp; Speech Recognition</string>
+    <string name="dubbing_phase_translate">Step 3/3: AI Translation to Vietnamese</string>
+    <string name="dubbing_phase_tts">Step 1/3: Vietnamese TTS Synthesis</string>
+    <string name="dubbing_phase_align">Step 2/3: Duration Alignment</string>
+    <string name="dubbing_phase_mux">Step 3/3: Audio Mix &amp; MP4 Remux</string>
+
+    <!-- Source Languages & TTS -->
+    <string name="dubbing_tts_piper">Piper VITS (Fast &amp; Light)</string>
+    <string name="dubbing_tts_vieneu">VieNeu-TTS Turbo 48kHz (Natural)</string>
+    <string name="dubbing_src_zh">Chinese (Mandarin)</string>
+    <string name="dubbing_src_yue">Cantonese</string>
+    <string name="dubbing_src_en">English</string>
+    <string name="dubbing_src_ja">Japanese</string>
+    <string name="dubbing_src_ko">Korean</string>
+    <string name="dubbing_src_th">Thai</string>
+
+    <!-- Messages -->
+    <string name="dubbing_msg_lang_planned">%1$s is planned for a future update.</string>
+    <string name="dubbing_msg_import_err">Unable to open selected video.</string>
+    <string name="dubbing_msg_deleted">Project deleted.</string>
+    <string name="dubbing_msg_delete_err">Failed to delete project.</string>
+    <string name="dubbing_msg_segment_saved">Segment translation updated.</string>
+    <string name="dubbing_msg_segment_save_err">Could not save segment edits.</string>
+    <string name="dubbing_msg_merged">Merged with next segment.</string>
+    <string name="dubbing_msg_merge_err">Unable to merge segments.</string>
+    <string name="dubbing_msg_audition_err">TTS preview unavailable.</string>
+    <string name="dubbing_msg_audio_saved">Audio &amp; TTS settings saved.</string>
+    <string name="dubbing_msg_audio_save_err">Failed to save settings.</string>
+    <string name="dubbing_msg_speaker_saved">Speaker voice profile updated.</string>
+    <string name="dubbing_msg_glossary_saved">Glossary saved.</string>
+    <string name="dubbing_msg_export_ok">Saved video to Gallery: %1$s</string>
+    <string name="dubbing_msg_export_err">Failed to save to Gallery.</string>
+    <string name="dubbing_msg_no_video">No dubbed video available to share yet.</string>
+    <string name="dubbing_msg_no_srt">No .srt subtitle file available yet.</string>
+    <string name="dubbing_msg_share_video_title">Share dubbed video</string>
+    <string name="dubbing_msg_share_srt_title">Share .srt subtitle</string>
+    <string name="dubbing_msg_need_phase1_models">Download VAD, ASR, and Translation models before analyzing.</string>
+    <string name="dubbing_msg_phase1_done">Translated %1$d lines. Review them on the timeline.</string>
+    <string name="dubbing_msg_phase1_err">Analysis failed.</string>
+    <string name="dubbing_msg_need_tts_model">Download at least one Vietnamese TTS voice first.</string>
+    <string name="dubbing_msg_phase2_done">Dubbing &amp; MP4 export completed!</string>
+    <string name="dubbing_msg_phase2_err">Dubbing failed.</string>
+
+    <!-- AppErrorCode translations (core errors translated at UI layer) -->
+    <string name="dubbing_err_model_missing">Required offline model is missing. Please download it in the Model Hub.</string>
+    <string name="dubbing_err_unsupported_duration">Video duration is not supported (max 30 minutes).</string>
+    <string name="dubbing_err_audio_extract">Failed to extract audio from source video.</string>
+    <string name="dubbing_err_native_engine">Native AI engine error during processing.</string>
+    <string name="dubbing_err_native_crash">The isolated AI process crashed and restarted automatically. Please try again.</string>
+    <string name="dubbing_err_translation">Offline AI translation failed.</string>
+    <string name="dubbing_err_export">Audio mixing or MP4 export failed.</string>
+    <string name="dubbing_err_storage">Device storage read/write error.</string>
+    <string name="dubbing_err_cancelled">Task cancelled.</string>
+</resources>

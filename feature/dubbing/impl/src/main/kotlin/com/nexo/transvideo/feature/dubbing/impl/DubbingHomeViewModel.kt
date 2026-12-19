@@ -33,7 +33,7 @@ sealed interface DubbingHomeUiEvent {
 
 sealed interface DubbingHomeEffect {
     data class OpenStudio(val projectId: String) : DubbingHomeEffect
-    data class ShowMessage(val message: String) : DubbingHomeEffect
+    data class ShowMessage(val text: DubbingUiText) : DubbingHomeEffect
 }
 
 class DubbingHomeViewModel(
@@ -94,7 +94,7 @@ class DubbingHomeViewModel(
                 if (!event.language.isReadyForMvp) {
                     _effects.trySend(
                         DubbingHomeEffect.ShowMessage(
-                            "${event.language.displayNameVi} đang ở khung mở rộng cho bản cập nhật sau."
+                            DubbingUiText.Resource(R.string.dubbing_msg_lang_planned, listOf(event.language.code.uppercase()))
                         )
                     )
                 }
@@ -114,7 +114,7 @@ class DubbingHomeViewModel(
                         _effects.trySend(DubbingHomeEffect.OpenStudio(created.id))
                     }.onFailure { err ->
                         _effects.trySend(
-                            DubbingHomeEffect.ShowMessage(err.message ?: "Không thể mở video đã chọn.")
+                            DubbingHomeEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_import_err))
                         )
                     }
                 }
@@ -123,11 +123,11 @@ class DubbingHomeViewModel(
                 viewModelScope.launch {
                     dubbingRepository.deleteProject(event.projectId)
                         .onSuccess {
-                            _effects.trySend(DubbingHomeEffect.ShowMessage("Đã xóa dự án."))
+                            _effects.trySend(DubbingHomeEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_deleted)))
                         }
                         .onFailure { err ->
                             _effects.trySend(
-                                DubbingHomeEffect.ShowMessage(err.message ?: "Lỗi xóa dự án.")
+                                DubbingHomeEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_delete_err))
                             )
                         }
                 }

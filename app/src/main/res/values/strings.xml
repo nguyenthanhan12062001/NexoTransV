@@ -18,4 +18,13 @@
     <string name="cd_seek_forward">Tua tới 5 giây</string>
     <string name="cd_audio_settings">Cài đặt âm lượng và giọng đọc</string>
     <string name="cd_delete_project">Xóa dự án</string>
+    <string name="settings_language_title">Ngôn ngữ ứng dụng</string>
+    <string name="settings_language_subtitle">Chọn ngôn ngữ hiển thị (Android 13+ áp dụng ngay):</string>
+    <string name="settings_language_system">Hệ thống</string>
+    <string name="settings_language_vi">Tiếng Việt</string>
+    <string name="settings_language_en">English</string>
+    <string name="studio_live_preview">Nghe thử trực tiếp</string>
+    <string name="studio_vocal_separation">Tách giọng khỏi nhạc nền</string>
+    <string name="studio_multi_speaker">Đa nhân vật</string>
+    <string name="studio_ocr_align">OCR phụ đề cứng</string>
 </resources>

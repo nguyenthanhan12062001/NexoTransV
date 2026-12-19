@@ -43,6 +43,7 @@ interface MediaProcessor {
         originalVolume: Float,
         autoDucking: Boolean,
         outputWavPath: String,
+        isAccompanimentStem: Boolean = false,
         onProgress: (Float) -> Unit = {},
     ): Result<String>
 
@@ -59,4 +60,24 @@ interface MediaProcessor {
     ): Result<String>
 
     fun cancel()
+}
+
+data class ExtractedSubtitleFrameCue(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+    val confidence: Float = 1.0f,
+)
+
+/**
+ * Contract for extracting hardcoded (burned-in) subtitles from video frames
+ * via an on-device OCR engine (e.g., ML Kit Text Recognition or PaddleOCR).
+ */
+interface HardcodedSubtitleOcrGateway {
+    val isAvailable: Boolean
+    suspend fun extractSubtitleCues(
+        videoUriString: String,
+        durationMs: Long,
+        onProgress: (Float) -> Unit = {},
+    ): Result<List<ExtractedSubtitleFrameCue>>
 }

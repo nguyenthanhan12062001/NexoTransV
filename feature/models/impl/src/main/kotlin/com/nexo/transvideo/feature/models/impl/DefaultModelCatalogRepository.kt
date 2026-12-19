@@ -21,8 +21,12 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -64,14 +68,23 @@ class DefaultModelCatalogRepository(
                         }
                     }
                     val installed = pack.files.all { spec ->
-                        val f = File(dir, spec.relativePath)
-                        if (!f.exists() || f.length() < spec.expectedMinBytes) {
-                            false
-                        } else if (!spec.fileName.endsWith(".json", ignoreCase = true) && looksLikeHtmlOrJson(f)) {
-                            f.delete()
-                            false
+                        val marker = spec.extractedMarkerPath
+                        if (marker != null) {
+                            val markerFile = File(dir, marker)
+                            markerFile.exists() && markerFile.length() > 0L && !looksLikeHtmlOrJson(markerFile)
                         } else {
-                            true
+                            val f = File(dir, spec.relativePath)
+                            if (!f.exists() || f.length() < spec.expectedMinBytes) {
+                                false
+                            } else if (spec.expectedExactBytes != null && f.length() != spec.expectedExactBytes) {
+                                f.delete()
+                                false
+                            } else if (!spec.fileName.endsWith(".json", ignoreCase = true) && looksLikeHtmlOrJson(f)) {
+                                f.delete()
+                                false
+                            } else {
+                                true
+                            }
                         }
                     }
                     pack.copy(
@@ -105,55 +118,124 @@ class DefaultModelCatalogRepository(
                 val targetFile = File(packDir, spec.relativePath)
                 targetFile.parentFile?.mkdirs()
                 val partFile = File(packDir, "${spec.relativePath}.part")
+                val existingBytes = if (partFile.exists() && partFile.length() > 0L) partFile.length() else 0L
 
-                val request = Request.Builder().url(spec.downloadUrl).build()
-                val call = client.newCall(request)
+                val reqBuilder = Request.Builder().url(spec.downloadUrl)
+                if (existingBytes > 0L) {
+                    reqBuilder.header("Range", "bytes=$existingBytes-")
+                }
+                val call = client.newCall(reqBuilder.build())
                 activeCalls[packId] = call
 
+                var expectedTotalBytes: Long? = null
+                var downloadedThisRequest = 0L
+                var serverContentLength = -1L
+
                 call.execute().use { response ->
-                    if (!response.isSuccessful) {
+                    if (response.code == 416 && existingBytes > 0L) {
+                        // Existing partial file may already be complete or mismatched; verify before restarting.
+                        expectedTotalBytes = parseTotalFromContentRange(response.header("Content-Range")) ?: existingBytes
+                    } else if (!response.isSuccessful) {
                         throw IllegalStateException("Lỗi tải ${spec.fileName}: HTTP ${response.code}")
-                    }
-                    val contentType = response.header("Content-Type")?.lowercase().orEmpty()
-                    if (!spec.fileName.endsWith(".json", ignoreCase = true) &&
-                        (contentType.contains("text/html") || contentType.contains("application/xhtml"))
-                    ) {
-                        throw IllegalStateException("Lỗi tải ${spec.fileName}: máy chủ trả về trang HTML thay vì file model.")
-                    }
-                    val body = response.body ?: throw IllegalStateException("Empty response body")
-                    val contentLen = body.contentLength()
-                    body.byteStream().use { input ->
-                        FileOutputStream(partFile).use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            var bytesCopied = 0L
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read == -1) break
-                                output.write(buffer, 0, read)
-                                bytesCopied += read
-                                val fileFrac = if (contentLen > 0L) {
-                                    (bytesCopied.toFloat() / contentLen.toFloat()).coerceIn(0f, 1f)
-                                } else 0.5f
-                                val overall = ((idx + fileFrac) / totalFiles.toFloat()).coerceIn(0f, 0.99f)
-                                updatePack(packId) { p -> p.copy(downloadProgress = overall) }
+                    } else {
+                        val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+                        if (!spec.fileName.endsWith(".json", ignoreCase = true) &&
+                            (contentType.contains("text/html") || contentType.contains("application/xhtml"))
+                        ) {
+                            partFile.delete()
+                            throw IllegalStateException("Lỗi tải ${spec.fileName}: máy chủ trả về trang HTML thay vì file model.")
+                        }
+                        val isResumed = response.code == 206 && existingBytes > 0L
+                        val startOffset = if (isResumed) existingBytes else 0L
+                        if (!isResumed && partFile.exists()) {
+                            partFile.delete()
+                        }
+
+                        val body = response.body ?: throw IllegalStateException("Empty response body")
+                        serverContentLength = body.contentLength()
+                        val totalFromRange = if (isResumed) {
+                            parseTotalFromContentRange(response.header("Content-Range"))
+                        } else null
+                        expectedTotalBytes = totalFromRange ?: if (serverContentLength > 0L) {
+                            startOffset + serverContentLength
+                        } else null
+
+                        body.byteStream().use { input ->
+                            FileOutputStream(partFile, isResumed).use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                var bytesCopied = startOffset
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read == -1) break
+                                    output.write(buffer, 0, read)
+                                    bytesCopied += read
+                                    downloadedThisRequest += read
+                                    val denom = expectedTotalBytes ?: -1L
+                                    val fileFrac = if (denom > 0L) {
+                                        (bytesCopied.toFloat() / denom.toFloat()).coerceIn(0f, 1f)
+                                    } else 0.5f
+                                    val overall = ((idx + fileFrac) / totalFiles.toFloat()).coerceIn(0f, 0.99f)
+                                    updatePack(packId) { p -> p.copy(downloadProgress = overall) }
+                                }
                             }
+                        }
+
+                        if (serverContentLength > 0L && downloadedThisRequest != serverContentLength) {
+                            partFile.delete()
+                            throw IllegalStateException(
+                                "File ${spec.fileName} tải thiếu dữ liệu ($downloadedThisRequest/$serverContentLength bytes)."
+                            )
                         }
                     }
                 }
 
-                if (partFile.length() < spec.expectedMinBytes) {
-                    val actualLen = partFile.length()
+                val actualLen = partFile.length()
+                if (actualLen < spec.expectedMinBytes) {
                     partFile.delete()
                     throw IllegalStateException("File ${spec.fileName} tải về chưa đầy đủ ($actualLen bytes).")
+                }
+                val expectedTotal = expectedTotalBytes
+                if (expectedTotal != null && expectedTotal > 0L && actualLen != expectedTotal) {
+                    partFile.delete()
+                    throw IllegalStateException(
+                        "File ${spec.fileName} sai kích thước ($actualLen/$expectedTotal bytes)."
+                    )
+                }
+                if (spec.expectedExactBytes != null && actualLen != spec.expectedExactBytes) {
+                    partFile.delete()
+                    throw IllegalStateException(
+                        "File ${spec.fileName} sai kích thước mong đợi ($actualLen/${spec.expectedExactBytes} bytes)."
+                    )
                 }
                 if (!spec.fileName.endsWith(".json", ignoreCase = true) && looksLikeHtmlOrJson(partFile)) {
                     partFile.delete()
                     throw IllegalStateException("File ${spec.fileName} tải về không hợp lệ (HTML/JSON).")
                 }
+                val expectedHash = spec.sha256?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                if (expectedHash != null) {
+                    val actualHash = computeSha256Hex(partFile)
+                    if (actualHash != expectedHash) {
+                        partFile.delete()
+                        throw IllegalStateException(
+                            "File ${spec.fileName} sai mã kiểm tra SHA-256 (tải bị hỏng)."
+                        )
+                    }
+                }
                 if (targetFile.exists()) targetFile.delete()
                 if (!partFile.renameTo(targetFile)) {
                     partFile.copyTo(targetFile, overwrite = true)
                     partFile.delete()
+                }
+                val marker = spec.extractedMarkerPath
+                if (marker != null && targetFile.name.endsWith(".tar.bz2", ignoreCase = true)) {
+                    extractTarBz2Archive(targetFile, packDir)
+                    val markerFile = File(packDir, marker)
+                    if (!markerFile.exists() || markerFile.length() == 0L) {
+                        targetFile.delete()
+                        throw IllegalStateException("Không tìm thấy file $marker sau khi giải nén ${spec.fileName}.")
+                    }
+                    // Drop compressed archive after verified extraction to save device storage.
+                    targetFile.delete()
                 }
             }
         }
@@ -288,6 +370,47 @@ class DefaultModelCatalogRepository(
             }
         }
 
+    override suspend fun resolveVocalSeparatorModel(): Result<String> =
+        withContext(dispatchers.io) {
+            refreshState()
+            val pack = _modelPacks.value.firstOrNull {
+                it.category == ModelCategory.VOCAL_SEPARATION && it.installState == ModelInstallState.INSTALLED
+            } ?: return@withContext Result.failure(
+                IllegalStateException("Chưa cài model tách giọng/nhạc nền ONNX.")
+            )
+            val dir = File(modelsRootDir, pack.id)
+            val marker = pack.files.firstNotNullOfOrNull { it.extractedMarkerPath }
+            val resolved = if (marker != null) File(dir, marker) else File(dir, pack.files.first().relativePath)
+            if (resolved.exists()) {
+                Result.success(resolved.absolutePath)
+            } else {
+                Result.failure(IllegalStateException("Thiếu file model tách giọng/nhạc nền: ${resolved.name}"))
+            }
+        }
+
+    override suspend fun resolveDiarizationModels(): Result<Pair<String, String>> =
+        withContext(dispatchers.io) {
+            refreshState()
+            val pack = _modelPacks.value.firstOrNull {
+                it.category == ModelCategory.DIARIZATION && it.installState == ModelInstallState.INSTALLED
+            } ?: return@withContext Result.failure(
+                IllegalStateException("Chưa cài model phân tách người nói (segmentation + embedding).")
+            )
+            val dir = File(modelsRootDir, pack.id)
+            val segSpec = pack.files.getOrNull(0)
+            val embSpec = pack.files.getOrNull(1)
+            if (segSpec == null || embSpec == null) {
+                return@withContext Result.failure(IllegalStateException("Gói diarization thiếu cấu hình file."))
+            }
+            val segFile = File(dir, segSpec.extractedMarkerPath ?: segSpec.relativePath)
+            val embFile = File(dir, embSpec.extractedMarkerPath ?: embSpec.relativePath)
+            if (segFile.exists() && embFile.exists()) {
+                Result.success(segFile.absolutePath to embFile.absolutePath)
+            } else {
+                Result.failure(IllegalStateException("Thiếu file segmentation/embedding cho diarization."))
+            }
+        }
+
     private fun updatePack(packId: String, transform: (ModelPack) -> ModelPack) {
         _modelPacks.update { list -> list.map { if (it.id == packId) transform(it) else it } }
     }
@@ -352,6 +475,73 @@ class DefaultModelCatalogRepository(
                 }
             }
             return false
+        }
+
+        fun parseTotalFromContentRange(header: String?): Long? {
+            if (header.isNullOrBlank()) return null
+            val slash = header.lastIndexOf('/')
+            if (slash < 0 || slash + 1 >= header.length) return null
+            val totalStr = header.substring(slash + 1).trim()
+            if (totalStr == "*") return null
+            return totalStr.toLongOrNull()
+        }
+
+        fun computeSha256Hex(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buf)
+                    if (read == -1) break
+                    digest.update(buf, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        /**
+         * Safely extracts a .tar.bz2 archive into [destDir] with Zip-Slip path-traversal protection.
+         * Symlinks, hard links, and entries escaping [destDir] are rejected immediately.
+         */
+        fun extractTarBz2Archive(archiveFile: File, destDir: File) {
+            destDir.mkdirs()
+            val destCanonical = destDir.canonicalFile.path + File.separator
+            archiveFile.inputStream().use { fis ->
+                BufferedInputStream(fis).use { bis ->
+                    BZip2CompressorInputStream(bis, true).use { bzis ->
+                        TarArchiveInputStream(bzis).use { tis ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                @Suppress("DEPRECATION")
+                                val entry = tis.nextTarEntry ?: break
+                                if (entry.isSymbolicLink || entry.isLink) {
+                                    continue
+                                }
+                                val entryName = entry.name.trimStart('/')
+                                if (entryName.isEmpty() || entryName.contains("..")) {
+                                    throw SecurityException("Đường dẫn lưu trữ không an toàn: ${entry.name}")
+                                }
+                                val outFile = File(destDir, entryName).canonicalFile
+                                if (!outFile.path.startsWith(destCanonical) && outFile.path != destDir.canonicalPath) {
+                                    throw SecurityException("Phát hiện đường dẫn thoát thư mục (Zip-Slip): ${entry.name}")
+                                }
+                                if (entry.isDirectory) {
+                                    outFile.mkdirs()
+                                } else {
+                                    outFile.parentFile?.mkdirs()
+                                    FileOutputStream(outFile).use { fos ->
+                                        while (true) {
+                                            val read = tis.read(buf)
+                                            if (read == -1) break
+                                            fos.write(buf, 0, read)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

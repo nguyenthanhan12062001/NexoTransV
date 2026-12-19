@@ -24,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+@Config(sdk = [36], qualifiers = "vi-w960dp-h540dp-land")
 class SettingsScreenRobolectricTest {
 
     @get:Rule

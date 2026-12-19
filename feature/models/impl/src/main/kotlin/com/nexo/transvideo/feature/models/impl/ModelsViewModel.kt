@@ -1,5 +1,6 @@
 package com.nexo.transvideo.feature.models.impl
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nexo.transvideo.core.model.HardwareCapability
@@ -33,6 +34,7 @@ sealed interface ModelsUiEvent {
 }
 
 sealed interface ModelsEffect {
+    data class ShowResourceMessage(@StringRes val resId: Int) : ModelsEffect
     data class ShowMessage(val message: String) : ModelsEffect
 }
 
@@ -76,10 +78,15 @@ class ModelsViewModel(
                 viewModelScope.launch {
                     val res = repository.downloadPack(event.packId)
                     res.onFailure { err ->
-                        _effects.trySend(ModelsEffect.ShowMessage(err.message ?: "Lỗi tải model"))
+                        val msg = err.message
+                        if (!msg.isNullOrBlank()) {
+                            _effects.trySend(ModelsEffect.ShowMessage(msg))
+                        } else {
+                            _effects.trySend(ModelsEffect.ShowResourceMessage(R.string.models_msg_download_err))
+                        }
                     }
                     res.onSuccess {
-                        _effects.trySend(ModelsEffect.ShowMessage("Đã cài đặt model thành công."))
+                        _effects.trySend(ModelsEffect.ShowResourceMessage(R.string.models_msg_install_ok))
                     }
                 }
             }
@@ -89,7 +96,7 @@ class ModelsViewModel(
             is ModelsUiEvent.DeletePack -> {
                 viewModelScope.launch {
                     repository.deletePack(event.packId)
-                    _effects.trySend(ModelsEffect.ShowMessage("Đã xóa gói model khỏi máy."))
+                    _effects.trySend(ModelsEffect.ShowResourceMessage(R.string.models_msg_delete_ok))
                 }
             }
             ModelsUiEvent.Refresh -> {

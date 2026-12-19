@@ -1,0 +1,170 @@
+package com.nexo.transvideo.core.speech.ipc
+
+import com.nexo.transvideo.core.model.HardwareCapability
+import com.nexo.transvideo.core.speech.HardwareProbeGateway
+import com.nexo.transvideo.core.speech.NativeLlmTranslationGateway
+import com.nexo.transvideo.core.speech.NativeTranslateRequest
+import com.nexo.transvideo.core.speech.RecognizedSpeechSegment
+import com.nexo.transvideo.core.speech.TtsEngine
+import com.nexo.transvideo.core.speech.TtsSynthesisResult
+import com.nexo.transvideo.core.speech.TtsSynthesizeRequest
+import com.nexo.transvideo.core.speech.VadAsrEngine
+import com.nexo.transvideo.core.speech.VadAsrRequest
+import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicLong
+
+private val workerJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+class RemoteHardwareProbeGateway(
+    private val client: NativeWorkerClient,
+) : HardwareProbeGateway {
+    override suspend fun probe(): Result<HardwareCapability> {
+        return client.execute(
+            command = NativeWorkerProtocol.MSG_PROBE_HARDWARE,
+            payloadJson = "{}",
+        ).mapCatching { raw ->
+            val dto = workerJson.decodeFromString(WorkerHardwareResult.serializer(), raw)
+            HardwareCapability(
+                totalCores = dto.totalCores,
+                bigCores = dto.bigCores,
+                recommendedThreads = dto.recommendedThreads,
+                gpuSupported = dto.gpuSupported,
+                gpuName = dto.gpuName,
+                vulkanVersion = dto.vulkanVersion,
+            )
+        }
+    }
+}
+
+class RemoteVadAsrEngine(
+    private val client: NativeWorkerClient,
+) : VadAsrEngine {
+    private val activeRequestId = AtomicLong(-1L)
+
+    override suspend fun transcribe(request: VadAsrRequest): Result<List<RecognizedSpeechSegment>> {
+        val payload = workerJson.encodeToString(
+            WorkerVadAsrPayload.serializer(),
+            WorkerVadAsrPayload(
+                vadModelPath = request.vadModelPath,
+                asrModelPath = request.asrModelPath,
+                tokensPath = request.tokensPath,
+                modelKind = request.modelKind,
+                sourceLanguageCode = request.sourceLanguage.code,
+                pcm16MonoPath = request.pcm16MonoPath,
+                sampleRate = request.sampleRate,
+                numThreads = request.numThreads,
+            ),
+        )
+        return try {
+            client.execute(
+                command = NativeWorkerProtocol.MSG_RUN_VAD_ASR,
+                payloadJson = payload,
+                onRequestIdAssigned = { activeRequestId.set(it) },
+            ).mapCatching { raw ->
+                val dto = workerJson.decodeFromString(WorkerAsrSegmentsResult.serializer(), raw)
+                dto.segments.map { RecognizedSpeechSegment(it.startMs, it.endMs, it.text) }
+            }
+        } finally {
+            activeRequestId.set(-1L)
+        }
+    }
+
+    override fun cancel() {
+        val id = activeRequestId.get()
+        if (id > 0L) client.cancel(id)
+    }
+}
+
+class RemoteLlmTranslationGateway(
+    private val client: NativeWorkerClient,
+) : NativeLlmTranslationGateway {
+    private val activeRequestId = AtomicLong(-1L)
+
+    override suspend fun translateBatch(request: NativeTranslateRequest): Result<List<String>> {
+        if (request.sourceTexts.isEmpty()) return Result.success(emptyList())
+        val payload = workerJson.encodeToString(
+            WorkerTranslatePayload.serializer(),
+            WorkerTranslatePayload(
+                modelPath = request.modelPath,
+                sourceLanguageCode = request.sourceLanguage.code,
+                targetLanguageName = request.targetLanguageName,
+                sourceTexts = request.sourceTexts,
+                numThreads = request.numThreads,
+                useGpu = request.useGpu,
+            ),
+        )
+        return try {
+            client.execute(
+                command = NativeWorkerProtocol.MSG_TRANSLATE_BATCH,
+                payloadJson = payload,
+                onRequestIdAssigned = { activeRequestId.set(it) },
+            ).mapCatching { raw ->
+                workerJson.decodeFromString(WorkerTranslateResult.serializer(), raw).translations
+            }
+        } finally {
+            activeRequestId.set(-1L)
+        }
+    }
+
+    override fun cancel() {
+        val id = activeRequestId.get()
+        if (id > 0L) client.cancel(id)
+    }
+}
+
+class RemoteTtsEngine(
+    private val client: NativeWorkerClient,
+) : TtsEngine {
+    private val activeRequestId = AtomicLong(-1L)
+
+    override suspend fun synthesizeToWave(request: TtsSynthesizeRequest): Result<TtsSynthesisResult> {
+        val p = request.modelPaths
+        val payload = workerJson.encodeToString(
+            WorkerTtsPayload.serializer(),
+            WorkerTtsPayload(
+                engineKindName = p.engineKind.name,
+                modelDir = p.modelDir,
+                modelFile = p.modelFile,
+                tokensFile = p.tokensFile,
+                lexiconFile = p.lexiconFile,
+                voicesFile = p.voicesFile,
+                espeakDataDir = p.espeakDataDir,
+                codecFile = p.codecFile,
+                text = request.text,
+                outputWavPath = request.outputWavPath,
+                speed = request.speed,
+                noiseScale = request.noiseScale,
+                speakerId = request.speakerId,
+                referenceAudioPath = request.referenceAudioPath,
+                numThreads = request.numThreads,
+                useGpu = request.useGpu,
+            ),
+        )
+        return try {
+            client.execute(
+                command = NativeWorkerProtocol.MSG_TTS_SYNTHESIZE,
+                payloadJson = payload,
+                onRequestIdAssigned = { activeRequestId.set(it) },
+            ).mapCatching { raw ->
+                val dto = workerJson.decodeFromString(WorkerTtsResult.serializer(), raw)
+                TtsSynthesisResult(
+                    wavPath = dto.wavPath,
+                    sampleRate = dto.sampleRate,
+                    durationMs = dto.durationMs,
+                    activeBackend = dto.activeBackend,
+                )
+            }
+        } finally {
+            activeRequestId.set(-1L)
+        }
+    }
+
+    override fun cancel() {
+        val id = activeRequestId.get()
+        if (id > 0L) client.cancel(id)
+    }
+
+    override fun release() {
+        client.releaseTtsModel()
+    }
+}

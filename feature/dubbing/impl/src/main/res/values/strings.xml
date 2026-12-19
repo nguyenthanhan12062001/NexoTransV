@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home -->
+    <string name="dubbing_home_subtitle">Studio dịch &amp; lồng tiếng video Offline (&lt; 30 phút)</string>
+    <string name="dubbing_home_settings_cd">Cài đặt ứng dụng</string>
+    <string name="dubbing_home_create_cd">Tạo dự án mới</string>
+    <string name="dubbing_home_create">Tạo dự án mới</string>
+    <string name="dubbing_home_importing">Đang đọc video...</string>
+    <string name="dubbing_home_import_saf_cd">Chọn từ tệp</string>
+    <string name="dubbing_home_import_saf">Mở từ Tệp / Thẻ nhớ</string>
+    <string name="dubbing_home_source_lang_title">Ngôn ngữ nguồn → Tiếng Việt</string>
+    <string name="dubbing_lang_coming_soon">%1$s (Sắp có)</string>
+    <string name="dubbing_model_status_cd">Trạng thái Model</string>
+    <string name="dubbing_models_ready">Đủ bộ Model Offline</string>
+    <string name="dubbing_models_missing">Cần tải thêm Model Offline</string>
+    <string name="dubbing_models_manage_cd">Quản lý Model</string>
+    <string name="dubbing_models_manage">Quản lý Kho Model</string>
+    <string name="dubbing_home_bg_title">Chạy nền &amp; Thông báo</string>
+    <string name="dubbing_home_battery_on">Pin: Đã tắt tối ưu ✓</string>
+    <string name="dubbing_home_battery_off">Pin: Nên tắt tối ưu pin</string>
+    <string name="dubbing_home_notif_on">Thông báo: Bật ✓</string>
+    <string name="dubbing_home_notif_off">Thông báo: Chưa cấp</string>
+    <string name="dubbing_home_battery_cd">Quyền không tối ưu pin</string>
+    <string name="dubbing_home_battery_granted">Đã tắt tối ưu pin</string>
+    <string name="dubbing_home_battery_request">Xin quyền Không tối ưu pin</string>
+    <string name="dubbing_home_notif_cd">Bật thông báo kết quả</string>
+    <string name="dubbing_home_notif_request">Bật thông báo hoàn tất / lỗi</string>
+    <string name="dubbing_home_recent_projects">Dự án gần đây (%1$d)</string>
+    <string name="dubbing_home_tap_to_open">Chạm để mở Timeline Studio</string>
+    <string name="dubbing_home_empty_cd">Chưa có dự án</string>
+    <string name="dubbing_home_empty_title">Chưa có dự án video nào</string>
+    <string name="dubbing_home_empty_desc">Nhấn \"Tạo dự án mới\" bên trái để chọn video (tối đa 30 phút).</string>
+    <string name="dubbing_home_delete_cd">Xóa dự án</string>
+    <string name="dubbing_home_segment_count_cd">Số câu thoại</string>
+    <string name="dubbing_home_segment_count">%1$d câu</string>
+
+    <!-- Stages -->
+    <string name="dubbing_stage_created">Mới tạo</string>
+    <string name="dubbing_stage_analyzing">Đang phân tích</string>
+    <string name="dubbing_stage_review">Sửa bản dịch</string>
+    <string name="dubbing_stage_dubbing">Đang lồng tiếng</string>
+    <string name="dubbing_stage_completed">Đã lồng tiếng</string>
+    <string name="dubbing_stage_failed">Lỗi xử lý</string>
+    <string name="dubbing_stage_cancelled">Đã hủy</string>
+
+    <!-- Studio -->
+    <string name="dubbing_loading_project">Đang tải dự án...</string>
+    <string name="dubbing_back_cd">Quay lại</string>
+    <string name="dubbing_audio_settings_cd">Cài đặt âm lượng và giọng đọc</string>
+    <string name="dubbing_speakers_glossary_cd">Nhân vật &amp; từ điển thuật ngữ</string>
+    <string name="dubbing_analyze_cd">Phân tích và dịch</string>
+    <string name="dubbing_analyze">Phân tích &amp; Dịch</string>
+    <string name="dubbing_retranslate">Dịch lại</string>
+    <string name="dubbing_dub_export_cd">Lồng tiếng và xuất</string>
+    <string name="dubbing_dub_export">Lồng tiếng &amp; Xuất</string>
+    <string name="dubbing_redub">Lồng tiếng lại</string>
+    <string name="dubbing_save_gallery_cd">Lưu vào Thư viện</string>
+    <string name="dubbing_share_video_cd">Chia sẻ video</string>
+    <string name="dubbing_share_srt_cd">Chia sẻ phụ đề SRT</string>
+    <string name="dubbing_seek_back_cd">Tua lùi 5 giây</string>
+    <string name="dubbing_play_pause_cd">Phát hoặc tạm dừng</string>
+    <string name="dubbing_seek_forward_cd">Tua tới 5 giây</string>
+    <string name="dubbing_preview_original">Âm thanh: Gốc</string>
+    <string name="dubbing_preview_ab_dubbed">A/B: Lồng tiếng</string>
+    <string name="dubbing_preview_ab_original">A/B: Tiếng gốc</string>
+    <string name="dubbing_preview_live_overlay">Xem trước trực tiếp</string>
+    <string name="dubbing_tab_detail">Câu đang chọn</string>
+    <string name="dubbing_tab_all">Tất cả (%1$d)</string>
+    <string name="dubbing_inspector_empty_hint">Nhấn \"Phân tích &amp; Dịch\" ở góc trên để tách lời thoại và dịch sang Tiếng Việt.</string>
+    <string name="dubbing_edit_segment_cd">Sửa câu %1$d</string>
+    <string name="dubbing_segment_title">Câu #%1$d (%2$.1fs)</string>
+    <string name="dubbing_source_prefix">Gốc: %1$s</string>
+    <string name="dubbing_edit_btn_cd">Sửa bản dịch</string>
+    <string name="dubbing_edit_btn">Sửa dịch</string>
+    <string name="dubbing_audition_cd">Nghe thử TTS</string>
+    <string name="dubbing_unmute_cd">Bật lại câu thoại</string>
+    <string name="dubbing_mute_cd">Tắt tiếng câu thoại</string>
+    <string name="dubbing_fit_muted">Đang tắt tiếng</string>
+    <string name="dubbing_fit_fits">Vừa khung thời gian</string>
+    <string name="dubbing_fit_tight">Hơi dài (tự tăng tốc nhẹ)</string>
+    <string name="dubbing_fit_overflow">Quá dài (nên rút gọn câu)</string>
+    <string name="dubbing_audition_play_err">Không phát được file nghe thử.</string>
+    <string name="dubbing_studio_meta">%1$s → VI • %2$d câu • %3$s</string>
+
+    <!-- Dialogs -->
+    <string name="dubbing_dialog_edit_title">Chỉnh sửa câu #%1$d (%2$s)</string>
+    <string name="dubbing_dialog_estimate">Ước tính đọc: %1$.1fs / khung %2$.1fs</string>
+    <string name="dubbing_dialog_source_label">Lời thoại gốc</string>
+    <string name="dubbing_dialog_translated_label">Bản dịch Tiếng Việt (dùng để đọc TTS)</string>
+    <string name="dubbing_dialog_speaker_label">Nhân vật nói</string>
+    <string name="dubbing_dialog_mute_label">Tắt tiếng câu này (giữ âm thanh gốc)</string>
+    <string name="dubbing_dialog_audition">Nghe thử</string>
+    <string name="dubbing_dialog_merge_cd">Gộp câu kế tiếp</string>
+    <string name="dubbing_dialog_merge">Gộp câu sau</string>
+    <string name="dubbing_cancel">Hủy</string>
+    <string name="dubbing_save_cd">Lưu bản dịch</string>
+    <string name="dubbing_save_edit">Lưu chỉnh sửa</string>
+    <string name="dubbing_apply">Áp dụng</string>
+
+    <string name="dubbing_audio_title">Cài đặt Giọng đọc &amp; Trộn âm thanh</string>
+    <string name="dubbing_audio_tts_label">Bộ tổng hợp giọng nói Việt (TTS)</string>
+    <string name="dubbing_audio_ducking">Auto-Ducking (tự nhỏ nhạc nền khi đọc)</string>
+    <string name="dubbing_audio_gpu">Dùng GPU Vulkan (nếu máy hỗ trợ)</string>
+    <string name="dubbing_audio_srt">Xuất kèm tệp phụ đề .srt</string>
+    <string name="dubbing_audio_vocal_sep">Tách giọng &amp; nhạc nền (nếu có model)</string>
+    <string name="dubbing_audio_diarization">Tự nhận diện nhiều người nói</string>
+    <string name="dubbing_audio_ocr">Đọc phụ đề cứng OCR (nếu có model)</string>
+    <string name="dubbing_audio_dub_vol">Âm lượng giọng lồng tiếng: %1$d%%</string>
+    <string name="dubbing_audio_orig_vol">Âm lượng tiếng gốc (nền): %1$d%%</string>
+    <string name="dubbing_audio_speed_cap">Tốc độ tua tối đa khi câu dài: %1$.2fx</string>
+
+    <!-- Speaker & Glossary Dialog -->
+    <string name="dubbing_sg_title">Nhân vật &amp; Từ điển dịch thuật</string>
+    <string name="dubbing_sg_speakers_section">Hồ sơ giọng từng nhân vật</string>
+    <string name="dubbing_sg_speaker_id">Mã giọng (ID): %1$d</string>
+    <string name="dubbing_sg_speaker_default_tts">Mặc định dự án</string>
+    <string name="dubbing_sg_add_speaker">Thêm nhân vật</string>
+    <string name="dubbing_sg_glossary_section">Từ điển thuật ngữ (bắt buộc dịch đúng)</string>
+    <string name="dubbing_sg_glossary_empty">Chưa có thuật ngữ nào. Thêm tên riêng hoặc từ chuyên ngành để AI dịch nhất quán.</string>
+    <string name="dubbing_sg_term_source">Từ gốc</string>
+    <string name="dubbing_sg_term_target">Dịch sang</string>
+    <string name="dubbing_sg_add_term">Thêm</string>
+    <string name="dubbing_sg_remove_cd">Xóa thuật ngữ</string>
+
+    <!-- Pipeline Phases -->
+    <string name="dubbing_phase_extract">Bước 1/3: Tách âm thanh &amp; Waveform</string>
+    <string name="dubbing_phase_vocal_sep">Bước 1.5: Tách giọng &amp; Nhạc nền</string>
+    <string name="dubbing_phase_vad_asr">Bước 2/3: Tách thoại &amp; Nhận dạng giọng nói</string>
+    <string name="dubbing_phase_translate">Bước 3/3: AI Dịch sang Tiếng Việt</string>
+    <string name="dubbing_phase_tts">Bước 1/3: Tổng hợp giọng Việt (TTS)</string>
+    <string name="dubbing_phase_align">Bước 2/3: Căn chỉnh thời lượng</string>
+    <string name="dubbing_phase_mux">Bước 3/3: Trộn âm &amp; Đóng gói MP4</string>
+
+    <!-- Source Languages & TTS -->
+    <string name="dubbing_tts_piper">Piper VITS (Nhanh &amp; Nhẹ)</string>
+    <string name="dubbing_tts_vieneu">VieNeu-TTS Turbo 48kHz (Tự nhiên)</string>
+    <string name="dubbing_src_zh">Tiếng Trung (Phổ thông)</string>
+    <string name="dubbing_src_yue">Tiếng Quảng Đông</string>
+    <string name="dubbing_src_en">Tiếng Anh</string>
+    <string name="dubbing_src_ja">Tiếng Nhật</string>
+    <string name="dubbing_src_ko">Tiếng Hàn</string>
+    <string name="dubbing_src_th">Tiếng Thái</string>
+
+    <!-- Messages -->
+    <string name="dubbing_msg_lang_planned">%1$s đang ở khung mở rộng cho bản cập nhật sau.</string>
+    <string name="dubbing_msg_import_err">Không thể mở video đã chọn.</string>
+    <string name="dubbing_msg_deleted">Đã xóa dự án.</string>
+    <string name="dubbing_msg_delete_err">Lỗi xóa dự án.</string>
+    <string name="dubbing_msg_segment_saved">Đã cập nhật bản dịch câu thoại.</string>
+    <string name="dubbing_msg_segment_save_err">Không lưu được chỉnh sửa.</string>
+    <string name="dubbing_msg_merged">Đã gộp với câu kế tiếp.</string>
+    <string name="dubbing_msg_merge_err">Không thể gộp câu.</string>
+    <string name="dubbing_msg_audition_err">Chưa thể nghe thử TTS.</string>
+    <string name="dubbing_msg_audio_saved">Đã lưu cấu hình âm thanh &amp; TTS.</string>
+    <string name="dubbing_msg_audio_save_err">Lỗi lưu cấu hình.</string>
+    <string name="dubbing_msg_speaker_saved">Đã cập nhật hồ sơ giọng nhân vật.</string>
+    <string name="dubbing_msg_glossary_saved">Đã lưu từ điển thuật ngữ.</string>
+    <string name="dubbing_msg_export_ok">Đã lưu video vào Thư viện: %1$s</string>
+    <string name="dubbing_msg_export_err">Lỗi lưu vào Thư viện.</string>
+    <string name="dubbing_msg_no_video">Chưa có video lồng tiếng để chia sẻ.</string>
+    <string name="dubbing_msg_no_srt">Chưa có tệp phụ đề .srt.</string>
+    <string name="dubbing_msg_share_video_title">Chia sẻ video đã lồng tiếng</string>
+    <string name="dubbing_msg_share_srt_title">Chia sẻ phụ đề .srt</string>
+    <string name="dubbing_msg_need_phase1_models">Cần tải đủ VAD, ASR và AI Dịch trước khi phân tích.</string>
+    <string name="dubbing_msg_phase1_done">Đã dịch xong %1$d câu. Hãy kiểm tra trên Timeline.</string>
+    <string name="dubbing_msg_phase1_err">Phân tích thất bại.</string>
+    <string name="dubbing_msg_need_tts_model">Cần tải ít nhất 1 giọng đọc Tiếng Việt (TTS) trước.</string>
+    <string name="dubbing_msg_phase2_done">Đã lồng tiếng &amp; xuất video hoàn tất!</string>
+    <string name="dubbing_msg_phase2_err">Lồng tiếng thất bại.</string>
+
+    <!-- AppErrorCode translations (core errors translated at UI layer) -->
+    <string name="dubbing_err_model_missing">Thiếu model offline cần thiết. Vui lòng tải thêm trong Kho Model.</string>
+    <string name="dubbing_err_unsupported_duration">Thời lượng video không được hỗ trợ (tối đa 30 phút).</string>
+    <string name="dubbing_err_audio_extract">Không thể tách âm thanh từ video gốc.</string>
+    <string name="dubbing_err_native_engine">Lỗi bộ máy AI native khi xử lý.</string>
+    <string name="dubbing_err_native_crash">Tiến trình AI native gặp sự cố và đã tự khởi động lại. Vui lòng thử lại.</string>
+    <string name="dubbing_err_translation">Lỗi khi dịch lời thoại bằng AI offline.</string>
+    <string name="dubbing_err_export">Lỗi trộn âm hoặc xuất video MP4.</string>
+    <string name="dubbing_err_storage">Lỗi đọc/ghi bộ nhớ thiết bị.</string>
+    <string name="dubbing_err_cancelled">Đã hủy tác vụ.</string>
+</resources>

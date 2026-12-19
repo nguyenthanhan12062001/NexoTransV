@@ -114,4 +114,46 @@ bool translateBatchWithLlama(
     std::vector<std::string>& outTranslations,
     std::string& outError);
 
+struct DiarizationConfig {
+    std::string segmentation_model_path;
+    std::string embedding_model_path;
+    std::string pcm16_mono_path;
+    int32_t sample_rate = 16000;
+    int32_t num_threads = 4;
+    int32_t num_clusters = -1;
+    float clustering_threshold = 0.5f;
+    const std::atomic<bool>* external_cancelled = nullptr;
+};
+
+struct SpeakerTurnResult {
+    int64_t start_ms = 0;
+    int64_t end_ms = 0;
+    std::string speaker_label;
+};
+
+struct SourceSeparationConfig {
+    std::string vocals_model_path;
+    std::string accompaniment_model_path;
+    std::string input_wav_path;
+    std::string output_dir;
+    int32_t num_threads = 4;
+    const std::atomic<bool>* external_cancelled = nullptr;
+};
+
+struct SourceSeparationResult {
+    std::string vocals_wav_path;
+    std::string accompaniment_wav_path;
+    std::string backend_label;
+};
+
+bool runSherpaDiarization(
+    const DiarizationConfig& config,
+    std::vector<SpeakerTurnResult>& outTurns,
+    std::string& outError);
+
+bool runSherpaSourceSeparation(
+    const SourceSeparationConfig& config,
+    SourceSeparationResult& outResult,
+    std::string& outError);
+
 }  // namespace nexo::tts

@@ -1,9 +1,11 @@
 package com.nexo.transvideo.feature.dubbing.api
 
 import com.nexo.transvideo.core.model.DubbingAudioConfig
+import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.SourceLanguage
+import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -37,6 +39,22 @@ interface DubbingRepository {
         translatedText: String,
         isMuted: Boolean,
     ): Result<DubbingProject>
+
+    suspend fun updateSegmentSpeaker(
+        projectId: String,
+        segmentId: String,
+        speakerLabel: String,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun updateSpeakerVoiceProfile(
+        projectId: String,
+        profile: SpeakerVoiceProfile,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun updateGlossary(
+        projectId: String,
+        glossary: List<DubbingGlossaryEntry>,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
 
     suspend fun mergeWithNextSegment(projectId: String, segmentId: String): Result<DubbingProject>
 

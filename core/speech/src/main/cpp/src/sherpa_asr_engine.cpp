@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -668,6 +669,12 @@ bool runSherpaVadAsr(
     }
 
     const int32_t sampleRate = config.sample_rate > 0 ? config.sample_rate : 16000;
+    struct stat pcmStat{};
+    if (stat(config.pcm16_mono_path.c_str(), &pcmStat) != 0 || pcmStat.st_size < static_cast<off_t>(sampleRate / 2)) {
+        outError = "Decoded 16kHz PCM audio file is too short or unreadable: " + config.pcm16_mono_path;
+        return false;
+    }
+
     const int32_t threads = std::clamp(config.num_threads, 1, 6);
     constexpr int32_t kWindowSize = 512;
     const float threshold = std::clamp(config.vad_threshold, 0.1f, 0.95f);
@@ -675,8 +682,19 @@ bool runSherpaVadAsr(
         std::clamp(config.min_silence_sec, 0.1f, 2.0f) * static_cast<float>(sampleRate));
     const size_t minSpeechSamples = static_cast<size_t>(
         std::clamp(config.min_speech_sec, 0.1f, 1.5f) * static_cast<float>(sampleRate));
-    const size_t maxSpeechSamples = static_cast<size_t>(20) * static_cast<size_t>(sampleRate);
+    // Split long continuous speech at natural dips instead of feeding 20s blobs into SenseVoice.
+    const size_t softMaxSpeechSamples = static_cast<size_t>(8) * static_cast<size_t>(sampleRate);
+    const size_t hardMaxSpeechSamples = static_cast<size_t>(12) * static_cast<size_t>(sampleRate);
     constexpr size_t kPreRollFrames = 4;  // ~128 ms pre-roll so word onsets are preserved.
+
+    auto normalizeSenseVoiceLang = [](const std::string& raw) -> std::string {
+        const std::string lower = toLowerAscii(raw);
+        if (lower == "zh" || lower == "en" || lower == "ja" || lower == "ko" || lower == "yue" || lower == "auto") {
+            return lower;
+        }
+        return "auto";
+    };
+    const std::string senseVoiceLang = normalizeSenseVoiceLang(config.language_hint);
 
     bool useDirectSilero = false;
     std::string sileroInitErr;
@@ -689,6 +707,7 @@ bool runSherpaVadAsr(
 #else
     logVadWarn("NEXO_HAS_ORT disabled; using adaptive energy VAD.");
 #endif
+    const bool startedWithSilero = useDirectSilero;
 
     SherpaOnnxOfflineRecognizerConfig recCfg;
     std::memset(&recCfg, 0, sizeof(recCfg));
@@ -704,7 +723,7 @@ bool runSherpaVadAsr(
         recCfg.model_config.paraformer.model = config.asr_model_path.c_str();
     } else {
         recCfg.model_config.sense_voice.model = config.asr_model_path.c_str();
-        recCfg.model_config.sense_voice.language = config.language_hint.c_str();
+        recCfg.model_config.sense_voice.language = senseVoiceLang.c_str();
         recCfg.model_config.sense_voice.use_itn = 1;
     }
 
@@ -755,9 +774,14 @@ bool runSherpaVadAsr(
     std::vector<float> floatBuf(kWindowSize);
     std::deque<std::vector<float>> preRoll;
     std::vector<float> activeSamples;
+    std::vector<float> activeFrameRms;
     int64_t processedSamples = 0;
     int64_t activeStartSample = 0;
     size_t trailingSilenceSamples = 0;
+    size_t totalSpeechFrames = 0;
+    size_t totalFrames = 0;
+    float globalPeak = 0.0f;
+    double globalSumSq = 0.0;
     bool inSpeech = false;
     bool cancelled = false;
     float noiseFloorRms = 0.008f;
@@ -772,8 +796,43 @@ bool runSherpaVadAsr(
         }
         decodeSegment(activeStartSample, activeSamples);
         activeSamples.clear();
+        activeFrameRms.clear();
         trailingSilenceSamples = 0;
         inSpeech = false;
+    };
+
+    // Split at the quietest frame inside the trailing 2 seconds of an overgrown segment
+    // so we avoid slicing directly across syllables when music/continuous speech prevents silence.
+    auto splitAtQuietestTail = [&]() {
+        const size_t searchFrames = std::min(activeFrameRms.size(), static_cast<size_t>((2 * sampleRate) / kWindowSize));
+        size_t splitFrame = activeFrameRms.size();
+        if (searchFrames >= 4 && activeFrameRms.size() > searchFrames + 4) {
+            const size_t beginIdx = activeFrameRms.size() - searchFrames;
+            float bestRms = activeFrameRms[beginIdx];
+            splitFrame = beginIdx;
+            for (size_t i = beginIdx + 1; i < activeFrameRms.size(); ++i) {
+                if (activeFrameRms[i] < bestRms) {
+                    bestRms = activeFrameRms[i];
+                    splitFrame = i;
+                }
+            }
+        }
+        const size_t splitSample = std::min(activeSamples.size(), splitFrame * static_cast<size_t>(kWindowSize));
+        if (splitSample >= minSpeechSamples && splitSample < activeSamples.size()) {
+            std::vector<float> head(activeSamples.begin(), activeSamples.begin() + static_cast<ptrdiff_t>(splitSample));
+            std::vector<float> tail(activeSamples.begin() + static_cast<ptrdiff_t>(splitSample), activeSamples.end());
+            decodeSegment(activeStartSample, head);
+            activeStartSample += static_cast<int64_t>(splitSample);
+            activeSamples = std::move(tail);
+            if (splitFrame < activeFrameRms.size()) {
+                activeFrameRms.erase(activeFrameRms.begin(), activeFrameRms.begin() + static_cast<ptrdiff_t>(splitFrame));
+            } else {
+                activeFrameRms.clear();
+            }
+            trailingSilenceSamples = 0;
+        } else {
+            flushActiveSegment(true);
+        }
     };
 
     while (pcmIn) {
@@ -793,17 +852,21 @@ bool runSherpaVadAsr(
         for (int32_t i = 0; i < samplesRead; ++i) {
             const float s = static_cast<float>(rawBuf[i]) / 32768.0f;
             floatBuf[i] = s;
+            const float a = std::fabs(s);
+            if (a > globalPeak) globalPeak = a;
             sumSq += static_cast<double>(s) * static_cast<double>(s);
         }
+        globalSumSq += sumSq;
         if (samplesRead < kWindowSize) {
             std::fill(floatBuf.begin() + samplesRead, floatBuf.end(), 0.0f);
         }
         const float frameRms = static_cast<float>(std::sqrt(sumSq / static_cast<double>(kWindowSize)));
+        totalFrames++;
 
         bool isSpeechFrame = false;
+        float speechProb = 0.0f;
 #ifdef NEXO_HAS_ORT
         if (useDirectSilero) {
-            float speechProb = 0.0f;
             std::string runErr;
             if (directVad.processFrame(floatBuf.data(), speechProb, runErr)) {
                 isSpeechFrame = (speechProb >= threshold);
@@ -814,12 +877,16 @@ bool runSherpaVadAsr(
         }
 #endif
         if (!useDirectSilero) {
-            const float speechTrigger = std::max(0.012f, noiseFloorRms * 2.8f);
+            const float speechTrigger = std::max(0.015f, noiseFloorRms * 2.8f);
             isSpeechFrame = (frameRms >= speechTrigger);
             if (!isSpeechFrame) {
-                noiseFloorRms = std::clamp(0.95f * noiseFloorRms + 0.05f * frameRms, 0.002f, 0.04f);
+                noiseFloorRms = std::clamp(0.94f * noiseFloorRms + 0.06f * frameRms, 0.002f, 0.08f);
+            } else if (inSpeech && activeSamples.size() > static_cast<size_t>(2 * sampleRate)) {
+                // Prevent background music deadlock where noiseFloorRms never rises during continuous audio.
+                noiseFloorRms = std::clamp(0.992f * noiseFloorRms + 0.008f * frameRms, 0.002f, 0.12f);
             }
         }
+        if (isSpeechFrame) totalSpeechFrames++;
 
         if (isSpeechFrame) {
             if (!inSpeech) {
@@ -828,8 +895,10 @@ bool runSherpaVadAsr(
                 const int64_t preRollSamples = static_cast<int64_t>(preRoll.size()) * kWindowSize;
                 activeStartSample = std::max<int64_t>(0, processedSamples - preRollSamples);
                 activeSamples.clear();
+                activeFrameRms.clear();
                 for (const auto& pf : preRoll) {
                     activeSamples.insert(activeSamples.end(), pf.begin(), pf.end());
+                    activeFrameRms.push_back(frameRms);
                 }
                 preRoll.clear();
             } else {
@@ -839,12 +908,14 @@ bool runSherpaVadAsr(
                 activeSamples.end(),
                 floatBuf.begin(),
                 floatBuf.begin() + samplesRead);
+            activeFrameRms.push_back(frameRms);
         } else {
             if (inSpeech) {
                 activeSamples.insert(
                     activeSamples.end(),
                     floatBuf.begin(),
                     floatBuf.begin() + samplesRead);
+                activeFrameRms.push_back(frameRms);
                 trailingSilenceSamples += static_cast<size_t>(samplesRead);
                 if (trailingSilenceSamples >= minSilenceSamples) {
                     flushActiveSegment(false);
@@ -857,8 +928,14 @@ bool runSherpaVadAsr(
             }
         }
 
-        if (inSpeech && activeSamples.size() >= maxSpeechSamples) {
-            flushActiveSegment(true);
+        if (inSpeech) {
+            const bool softDipSplit = activeSamples.size() >= softMaxSpeechSamples &&
+                (useDirectSilero ? (speechProb < threshold * 0.85f) : (frameRms < noiseFloorRms * 1.9f));
+            if (softDipSplit) {
+                flushActiveSegment(true);
+            } else if (activeSamples.size() >= hardMaxSpeechSamples) {
+                splitAtQuietestTail();
+            }
         }
         processedSamples += samplesRead;
     }
@@ -868,6 +945,22 @@ bool runSherpaVadAsr(
     }
 
     SherpaOnnxDestroyOfflineRecognizer(recognizer);
+
+    const double globalRms = processedSamples > 0
+        ? std::sqrt(globalSumSq / static_cast<double>(processedSamples))
+        : 0.0;
+    const double speechRatio = totalFrames > 0
+        ? static_cast<double>(totalSpeechFrames) / static_cast<double>(totalFrames)
+        : 0.0;
+    const int64_t totalDurMs = (processedSamples * 1000LL) / sampleRate;
+    logVadInfo(
+        "VAD/ASR done: vad=" + std::string(startedWithSilero ? (useDirectSilero ? "silero" : "silero->energy") : "energy") +
+        " lang=" + senseVoiceLang +
+        " durMs=" + std::to_string(totalDurMs) +
+        " peak=" + std::to_string(globalPeak) +
+        " rms=" + std::to_string(globalRms) +
+        " speechRatio=" + std::to_string(speechRatio) +
+        " segments=" + std::to_string(outSegments.size()));
 
     if (cancelled) {
         outError = "VAD/ASR cancelled.";

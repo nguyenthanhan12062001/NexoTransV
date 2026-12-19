@@ -79,6 +79,22 @@ object NativeNexoBridge {
         useGpu: Boolean,
     ): Array<String>?
 
+    external fun nativeRunDiarizationJson(
+        segmentationModelPath: String,
+        embeddingModelPath: String,
+        pcm16MonoPath: String,
+        sampleRate: Int,
+        numThreads: Int,
+    ): String?
+
+    external fun nativeSeparateStemsJson(
+        vocalsModelPath: String,
+        accompanimentModelPath: String,
+        inputWavPath: String,
+        outputDir: String,
+        numThreads: Int,
+    ): String?
+
     external fun nativeCancel()
     external fun nativeReleaseModel()
     external fun nativeActiveBackendName(): String

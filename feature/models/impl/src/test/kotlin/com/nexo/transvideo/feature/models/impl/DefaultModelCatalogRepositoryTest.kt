@@ -16,7 +16,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
 
 @RunWith(RobolectricTestRunner::class)
@@ -69,7 +73,7 @@ class DefaultModelCatalogRepositoryTest {
 
         writeSizedFile(
             File(root, "${ModelCatalogDefaults.PACK_VAD_SILERO}/silero_vad_v5.onnx"),
-            1_600_000L,
+            2_313_101L,
         )
         writeSizedFile(
             File(root, "${ModelCatalogDefaults.PACK_ASR_SENSEVOICE_MULTI}/model.int8.onnx"),
@@ -77,7 +81,7 @@ class DefaultModelCatalogRepositoryTest {
         )
         writeSizedFile(
             File(root, "${ModelCatalogDefaults.PACK_ASR_SENSEVOICE_MULTI}/tokens.txt"),
-            12_000L,
+            315_894L,
         )
         writeSizedFile(
             File(root, "${ModelCatalogDefaults.PACK_MT_HYMT_1_8B}/HY-MT1.5-1.8B-Q4_K_M.gguf"),
@@ -103,13 +107,16 @@ class DefaultModelCatalogRepositoryTest {
 
         val tokensFile = File(root, "${ModelCatalogDefaults.PACK_ASR_SENSEVOICE_MULTI}/tokens.txt")
         tokensFile.parentFile?.mkdirs()
-        val validTokensContent = buildString {
+        val expectedTokensBytes = 315_894
+        val validTokensPrefix = buildString {
             appendLine("<unk> 0")
             appendLine("<s> 1")
             appendLine("</s> 2")
             repeat(1500) { idx -> appendLine("tok_$idx ${idx + 3}") }
         }
-        tokensFile.writeText(validTokensContent)
+        val validTokensContent = validTokensPrefix.padEnd(expectedTokensBytes, ' ')
+        tokensFile.writeText(validTokensContent, Charsets.US_ASCII)
+        assertEquals(expectedTokensBytes.toLong(), tokensFile.length())
         assertFalse(DefaultModelCatalogRepository.looksLikeHtmlOrJson(tokensFile))
 
         val repo = DefaultModelCatalogRepository(context, probe, dispatchers)
@@ -118,8 +125,8 @@ class DefaultModelCatalogRepositoryTest {
         assertEquals(ModelInstallState.INSTALLED, installedAsr.installState)
         assertTrue(tokensFile.exists())
 
-        val htmlPadding = "x".repeat(11_000)
-        tokensFile.writeText("<!DOCTYPE html><html><body>Error $htmlPadding</body></html>")
+        val htmlPayload = ("<!DOCTYPE html><html><body>Error </body></html>").padEnd(expectedTokensBytes, 'x')
+        tokensFile.writeText(htmlPayload, Charsets.US_ASCII)
         assertTrue(DefaultModelCatalogRepository.looksLikeHtmlOrJson(tokensFile))
 
         repo.refreshState()
@@ -130,5 +137,93 @@ class DefaultModelCatalogRepositoryTest {
         val jsonPayloadFile = File(root, "tmp_error.json")
         jsonPayloadFile.writeText("""{"error":"Entry not found"}""")
         assertTrue(DefaultModelCatalogRepository.looksLikeHtmlOrJson(jsonPayloadFile))
+    }
+
+    @Test
+    fun `content-range parsing and sha256 digest verification helpers work accurately`() {
+        assertEquals(2048L, DefaultModelCatalogRepository.parseTotalFromContentRange("bytes 512-1023/2048"))
+        assertEquals(null, DefaultModelCatalogRepository.parseTotalFromContentRange("bytes 512-1023/*"))
+        assertEquals(null, DefaultModelCatalogRepository.parseTotalFromContentRange(null))
+
+        val context = RuntimeEnvironment.getApplication()
+        val f = File(context.cacheDir, "sha_test.bin")
+        f.writeText("abc", Charsets.UTF_8)
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            DefaultModelCatalogRepository.computeSha256Hex(f),
+        )
+    }
+
+    private fun createTarBz2(outFile: File, entries: List<Pair<String, ByteArray>>) {
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { fos ->
+            BZip2CompressorOutputStream(fos).use { bzos ->
+                TarArchiveOutputStream(bzos).use { tos ->
+                    tos.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+                    entries.forEach { (name, bytes) ->
+                        val entry = TarArchiveEntry(name).apply { size = bytes.size.toLong() }
+                        @Suppress("UNCHECKED_CAST")
+                        val archiveOut = tos as org.apache.commons.compress.archivers.ArchiveOutputStream<org.apache.commons.compress.archivers.ArchiveEntry>
+                        archiveOut.putArchiveEntry(entry)
+                        tos.write(bytes)
+                        tos.closeArchiveEntry()
+                    }
+                    tos.finish()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `extractTarBz2Archive extracts valid files and blocks zip slip traversal`() {
+        val context = RuntimeEnvironment.getApplication()
+        val dir = File(context.cacheDir, "tar_bz2_test").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val goodArchive = File(dir, "good.tar.bz2")
+        val payload = "onnx-bytes".toByteArray(Charsets.UTF_8)
+        createTarBz2(goodArchive, listOf("sherpa-onnx-spleeter-2stems-fp16/vocals.onnx" to payload))
+
+        val destDir = File(dir, "extract")
+        DefaultModelCatalogRepository.extractTarBz2Archive(goodArchive, destDir)
+        val extracted = File(destDir, "sherpa-onnx-spleeter-2stems-fp16/vocals.onnx")
+        assertTrue(extracted.exists())
+        assertEquals("onnx-bytes", extracted.readText(Charsets.UTF_8))
+
+        val evilArchive = File(dir, "evil.tar.bz2")
+        createTarBz2(evilArchive, listOf("../../escape.txt" to "pwn".toByteArray(Charsets.UTF_8)))
+        val threw = runCatching {
+            DefaultModelCatalogRepository.extractTarBz2Archive(evilArchive, destDir)
+        }.isFailure
+        assertTrue("Zip-Slip archive must be rejected", threw)
+    }
+
+    @Test
+    fun `resolveVocalSeparatorModel and resolveDiarizationModels detect extracted files`() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val root = File(context.filesDir, "offline_models")
+        root.deleteRecursively()
+
+        writeSizedFile(
+            File(root, "${ModelCatalogDefaults.PACK_SEP_SPLEETER_FP16}/sherpa-onnx-spleeter-2stems-fp16/vocals.onnx"),
+            1024L,
+        )
+        writeSizedFile(
+            File(root, "${ModelCatalogDefaults.PACK_DIAR_PYANNOTE_3DSPEAKER}/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"),
+            1024L,
+        )
+        writeSizedFile(
+            File(root, "${ModelCatalogDefaults.PACK_DIAR_PYANNOTE_3DSPEAKER}/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"),
+            6_000_000L,
+        )
+
+        val repo = DefaultModelCatalogRepository(context, probe, dispatchers)
+        val sepPath = repo.resolveVocalSeparatorModel().getOrThrow()
+        assertTrue(sepPath.endsWith("vocals.onnx"))
+
+        val (segPath, embPath) = repo.resolveDiarizationModels().getOrThrow()
+        assertTrue(segPath.endsWith("model.onnx"))
+        assertTrue(embPath.endsWith("3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"))
     }
 }

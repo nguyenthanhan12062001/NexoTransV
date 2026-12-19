@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="models_back_cd">Back</string>
+    <string name="models_title">Offline Model Hub</string>
+    <string name="models_ready">Ready for offline processing</string>
+    <string name="models_need_download">Download VAD + ASR + MT + TTS</string>
+    <string name="models_hw_cd">Hardware info</string>
+    <string name="models_hw_title">Device Hardware</string>
+    <string name="models_hw_cpu">CPU: %1$d/%2$d big cores • Recommended %3$d threads</string>
+    <string name="models_hw_gpu">GPU: %1$s</string>
+    <string name="models_hw_no_gpu">Vulkan GPU: Not supported (using CPU)</string>
+    <string name="models_installed_cd">Installed</string>
+    <string name="models_languages">Languages: %1$s</string>
+    <string name="models_low_ram_badge">• Light / 4GB+ RAM</string>
+    <string name="models_download_cd">Download</string>
+    <string name="models_download">Download</string>
+    <string name="models_retry">Retry</string>
+    <string name="models_cancel_progress">Cancel (%1$d%%)</string>
+    <string name="models_delete_cd">Delete model</string>
+    <string name="models_delete_size">Delete (%1$d MB)</string>
+    <string name="models_cat_vad">Speech Detection (VAD)</string>
+    <string name="models_cat_asr">Speech Recognition (ASR)</string>
+    <string name="models_cat_translation">AI Translation</string>
+    <string name="models_cat_tts">Vietnamese Voices (TTS)</string>
+    <string name="models_cat_vocal_sep">Vocal Separation</string>
+    <string name="models_cat_diarization">Speaker Diarization</string>
+    <string name="models_cat_ocr">Subtitle OCR</string>
+    <string name="models_msg_install_ok">Model pack installed successfully.</string>
+    <string name="models_msg_delete_ok">Model pack removed from device.</string>
+    <string name="models_msg_download_err">Model download failed</string>
+    <string name="models_empty_category">No verified model packs available in this category yet.</string>
+</resources>

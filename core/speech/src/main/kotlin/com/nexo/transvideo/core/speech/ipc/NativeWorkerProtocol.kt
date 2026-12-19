@@ -1,0 +1,108 @@
+package com.nexo.transvideo.core.speech.ipc
+
+import kotlinx.serialization.Serializable
+
+object NativeWorkerProtocol {
+    // Client -> Worker (:native process)
+    const val MSG_PROBE_HARDWARE = 1
+    const val MSG_RUN_VAD_ASR = 2
+    const val MSG_TRANSLATE_BATCH = 3
+    const val MSG_TTS_SYNTHESIZE = 4
+    const val MSG_TTS_RELEASE = 5
+    const val MSG_CANCEL = 6
+
+    // Worker -> Client (main process)
+    const val MSG_PROGRESS = 101
+    const val MSG_RESULT = 102
+    const val MSG_ERROR = 103
+
+    // Bundle keys
+    const val KEY_REQUEST_ID = "request_id"
+    const val KEY_PAYLOAD_JSON = "payload_json"
+    const val KEY_PROGRESS_FRACTION = "progress_fraction"
+    const val KEY_PROGRESS_MESSAGE = "progress_message"
+    const val KEY_ERROR_MESSAGE = "error_message"
+    const val KEY_IS_CANCELLED = "is_cancelled"
+
+    const val CRASH_ERROR_MESSAGE =
+        "Tiến trình AI native đã dừng đột ngột (có thể do thiếu RAM, model lỗi hoặc sự cố native). Hệ thống đã tự khởi động lại, vui lòng thử lại."
+    const val BIND_ERROR_MESSAGE =
+        "Không thể kết nối tới tiến trình AI native (:native). Vui lòng thử lại."
+}
+
+@Serializable
+data class WorkerVadAsrPayload(
+    val vadModelPath: String,
+    val asrModelPath: String,
+    val tokensPath: String,
+    val modelKind: String,
+    val sourceLanguageCode: String,
+    val pcm16MonoPath: String,
+    val sampleRate: Int,
+    val numThreads: Int,
+)
+
+@Serializable
+data class WorkerAsrSegmentDto(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+)
+
+@Serializable
+data class WorkerAsrSegmentsResult(
+    val segments: List<WorkerAsrSegmentDto>,
+)
+
+@Serializable
+data class WorkerTranslatePayload(
+    val modelPath: String,
+    val sourceLanguageCode: String,
+    val targetLanguageName: String,
+    val sourceTexts: List<String>,
+    val numThreads: Int,
+    val useGpu: Boolean,
+)
+
+@Serializable
+data class WorkerTranslateResult(
+    val translations: List<String>,
+)
+
+@Serializable
+data class WorkerTtsPayload(
+    val engineKindName: String,
+    val modelDir: String,
+    val modelFile: String,
+    val tokensFile: String = "",
+    val lexiconFile: String = "",
+    val voicesFile: String = "",
+    val espeakDataDir: String = "",
+    val codecFile: String = "",
+    val text: String,
+    val outputWavPath: String,
+    val speed: Float,
+    val noiseScale: Float,
+    val speakerId: Int,
+    val referenceAudioPath: String,
+    val numThreads: Int,
+    val useGpu: Boolean,
+)
+
+@Serializable
+data class WorkerTtsResult(
+    val wavPath: String,
+    val sampleRate: Int,
+    val durationMs: Long,
+    val activeBackend: String,
+)
+
+@Serializable
+data class WorkerHardwareResult(
+    val totalCores: Int,
+    val bigCores: Int,
+    val recommendedThreads: Int,
+    val gpuSupported: Boolean,
+    val gpuName: String,
+    val vulkanVersion: String,
+)

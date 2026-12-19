@@ -73,4 +73,72 @@ class StreamingAudioEngineTest {
         // At 1.25s (frame 20000): middle of dub clip -> ducked orig (0.5 * 0.25 * 10000 = 1250) + dub (8000) = ~9250
         assertTrue("During speech expected ~9250, got ${samples[20000]}", abs(samples[20000] - 9250) < 500)
     }
+
+    @Test
+    fun `mixMonoTracksStreaming applies smooth fade-out when truncated clip hits maxDurationMs`() {
+        val orig = createConstantMonoWav(tempFolder.newFile("orig_silent.wav"), 16_000, 1_500L, 0)
+        val dub = createConstantMonoWav(tempFolder.newFile("dub_long.wav"), 16_000, 1_000L, 16_000)
+        val mixed = File(tempFolder.root, "mixed_fade.wav")
+
+        StreamingAudioEngine.mixMonoTracksStreaming(
+            originalWav = orig,
+            placements = listOf(
+                AudioTimelinePlacement(
+                    wavPath = dub.absolutePath,
+                    startMs = 200L,
+                    maxDurationMs = 500L, // truncates 1000ms clip at 500ms (endFrame = 11200)
+                    dubVolume = 1.0f,
+                )
+            ),
+            originalVolume = 0f,
+            autoDucking = false,
+            outputWav = mixed,
+        )
+
+        val bytes = mixed.readBytes()
+        val bb = ByteBuffer.wrap(bytes, 44, bytes.size - 44).order(ByteOrder.LITTLE_ENDIAN)
+        val samples = ShortArray(bytes.size.minus(44) / 2) { bb.short }
+
+        val midFrame = (450L * 16L).toInt()
+        val lastClipFrame = (700L * 16L).toInt() - 1
+        assertTrue("Expected near full amplitude in middle, got ${samples[midFrame]}", samples[midFrame] > 14_000)
+        assertTrue("Expected smooth fade-out near zero at truncation end, got ${samples[lastClipFrame]}", abs(samples[lastClipFrame].toInt()) < 500)
+    }
+
+    @Test
+    fun `mixStereoTracksStreaming preserves stereo channels and skips ducking for accompaniment stem`() {
+        val totalFrames = 16_000 // 1 second @ 16kHz
+        val stem = tempFolder.newFile("accompaniment_stereo.wav")
+        BufferedOutputStream(FileOutputStream(stem)).use { bos ->
+            WavFileUtil.writeStereoWavHeader(bos, 16_000, totalFrames * 4L)
+            val bb = ByteBuffer.allocate(totalFrames * 4).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(totalFrames) {
+                bb.putShort(10_000) // Left
+                bb.putShort(4_000)  // Right
+            }
+            bos.write(bb.array())
+        }
+        val dub = createConstantMonoWav(tempFolder.newFile("dub_center.wav"), 16_000, 400L, 6_000)
+        val out = File(tempFolder.root, "mixed_stereo.wav")
+
+        StreamingAudioEngine.mixStereoTracksStreaming(
+            originalWav = stem,
+            placements = listOf(AudioTimelinePlacement(dub.absolutePath, startMs = 200L, maxDurationMs = 400L, dubVolume = 1.0f)),
+            originalVolume = 1.0f,
+            autoDucking = true,
+            outputWav = out,
+            isAccompanimentStem = true,
+        )
+
+        val outInfo = WavFileUtil.readHeader(out)
+        assertEquals(2, outInfo.channels)
+        val bytes = out.readBytes()
+        val bb = ByteBuffer.wrap(bytes, 44, bytes.size - 44).order(ByteOrder.LITTLE_ENDIAN)
+        val checkFrame = 400 * 16 // middle of dub clip (10000L + 6000dub = ~16000L, 4000R + 6000dub = ~10000R)
+        bb.position(checkFrame * 4)
+        val l = bb.short.toInt()
+        val r = bb.short.toInt()
+        assertTrue("Expected unducked L~16000, got $l", abs(l - 16_000) < 400)
+        assertTrue("Expected unducked R~10000, got $r", abs(r - 10_000) < 400)
+    }
 }

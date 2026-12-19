@@ -82,7 +82,15 @@ object WavFileUtil {
         }
     }
 
-    fun writeMonoWavHeader(bos: BufferedOutputStream, sampleRate: Int, dataBytes: Long) {
+    fun writeMonoWavHeader(bos: BufferedOutputStream, sampleRate: Int, dataBytes: Long) =
+        writeWavHeader(bos, sampleRate, channels = 1, dataBytes = dataBytes)
+
+    fun writeStereoWavHeader(bos: BufferedOutputStream, sampleRate: Int, dataBytes: Long) =
+        writeWavHeader(bos, sampleRate, channels = 2, dataBytes = dataBytes)
+
+    fun writeWavHeader(bos: BufferedOutputStream, sampleRate: Int, channels: Int, dataBytes: Long) {
+        val ch = channels.coerceIn(1, 2)
+        val blockAlign = ch * 2
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray(Charsets.US_ASCII))
             putInt((36L + dataBytes).toInt())
@@ -90,10 +98,10 @@ object WavFileUtil {
             put("fmt ".toByteArray(Charsets.US_ASCII))
             putInt(16)
             putShort(1)
-            putShort(1)
+            putShort(ch.toShort())
             putInt(sampleRate)
-            putInt(sampleRate * 2)
-            putShort(2)
+            putInt(sampleRate * blockAlign)
+            putShort(blockAlign.toShort())
             putShort(16)
             put("data".toByteArray(Charsets.US_ASCII))
             putInt(dataBytes.toInt())
@@ -101,7 +109,15 @@ object WavFileUtil {
         bos.write(header.array())
     }
 
-    fun patchMonoWavHeader(file: File, sampleRate: Int, dataBytes: Long) {
+    fun patchMonoWavHeader(file: File, sampleRate: Int, dataBytes: Long) =
+        patchWavHeader(file, sampleRate, channels = 1, dataBytes = dataBytes)
+
+    fun patchStereoWavHeader(file: File, sampleRate: Int, dataBytes: Long) =
+        patchWavHeader(file, sampleRate, channels = 2, dataBytes = dataBytes)
+
+    fun patchWavHeader(file: File, sampleRate: Int, channels: Int, dataBytes: Long) {
+        val ch = channels.coerceIn(1, 2)
+        val blockAlign = ch * 2
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray(Charsets.US_ASCII))
             putInt((36L + dataBytes).toInt())
@@ -109,10 +125,10 @@ object WavFileUtil {
             put("fmt ".toByteArray(Charsets.US_ASCII))
             putInt(16)
             putShort(1)
-            putShort(1)
+            putShort(ch.toShort())
             putInt(sampleRate)
-            putInt(sampleRate * 2)
-            putShort(2)
+            putInt(sampleRate * blockAlign)
+            putShort(blockAlign.toShort())
             putShort(16)
             put("data".toByteArray(Charsets.US_ASCII))
             putInt(dataBytes.toInt())
@@ -218,6 +234,7 @@ object StreamingAudioEngine {
             val startFrame: Long,
             val endFrame: Long,
             val dubVolume: Float,
+            val wasTruncated: Boolean,
         )
 
         val clips = placements.mapNotNull { placement ->
@@ -231,8 +248,10 @@ object StreamingAudioEngine {
             } else {
                 (info.totalFrames * targetRate.toLong()) / info.sampleRate.coerceAtLeast(1)
             }
-            val clipFrames = minOf(resampledFrames, maxFrames.coerceAtLeast(1L))
-            ActiveClip(f, info, startFrame, startFrame + clipFrames, placement.dubVolume)
+            val safeMaxFrames = maxFrames.coerceAtLeast(1L)
+            val clipFrames = minOf(resampledFrames, safeMaxFrames)
+            val wasTruncated = resampledFrames > safeMaxFrames
+            ActiveClip(f, info, startFrame, startFrame + clipFrames, placement.dubVolume, wasTruncated)
         }.sortedBy { it.startFrame }
 
         // Pre-decode each short dubbed sentence clip on demand via streaming random-access read
@@ -256,7 +275,19 @@ object StreamingAudioEngine {
                 val frac = (srcPos - idx0).toFloat()
                 val s0 = data[idx0].toFloat() / 32768f
                 val s1 = data[idx1].toFloat() / 32768f
-                return (s0 + (s1 - s0) * frac) * clip.dubVolume
+                val clipLength = (clip.endFrame - clip.startFrame).coerceAtLeast(1L)
+                val fadeInFrames = minOf((targetRate * 5L) / 1000L, clipLength / 2L).coerceAtLeast(1L)
+                val fadeOutMs = if (clip.wasTruncated) 25L else 5L
+                val fadeOutFrames = minOf((targetRate * fadeOutMs) / 1000L, clipLength / 2L).coerceAtLeast(1L)
+                val framesRemaining = (clip.endFrame - globalFrame).coerceAtLeast(0L)
+                val fadeInGain = if (relTargetFrame < fadeInFrames) {
+                    (relTargetFrame.toFloat() / fadeInFrames.toFloat()).coerceIn(0f, 1f)
+                } else 1f
+                val fadeOutGain = if (framesRemaining <= fadeOutFrames) {
+                    ((framesRemaining - 1L).coerceAtLeast(0L).toFloat() / fadeOutFrames.toFloat()).coerceIn(0f, 1f)
+                } else 1f
+                val envGain = minOf(fadeInGain, fadeOutGain)
+                return (s0 + (s1 - s0) * frac) * clip.dubVolume * envGain
             }
 
             fun releaseIfPast(currentChunkStart: Long) {
@@ -365,6 +396,199 @@ object StreamingAudioEngine {
         }
 
         WavFileUtil.patchMonoWavHeader(outputWav, targetRate, writtenBytes)
+        return outputWav
+    }
+
+    /**
+     * Streams a true stereo (2-channel) mix combining original background/accompaniment audio
+     * with centered dubbed mono/stereo clips. When [isAccompanimentStem] is true, original speech
+     * is assumed already removed so ducking is skipped and full music/SFX dynamics are preserved.
+     */
+    fun mixStereoTracksStreaming(
+        originalWav: File,
+        placements: List<AudioTimelinePlacement>,
+        originalVolume: Float,
+        autoDucking: Boolean,
+        outputWav: File,
+        isAccompanimentStem: Boolean = false,
+        isCancelled: () -> Boolean = { false },
+        onProgress: (Float) -> Unit = {},
+    ): File {
+        val origInfo = WavFileUtil.readHeader(originalWav)
+        val targetRate = origInfo.sampleRate.coerceAtLeast(16_000)
+        val totalFrames = origInfo.totalFrames
+
+        data class ActiveClip(
+            val wavFile: File,
+            val info: WavHeaderInfo,
+            val startFrame: Long,
+            val endFrame: Long,
+            val dubVolume: Float,
+            val wasTruncated: Boolean,
+        )
+
+        val clips = placements.mapNotNull { placement ->
+            val f = File(placement.wavPath)
+            if (!f.exists() || f.length() <= 44L) return@mapNotNull null
+            val info = runCatching { WavFileUtil.readHeader(f) }.getOrNull() ?: return@mapNotNull null
+            val startFrame = ((placement.startMs * targetRate) / 1000L).coerceAtLeast(0L)
+            val maxFrames = ((placement.maxDurationMs * targetRate) / 1000L).coerceAtLeast(1L)
+            val resampledFrames = if (info.sampleRate == targetRate) {
+                info.totalFrames
+            } else {
+                (info.totalFrames * targetRate.toLong()) / info.sampleRate.coerceAtLeast(1)
+            }
+            val clipFrames = minOf(resampledFrames, maxFrames)
+            val wasTruncated = resampledFrames > maxFrames
+            ActiveClip(f, info, startFrame, startFrame + clipFrames, placement.dubVolume, wasTruncated)
+        }.sortedBy { it.startFrame }
+
+        class ClipReader(val clip: ActiveClip) {
+            private var samples: ShortArray? = null
+
+            fun samplePairAtGlobalFrame(globalFrame: Long): Pair<Float, Float> {
+                val relTargetFrame = globalFrame - clip.startFrame
+                if (relTargetFrame < 0L || globalFrame >= clip.endFrame) return 0f to 0f
+                val data = ensureLoaded()
+                val ch = clip.info.channels.coerceIn(1, 2)
+                val totalSrcFrames = data.size / ch
+                if (totalSrcFrames == 0) return 0f to 0f
+                val srcPos = if (clip.info.sampleRate == targetRate) {
+                    relTargetFrame.toDouble()
+                } else {
+                    relTargetFrame.toDouble() * clip.info.sampleRate.toDouble() / targetRate.toDouble()
+                }
+                val idx0 = srcPos.toInt()
+                if (idx0 >= totalSrcFrames) return 0f to 0f
+                val idx1 = minOf(idx0 + 1, totalSrcFrames - 1)
+                val frac = (srcPos - idx0).toFloat()
+
+                val l0 = data[idx0 * ch].toFloat() / 32768f
+                val l1 = data[idx1 * ch].toFloat() / 32768f
+                val r0 = if (ch == 2) data[idx0 * ch + 1].toFloat() / 32768f else l0
+                val r1 = if (ch == 2) data[idx1 * ch + 1].toFloat() / 32768f else l1
+
+                val clipLength = (clip.endFrame - clip.startFrame).coerceAtLeast(1L)
+                val fadeInFrames = minOf((targetRate * 5L) / 1000L, clipLength / 2L).coerceAtLeast(1L)
+                val fadeOutMs = if (clip.wasTruncated) 25L else 5L
+                val fadeOutFrames = minOf((targetRate * fadeOutMs) / 1000L, clipLength / 2L).coerceAtLeast(1L)
+                val framesRemaining = (clip.endFrame - globalFrame).coerceAtLeast(0L)
+                val fadeInGain = if (relTargetFrame < fadeInFrames) {
+                    (relTargetFrame.toFloat() / fadeInFrames.toFloat()).coerceIn(0f, 1f)
+                } else 1f
+                val fadeOutGain = if (framesRemaining <= fadeOutFrames) {
+                    ((framesRemaining - 1L).coerceAtLeast(0L).toFloat() / fadeOutFrames.toFloat()).coerceIn(0f, 1f)
+                } else 1f
+                val gain = clip.dubVolume * minOf(fadeInGain, fadeOutGain)
+                return ((l0 + (l1 - l0) * frac) * gain) to ((r0 + (r1 - r0) * frac) * gain)
+            }
+
+            fun releaseIfPast(currentChunkStart: Long) {
+                if (currentChunkStart > clip.endFrame) {
+                    samples = null
+                }
+            }
+
+            private fun ensureLoaded(): ShortArray {
+                samples?.let { return it }
+                val bytes = ByteArray(clip.info.dataBytes.toInt().coerceAtLeast(0))
+                RandomAccessFile(clip.wavFile, "r").use { raf ->
+                    raf.seek(clip.info.dataOffsetBytes)
+                    raf.readFully(bytes)
+                }
+                val count = bytes.size / 2
+                val out = ShortArray(count)
+                val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                for (i in 0 until count) out[i] = bb.short
+                samples = out
+                return out
+            }
+        }
+
+        val readers = clips.map { ClipReader(it) }
+        val chunkSizeFrames = 4096
+        val duckFadeFrames = (targetRate * 80L) / 1000L
+        val effectiveDucking = autoDucking && !isAccompanimentStem
+
+        outputWav.parentFile?.mkdirs()
+        var writtenBytes = 0L
+
+        RandomAccessFile(originalWav, "r").use { origRaf ->
+            origRaf.seek(origInfo.dataOffsetBytes)
+            BufferedOutputStream(FileOutputStream(outputWav)).use { bos ->
+                bos.write(ByteArray(44))
+                val bytesPerOrigFrame = origInfo.channels * 2
+                val origChunkBytes = ByteArray(chunkSizeFrames * bytesPerOrigFrame)
+                val outChunkBytes = ByteArray(chunkSizeFrames * 4)
+                var globalFrame = 0L
+
+                while (globalFrame < totalFrames) {
+                    if (isCancelled()) {
+                        throw IllegalStateException("Audio mixing cancelled.")
+                    }
+                    val framesThisChunk = minOf(chunkSizeFrames.toLong(), totalFrames - globalFrame).toInt()
+                    val bytesToRead = framesThisChunk * bytesPerOrigFrame
+                    val actuallyRead = origRaf.read(origChunkBytes, 0, bytesToRead)
+                    if (actuallyRead <= 0) break
+                    val actualFrames = actuallyRead / bytesPerOrigFrame
+
+                    val inBb = ByteBuffer.wrap(origChunkBytes, 0, actuallyRead).order(ByteOrder.LITTLE_ENDIAN)
+                    val outBb = ByteBuffer.wrap(outChunkBytes, 0, actualFrames * 4).order(ByteOrder.LITTLE_ENDIAN)
+                    val activeReaders = readers.filter {
+                        it.clip.endFrame > globalFrame && it.clip.startFrame < globalFrame + actualFrames
+                    }
+
+                    for (f in 0 until actualFrames) {
+                        val absFrame = globalFrame + f
+                        val origL: Float
+                        val origR: Float
+                        if (origInfo.channels == 1) {
+                            val mono = inBb.short.toFloat() / 32768f
+                            origL = mono
+                            origR = mono
+                        } else {
+                            origL = inBb.short.toFloat() / 32768f
+                            origR = inBb.short.toFloat() / 32768f
+                            for (c in 2 until origInfo.channels) inBb.short
+                        }
+
+                        var dubL = 0f
+                        var dubR = 0f
+                        var duckFactor = 1.0f
+                        for (r in activeReaders) {
+                            if (absFrame in r.clip.startFrame until r.clip.endFrame) {
+                                val (dl, dr) = r.samplePairAtGlobalFrame(absFrame)
+                                dubL += dl
+                                dubR += dr
+                                if (effectiveDucking) {
+                                    val edgeDist = minOf(absFrame - r.clip.startFrame, r.clip.endFrame - absFrame)
+                                    val ramp = if (duckFadeFrames > 0L) {
+                                        (edgeDist.toFloat() / duckFadeFrames.toFloat()).coerceIn(0f, 1f)
+                                    } else 1f
+                                    duckFactor = minOf(duckFactor, 1.0f - (0.75f * ramp))
+                                }
+                            }
+                        }
+
+                        val mixedL = (origL * originalVolume * duckFactor + dubL).coerceIn(-1f, 1f)
+                        val mixedR = (origR * originalVolume * duckFactor + dubR).coerceIn(-1f, 1f)
+                        outBb.putShort((mixedL * 32767f).roundToInt().toShort())
+                        outBb.putShort((mixedR * 32767f).roundToInt().toShort())
+                    }
+
+                    bos.write(outChunkBytes, 0, actualFrames * 4)
+                    writtenBytes += actualFrames * 4L
+                    globalFrame += actualFrames
+                    readers.forEach { it.releaseIfPast(globalFrame) }
+
+                    if (totalFrames > 0L) {
+                        onProgress((globalFrame.toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
+
+        WavFileUtil.patchStereoWavHeader(outputWav, targetRate, writtenBytes)
         return outputWav
     }
 }

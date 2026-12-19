@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,9 +34,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Forward5
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -44,8 +48,6 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -71,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,16 +82,25 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.ui.PlayerView
+import com.nexo.transvideo.core.media.LiveDubOverlayAudioProcessor
+import com.nexo.transvideo.core.media.LiveDubOverlayClip
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.DurationFitStatus
 import com.nexo.transvideo.core.model.ProjectStage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
+@OptIn(UnstableApi::class)
 @Composable
 fun DubbingStudioScreen(
     viewModel: DubbingStudioViewModel,
@@ -127,26 +139,88 @@ fun DubbingStudioScreen(
     BackHandler(onBack = onBack)
 
     val project = state.project
-    val activeVideoUri = remember(project?.sourceUriString, project?.outputVideoPath, state.previewMode) {
+    val activeVideoUri = remember(
+        project?.sourceUriString,
+        project?.outputVideoPath,
+        state.previewMode,
+        state.liveDubOverlayEnabled,
+    ) {
         val outputPath = project?.outputVideoPath
-        if (state.previewMode == PreviewAudioMode.DUBBED_IF_AVAILABLE && !outputPath.isNullOrBlank() && File(outputPath).exists()) {
+        if (!state.liveDubOverlayEnabled &&
+            state.previewMode == PreviewAudioMode.DUBBED_IF_AVAILABLE &&
+            !outputPath.isNullOrBlank() &&
+            File(outputPath).exists()
+        ) {
             Uri.fromFile(File(outputPath))
         } else {
             project?.sourceUriString?.let { Uri.parse(it) }
         }
     }
 
-    val exoPlayer = remember(context) {
-        runCatching { ExoPlayer.Builder(context).build() }.getOrNull()
+    // Thread-safe playhead mirror for the real-time ExoPlayer audio processor thread.
+    val playbackPosMsRef = remember { AtomicLong(0L) }
+    val liveOverlayProcessor = remember {
+        LiveDubOverlayAudioProcessor(currentPlaybackMsProvider = { playbackPosMsRef.get() })
+    }
+
+    val exoPlayer = remember(context, liveOverlayProcessor) {
+        runCatching {
+            val renderersFactory = object : DefaultRenderersFactory(context) {
+                override fun buildAudioSink(
+                    context: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean,
+                ): AudioSink {
+                    return DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(arrayOf(liveOverlayProcessor))
+                        .build()
+                }
+            }
+            ExoPlayer.Builder(context, renderersFactory).build()
+        }.getOrNull()
     }
     val auditionPlayer = remember { mutableListOf<MediaPlayer>() }
 
     DisposableEffect(Unit) {
         onDispose {
+            liveOverlayProcessor.clearClips()
             exoPlayer?.release()
             auditionPlayer.forEach { runCatching { it.release() } }
             auditionPlayer.clear()
         }
+    }
+
+    // Keep real-time dub overlay processor synced with project segments and audio settings.
+    LaunchedEffect(
+        state.liveDubOverlayEnabled,
+        project?.segments,
+        project?.audioConfig?.dubVolume,
+        project?.audioConfig?.originalVolume,
+        project?.audioConfig?.autoDucking,
+    ) {
+        val cfg = project?.audioConfig
+        liveOverlayProcessor.originalVolume = cfg?.originalVolume ?: 0.25f
+        liveOverlayProcessor.autoDucking = cfg?.autoDucking ?: true
+        if (!state.liveDubOverlayEnabled || project == null) {
+            liveOverlayProcessor.enabled = false
+            return@LaunchedEffect
+        }
+        val clips = withContext(Dispatchers.IO) {
+            project.segments
+                .filter { !it.isMuted && !it.synthesizedAudioPath.isNullOrBlank() }
+                .mapNotNull { seg ->
+                    LiveDubOverlayClip.fromWavFile(
+                        wavPath = seg.synthesizedAudioPath!!,
+                        startMs = seg.startMs,
+                        maxDurationMs = seg.durationMs,
+                        volume = cfg?.dubVolume ?: 1.0f,
+                    )
+                }
+        }
+        liveOverlayProcessor.updateClips(clips)
+        liveOverlayProcessor.enabled = clips.isNotEmpty()
     }
 
     LaunchedEffect(activeVideoUri, exoPlayer) {
@@ -155,7 +229,10 @@ fun DubbingStudioScreen(
         val pos = state.playheadMs
         player.setMediaItem(MediaItem.fromUri(uri))
         player.prepare()
-        if (pos > 0L) player.seekTo(pos)
+        if (pos > 0L) {
+            playbackPosMsRef.set(pos)
+            player.seekTo(pos)
+        }
     }
 
     LaunchedEffect(state.isPlaying, exoPlayer) {
@@ -173,17 +250,22 @@ fun DubbingStudioScreen(
             if (player.playbackState == Player.STATE_ENDED) {
                 viewModel.onEvent(DubbingStudioUiEvent.SetPlaying(false))
             } else {
-                viewModel.onEvent(DubbingStudioUiEvent.UpdatePlayheadFromPlayer(player.currentPosition))
+                val pos = player.currentPosition
+                playbackPosMsRef.set(pos)
+                viewModel.onEvent(DubbingStudioUiEvent.UpdatePlayheadFromPlayer(pos))
             }
-            delay(80L)
+            delay(60L)
         }
     }
 
-    LaunchedEffect(viewModel) {
+    LaunchedEffect(viewModel, context) {
         viewModel.effects.collect { effect ->
             when (effect) {
-                is DubbingStudioEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.message)
-                is DubbingStudioEffect.SeekPlayer -> exoPlayer?.seekTo(effect.positionMs)
+                is DubbingStudioEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.text.resolve(context))
+                is DubbingStudioEffect.SeekPlayer -> {
+                    playbackPosMsRef.set(effect.positionMs)
+                    exoPlayer?.seekTo(effect.positionMs)
+                }
                 is DubbingStudioEffect.PlayAuditionWav -> {
                     auditionPlayer.forEach { runCatching { it.release() } }
                     auditionPlayer.clear()
@@ -195,11 +277,13 @@ fun DubbingStudioScreen(
                         }
                         auditionPlayer.add(mp)
                     }.onFailure { err ->
-                        snackbarHostState.showSnackbar(err.message ?: "Không phát được file nghe thử.")
+                        snackbarHostState.showSnackbar(
+                            err.message ?: context.getString(R.string.dubbing_audition_play_err)
+                        )
                     }
                 }
                 is DubbingStudioEffect.ShareFile -> {
-                    shareLocalFile(context, effect.path, effect.mimeType, effect.chooserTitle)
+                    shareLocalFile(context, effect.path, effect.mimeType, context.getString(effect.chooserTitleResId))
                 }
                 DubbingStudioEffect.OpenModelsManager -> onOpenModelsManager()
             }
@@ -221,18 +305,18 @@ fun DubbingStudioScreen(
         ) {
             if (project == null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Đang tải dự án...", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.dubbing_loading_project), style = MaterialTheme.typography.bodyLarge)
                 }
             } else {
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // 1. Top Studio Bar
                     StudioTopBar(
                         project = project,
                         isBusy = state.progress != null,
                         onBack = onBack,
+                        onOpenSpeakersGlossary = { viewModel.onEvent(DubbingStudioUiEvent.SetSpeakerGlossaryOpen(true)) },
                         onOpenAudioSettings = { viewModel.onEvent(DubbingStudioUiEvent.SetAudioSettingsOpen(true)) },
                         onAnalyze = { launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase1Analyze) },
                         onDubAndExport = { launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport) },
@@ -241,29 +325,29 @@ fun DubbingStudioScreen(
                         onShareSrt = { viewModel.onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
                     )
 
-                    // 2. Middle 55/45 Split: Video Preview (left) + Context Inspector (right)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(0.60f),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // Left: Video Preview + Transport Bar + Live Subtitle
                         VideoPreviewPane(
                             project = project,
                             exoPlayer = exoPlayer,
                             isPlaying = state.isPlaying,
                             previewMode = state.previewMode,
+                            hasSynthesizedClips = state.hasSynthesizedClips,
+                            liveDubOverlayEnabled = state.liveDubOverlayEnabled,
                             subtitleText = state.subtitleAtPlayhead?.translatedText,
                             onTogglePlay = { viewModel.onEvent(DubbingStudioUiEvent.TogglePlayPause) },
                             onSeekRelative = { delta -> viewModel.onEvent(DubbingStudioUiEvent.SeekRelative(delta)) },
                             onToggleAudioMode = { viewModel.onEvent(DubbingStudioUiEvent.TogglePreviewAudioMode) },
+                            onToggleLiveOverlay = { viewModel.onEvent(DubbingStudioUiEvent.ToggleLiveDubOverlay) },
                             modifier = Modifier
                                 .weight(0.55f)
                                 .fillMaxHeight(),
                         )
 
-                        // Right: Context Inspector
                         ContextInspectorPane(
                             state = state,
                             onSelectTab = { viewModel.onEvent(DubbingStudioUiEvent.SelectInspectorTab(it)) },
@@ -277,7 +361,6 @@ fun DubbingStudioScreen(
                         )
                     }
 
-                    // 3. Bottom Interactive Multi-Track Timeline
                     DubbingTimelineCanvas(
                         durationMs = project.durationMs,
                         playheadMs = state.playheadMs,
@@ -294,7 +377,6 @@ fun DubbingStudioScreen(
                     )
                 }
 
-                // Dialogs & Processing Overlay
                 state.progress?.let { progress ->
                     Box(
                         modifier = Modifier
@@ -311,13 +393,16 @@ fun DubbingStudioScreen(
 
                 state.editingSegment?.let { editing ->
                     val idx = project.segments.indexOfFirst { it.id == editing.id }
+                    val knownSpeakers = (project.segments.map { it.speakerLabel } + project.speakerProfiles.map { it.speakerLabel }).distinct()
                     SegmentEditDialog(
                         segment = editing,
+                        availableSpeakers = knownSpeakers,
                         canMergeWithNext = idx in 0 until (project.segments.size - 1),
                         isAuditioning = state.isAuditioning,
                         onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.DismissEditSegment) },
                         onAuditionTts = { viewModel.onEvent(DubbingStudioUiEvent.AuditionSegmentTts(editing.id)) },
                         onMergeWithNext = { viewModel.onEvent(DubbingStudioUiEvent.MergeSegmentWithNext(editing.id)) },
+                        onSelectSpeaker = { speaker -> viewModel.onEvent(DubbingStudioUiEvent.UpdateSegmentSpeaker(editing.id, speaker)) },
                         onSave = { text, muted ->
                             viewModel.onEvent(DubbingStudioUiEvent.SaveSegmentEdit(editing.id, text, muted))
                         },
@@ -331,6 +416,17 @@ fun DubbingStudioScreen(
                         onSave = { cfg -> viewModel.onEvent(DubbingStudioUiEvent.UpdateAudioConfig(cfg)) },
                     )
                 }
+
+                if (state.isSpeakerGlossaryOpen) {
+                    SpeakerAndGlossaryDialog(
+                        knownSpeakerLabels = project.segments.map { it.speakerLabel }.distinct(),
+                        initialProfiles = project.speakerProfiles,
+                        initialGlossary = project.glossary,
+                        onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.SetSpeakerGlossaryOpen(false)) },
+                        onSaveSpeakerProfile = { profile -> viewModel.onEvent(DubbingStudioUiEvent.SaveSpeakerProfile(profile)) },
+                        onSaveGlossary = { entries -> viewModel.onEvent(DubbingStudioUiEvent.SaveGlossary(entries)) },
+                    )
+                }
             }
         }
     }
@@ -341,6 +437,7 @@ private fun StudioTopBar(
     project: DubbingProject,
     isBusy: Boolean,
     onBack: () -> Unit,
+    onOpenSpeakersGlossary: () -> Unit,
     onOpenAudioSettings: () -> Unit,
     onAnalyze: () -> Unit,
     onDubAndExport: () -> Unit,
@@ -366,7 +463,7 @@ private fun StudioTopBar(
                 modifier = Modifier.weight(1f),
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("studio_back_button")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.dubbing_back_cd))
                 }
                 Column {
                     Text(
@@ -377,7 +474,12 @@ private fun StudioTopBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${project.sourceLanguage.code.uppercase()} -> VI • ${project.segments.size} câu • ${project.stage.name}",
+                        text = stringResource(
+                            R.string.dubbing_studio_meta,
+                            project.sourceLanguage.code.uppercase(),
+                            project.segments.size,
+                            stringResource(project.stage.toDubbingLabelRes()),
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -386,14 +488,22 @@ private fun StudioTopBar(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                IconButton(
+                    onClick = onOpenSpeakersGlossary,
+                    enabled = !isBusy,
+                    modifier = Modifier.testTag("studio_speakers_glossary_button"),
+                ) {
+                    Icon(Icons.Default.Groups, contentDescription = stringResource(R.string.dubbing_speakers_glossary_cd))
+                }
+
                 IconButton(
                     onClick = onOpenAudioSettings,
                     enabled = !isBusy,
                     modifier = Modifier.testTag("studio_audio_settings_button"),
                 ) {
-                    Icon(Icons.Default.Tune, contentDescription = "Cài đặt âm lượng và giọng đọc")
+                    Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.dubbing_audio_settings_cd))
                 }
 
                 OutlinedButton(
@@ -403,9 +513,13 @@ private fun StudioTopBar(
                         .height(48.dp)
                         .testTag("studio_analyze_button"),
                 ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = "Phân tích và dịch", modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.AutoAwesome, contentDescription = stringResource(R.string.dubbing_analyze_cd), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (project.segments.isEmpty()) "Phân tích & Dịch" else "Dịch lại")
+                    Text(
+                        stringResource(
+                            if (project.segments.isEmpty()) R.string.dubbing_analyze else R.string.dubbing_retranslate
+                        )
+                    )
                 }
 
                 if (project.segments.isNotEmpty()) {
@@ -416,23 +530,27 @@ private fun StudioTopBar(
                             .height(48.dp)
                             .testTag("studio_dub_export_button"),
                     ) {
-                        Icon(Icons.Default.RecordVoiceOver, contentDescription = "Lồng tiếng và xuất", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.RecordVoiceOver, contentDescription = stringResource(R.string.dubbing_dub_export_cd), modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (project.stage == ProjectStage.COMPLETED) "Lồng tiếng lại" else "Lồng tiếng & Xuất")
+                        Text(
+                            stringResource(
+                                if (project.stage == ProjectStage.COMPLETED) R.string.dubbing_redub else R.string.dubbing_dub_export
+                            )
+                        )
                     }
                 }
 
                 if (project.outputVideoPath != null) {
                     IconButton(onClick = onSaveGallery, modifier = Modifier.testTag("studio_save_gallery_button")) {
-                        Icon(Icons.Default.SaveAlt, contentDescription = "Lưu vào Thư viện")
+                        Icon(Icons.Default.SaveAlt, contentDescription = stringResource(R.string.dubbing_save_gallery_cd))
                     }
                     IconButton(onClick = onShareVideo, modifier = Modifier.testTag("studio_share_video_button")) {
-                        Icon(Icons.Default.Share, contentDescription = "Chia sẻ video")
+                        Icon(Icons.Default.Share, contentDescription = stringResource(R.string.dubbing_share_video_cd))
                     }
                 }
                 if (project.outputSrtPath != null) {
                     IconButton(onClick = onShareSrt, modifier = Modifier.testTag("studio_share_srt_button")) {
-                        Icon(Icons.Default.Subtitles, contentDescription = "Chia sẻ phụ đề SRT")
+                        Icon(Icons.Default.Subtitles, contentDescription = stringResource(R.string.dubbing_share_srt_cd))
                     }
                 }
             }
@@ -446,10 +564,13 @@ private fun VideoPreviewPane(
     exoPlayer: ExoPlayer?,
     isPlaying: Boolean,
     previewMode: PreviewAudioMode,
+    hasSynthesizedClips: Boolean,
+    liveDubOverlayEnabled: Boolean,
     subtitleText: String?,
     onTogglePlay: () -> Unit,
     onSeekRelative: (Long) -> Unit,
     onToggleAudioMode: () -> Unit,
+    onToggleLiveOverlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -519,34 +640,59 @@ private fun VideoPreviewPane(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onSeekRelative(-5_000L) }, modifier = Modifier.testTag("preview_seek_back")) {
-                        Icon(Icons.Default.Replay5, contentDescription = "Tua lùi 5 giây")
+                        Icon(Icons.Default.Replay5, contentDescription = stringResource(R.string.dubbing_seek_back_cd))
                     }
                     IconButton(onClick = onTogglePlay, modifier = Modifier.testTag("preview_play_pause")) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Phát hoặc tạm dừng",
+                            contentDescription = stringResource(R.string.dubbing_play_pause_cd),
                         )
                     }
                     IconButton(onClick = { onSeekRelative(5_000L) }, modifier = Modifier.testTag("preview_seek_forward")) {
-                        Icon(Icons.Default.Forward5, contentDescription = "Tua tới 5 giây")
+                        Icon(Icons.Default.Forward5, contentDescription = stringResource(R.string.dubbing_seek_forward_cd))
                     }
                 }
 
-                val hasDubbed = !project.outputVideoPath.isNullOrBlank()
-                FilterChip(
-                    selected = previewMode == PreviewAudioMode.DUBBED_IF_AVAILABLE && hasDubbed,
-                    onClick = onToggleAudioMode,
-                    enabled = hasDubbed,
-                    label = {
-                        Text(
-                            text = if (!hasDubbed) "Âm thanh: Gốc"
-                            else if (previewMode == PreviewAudioMode.DUBBED_IF_AVAILABLE) "A/B: Lồng tiếng"
-                            else "A/B: Tiếng gốc",
-                            style = MaterialTheme.typography.labelSmall,
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasSynthesizedClips) {
+                        FilterChip(
+                            selected = liveDubOverlayEnabled,
+                            onClick = onToggleLiveOverlay,
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.dubbing_preview_live_overlay),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                )
+                            },
+                            modifier = Modifier.testTag("preview_live_overlay_toggle"),
                         )
-                    },
-                    modifier = Modifier.testTag("preview_ab_toggle"),
-                )
+                    }
+
+                    val hasDubbed = !project.outputVideoPath.isNullOrBlank()
+                    FilterChip(
+                        selected = !liveDubOverlayEnabled && previewMode == PreviewAudioMode.DUBBED_IF_AVAILABLE && hasDubbed,
+                        onClick = onToggleAudioMode,
+                        enabled = hasDubbed && !liveDubOverlayEnabled,
+                        label = {
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        !hasDubbed -> R.string.dubbing_preview_original
+                                        previewMode == PreviewAudioMode.DUBBED_IF_AVAILABLE -> R.string.dubbing_preview_ab_dubbed
+                                        else -> R.string.dubbing_preview_ab_original
+                                    }
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                            )
+                        },
+                        modifier = Modifier.testTag("preview_ab_toggle"),
+                    )
+                }
             }
         }
     }
@@ -583,13 +729,13 @@ private fun ContextInspectorPane(
                 FilterChip(
                     selected = state.inspectorTab == InspectorTab.SELECTED_DETAIL,
                     onClick = { onSelectTab(InspectorTab.SELECTED_DETAIL) },
-                    label = { Text("Câu đang chọn", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(R.string.dubbing_tab_detail), style = MaterialTheme.typography.labelSmall) },
                     modifier = Modifier.testTag("inspector_tab_detail"),
                 )
                 FilterChip(
                     selected = state.inspectorTab == InspectorTab.ALL_SEGMENTS,
                     onClick = { onSelectTab(InspectorTab.ALL_SEGMENTS) },
-                    label = { Text("Tất cả (${segments.size})", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(R.string.dubbing_tab_all, segments.size), style = MaterialTheme.typography.labelSmall) },
                     modifier = Modifier.testTag("inspector_tab_list"),
                 )
             }
@@ -599,8 +745,7 @@ private fun ContextInspectorPane(
             if (segments.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = state.project?.lastError
-                            ?: "Nhấn \"Phân tích & Dịch\" ở góc trên để tách lời thoại và dịch sang Tiếng Việt.",
+                        text = state.project?.lastError ?: stringResource(R.string.dubbing_inspector_empty_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (state.project?.lastError != null) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -641,7 +786,7 @@ private fun ContextInspectorPane(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "#${seg.index + 1} • ${fitLabelVi(seg)}",
+                                        text = "#${seg.index + 1} • ${seg.speakerLabel} • ${stringResource(fitLabelRes(seg))}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -656,7 +801,11 @@ private fun ContextInspectorPane(
                                     onClick = { onEditSegment(seg) },
                                     modifier = Modifier.testTag("list_edit_segment_${seg.index}"),
                                 ) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Sửa câu ${seg.index + 1}", modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = stringResource(R.string.dubbing_edit_segment_cd, seg.index + 1),
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                 }
                             }
                         }
@@ -685,13 +834,29 @@ private fun SelectedSegmentInspector(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.dubbing_segment_title, segment.index + 1, segment.durationMs / 1000f),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = segment.speakerLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
                 Text(
-                    text = "Câu #${segment.index + 1} (${String.format(Locale.US, "%.1fs", segment.durationMs / 1000f)})",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = fitLabelVi(segment),
+                    text = stringResource(fitLabelRes(segment)),
                     style = MaterialTheme.typography.labelSmall,
                     color = when (segment.fitStatus) {
                         DurationFitStatus.FITS -> MaterialTheme.colorScheme.primary
@@ -702,7 +867,7 @@ private fun SelectedSegmentInspector(
             }
 
             Text(
-                text = "Gốc: ${segment.sourceText}",
+                text = stringResource(R.string.dubbing_source_prefix, segment.sourceText),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
@@ -736,9 +901,9 @@ private fun SelectedSegmentInspector(
                     .height(48.dp)
                     .testTag("inspector_edit_button"),
             ) {
-                Icon(Icons.Default.Edit, contentDescription = "Sửa bản dịch", modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.dubbing_edit_btn_cd), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Sửa dịch")
+                Text(stringResource(R.string.dubbing_edit_btn))
             }
 
             OutlinedButton(
@@ -748,7 +913,7 @@ private fun SelectedSegmentInspector(
                     .height(48.dp)
                     .testTag("inspector_audition_button"),
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = "Nghe thử TTS", modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.dubbing_audition_cd), modifier = Modifier.size(18.dp))
             }
 
             IconButton(
@@ -756,19 +921,21 @@ private fun SelectedSegmentInspector(
                 modifier = Modifier.testTag("inspector_mute_button"),
             ) {
                 Icon(
-                    imageVector = if (segment.isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                    contentDescription = if (segment.isMuted) "Bật lại câu thoại" else "Tắt tiếng câu thoại",
+                    imageVector = if (segment.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = stringResource(
+                        if (segment.isMuted) R.string.dubbing_unmute_cd else R.string.dubbing_mute_cd
+                    ),
                 )
             }
         }
     }
 }
 
-private fun fitLabelVi(segment: DubSegment): String = when {
-    segment.isMuted -> "Đang tắt tiếng"
-    segment.fitStatus == DurationFitStatus.FITS -> "Vừa khung thời gian"
-    segment.fitStatus == DurationFitStatus.TIGHT -> "Hơi dài (tự tăng tốc nhẹ)"
-    else -> "Quá dài (nên rút gọn câu)"
+private fun fitLabelRes(segment: DubSegment): Int = when {
+    segment.isMuted -> R.string.dubbing_fit_muted
+    segment.fitStatus == DurationFitStatus.FITS -> R.string.dubbing_fit_fits
+    segment.fitStatus == DurationFitStatus.TIGHT -> R.string.dubbing_fit_tight
+    else -> R.string.dubbing_fit_overflow
 }
 
 private fun shareLocalFile(context: Context, path: String, mimeType: String, chooserTitle: String) {

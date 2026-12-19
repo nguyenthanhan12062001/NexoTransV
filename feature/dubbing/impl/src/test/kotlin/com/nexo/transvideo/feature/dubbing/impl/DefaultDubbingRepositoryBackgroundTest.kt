@@ -174,16 +174,405 @@ class DefaultDubbingRepositoryBackgroundTest {
         backgroundScope.cancel()
     }
 
+    @Test
+    fun `deleting project while Phase 1 is active cancels cleanly and never resurrects project`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val projectsDir = tempFolder.newFolder("projects_del")
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            projectsRoot = projectsDir,
+            onVadTranscribed = { gate.await() },
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/delete_race",
+            title = "Video_Delete",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+
+        val p1Job = launch {
+            repo.runPhase1AnalyzeAndTranslate(created.id)
+        }
+        withTimeout(5_000L) {
+            while (notifier.startedCount == 0) {
+                kotlinx.coroutines.delay(10L)
+            }
+        }
+
+        repo.deleteProject(created.id).getOrThrow()
+        gate.complete(Unit)
+        p1Job.join()
+
+        assertTrue(repo.projects.value.none { it.id == created.id })
+        assertTrue(!java.io.File(projectsDir, created.id).exists())
+        backgroundScope.cancel()
+    }
+
+    @Test
+    fun `calling Phase 2 while Phase 1 is running fails cleanly instead of returning Phase 1 result`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            onVadTranscribed = { gate.await() },
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/conflict",
+            title = "Video_Conflict",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+
+        val p1Job = launch { repo.runPhase1AnalyzeAndTranslate(created.id) }
+        withTimeout(5_000L) {
+            while (notifier.startedCount == 0) {
+                kotlinx.coroutines.delay(10L)
+            }
+        }
+
+        val p2Result = repo.runPhase2DubAndRemux(created.id)
+        assertTrue(p2Result.isFailure)
+        assertTrue(p2Result.exceptionOrNull()?.message?.contains("phân tích") == true)
+
+        gate.complete(Unit)
+        p1Job.join()
+        backgroundScope.cancel()
+    }
+
+    @Test
+    fun `piper speedOverride is not applied twice and tts output is cached across Phase 2 reruns`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val stretchSpeeds = mutableListOf<Float>()
+        var ttsCalls = 0
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            ttsPaths = TtsModelPaths(
+                engineKind = TtsEngineKind.PIPER,
+                modelDir = "/tmp",
+                modelFile = "/tmp/vi.onnx",
+            ),
+            onTimeStretch = { stretchSpeeds.add(it) },
+            onTtsSynthesize = { req ->
+                ttsCalls++
+                val f = java.io.File(req.outputWavPath)
+                f.parentFile?.mkdirs()
+                java.io.BufferedOutputStream(java.io.FileOutputStream(f)).use { bos ->
+                    com.nexo.transvideo.core.media.WavFileUtil.writeMonoWavHeader(bos, 16_000, 16_000L * 2L)
+                    bos.write(ByteArray(16_000 * 2))
+                }
+                Result.success(TtsSynthesisResult(req.outputWavPath, 16_000, 1_000L, "Piper"))
+            },
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/piper",
+            title = "Video_Piper",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+        repo.runPhase1AnalyzeAndTranslate(created.id).getOrThrow()
+
+        // Inject speedOverride on segment 0 (slot = 3400ms, synthesized = 1000ms -> should NOT time-stretch)
+        val storageField = DefaultDubbingRepository::class.java.getDeclaredField("storage").apply { isAccessible = true }
+        val storage = storageField.get(repo) as JsonProjectStorage
+        val proj = repo.observeProject(created.id).first()!!
+        val withOverride = proj.copy(
+            segments = proj.segments.map { it.copy(speedOverride = 1.4f) },
+        )
+        storage.saveProject(withOverride)
+        repo.refreshProjects()
+
+        repo.runPhase2DubAndRemux(created.id).getOrThrow()
+        assertEquals(1, ttsCalls)
+        assertTrue("Expected no post-TTS stretch for Piper speedOverride, got $stretchSpeeds", stretchSpeeds.isEmpty())
+
+        // Second run with identical text/speed/speaker must hit content cache
+        repo.runPhase2DubAndRemux(created.id).getOrThrow()
+        assertEquals(1, ttsCalls)
+        backgroundScope.cancel()
+    }
+
+    @Test
+    fun `phase 1 resumes from asr and translation checkpoints without rerunning completed work`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val projectsDir = tempFolder.newFolder("projects_cp")
+        var vadCalls = 0
+        val translatedInputs = mutableListOf<String>()
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            projectsRoot = projectsDir,
+            onVadTranscribed = { vadCalls++ },
+            vadResult = Result.success(
+                listOf(
+                    RecognizedSpeechSegment(0L, 1_500L, "一"),
+                    RecognizedSpeechSegment(1_500L, 3_000L, "二"),
+                )
+            ),
+            onTranslate = { texts ->
+                translatedInputs.addAll(texts)
+                Result.success(texts.map { "VI:$it" })
+            },
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/cp",
+            title = "Video_Checkpoint",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+
+        val storage = JsonProjectStorage(projectsDir)
+        val audioDir = java.io.File(storage.projectDir(created.id), "audio").apply { mkdirs() }
+        val expectedPcmBytes = created.durationMs * 32L
+        val pcmFile = java.io.File(audioDir, "asr_16k_mono.pcm")
+        java.io.RandomAccessFile(pcmFile, "rw").use { it.setLength(expectedPcmBytes) }
+        val wavFile = java.io.File(audioDir, "original_mix.wav")
+        java.io.RandomAccessFile(wavFile, "rw").use { it.setLength(1024L) }
+
+        storage.saveAsrCheckpoint(
+            created.id,
+            AsrCheckpointData(
+                sourceUriString = created.sourceUriString,
+                durationMs = created.durationMs,
+                sourceLanguageCode = created.sourceLanguage.code,
+                segments = listOf(
+                    AsrCheckpointSegment(0L, 1_500L, "一"),
+                    AsrCheckpointSegment(1_500L, 3_000L, "二"),
+                ),
+                schemaVersion = DefaultDubbingRepository.ASR_CHECKPOINT_SCHEMA_VERSION,
+                pcmBytes = expectedPcmBytes,
+            ),
+        )
+        storage.saveTranslationCheckpoint(
+            created.id,
+            TranslationCheckpointData(
+                sourceUriString = created.sourceUriString,
+                durationMs = created.durationMs,
+                sourceLanguageCode = created.sourceLanguage.code,
+                segmentCount = 2,
+                translatedByIndex = mapOf(0 to "VI:cached_one"),
+            ),
+        )
+
+        val finished = repo.runPhase1AnalyzeAndTranslate(created.id).getOrThrow()
+        assertEquals(0, vadCalls)
+        assertEquals(listOf("二"), translatedInputs)
+        assertEquals("VI:cached_one", finished.segments[0].translatedText)
+        assertEquals("VI:二", finished.segments[1].translatedText)
+        backgroundScope.cancel()
+    }
+
+    @Test
+    fun `mergeWithNextSegment Option A drops muted text when merging muted and unmuted, keeps muted when both muted`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            vadResult = Result.success(
+                listOf(
+                    RecognizedSpeechSegment(0L, 1_000L, "音乐"),
+                    RecognizedSpeechSegment(1_000L, 2_000L, "你好"),
+                    RecognizedSpeechSegment(2_000L, 3_000L, "笑声"),
+                    RecognizedSpeechSegment(3_000L, 4_000L, "掌声"),
+                )
+            ),
+            translateResult = Result.success(listOf("Nhạc nền", "Xin chào", "Tiếng cười", "Vỗ tay")),
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/merge",
+            title = "Video_Merge",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+        val ready = repo.runPhase1AnalyzeAndTranslate(created.id).getOrThrow()
+
+        // Mute seg 0, seg 2, seg 3; keep seg 1 unmuted
+        repo.updateSegment(created.id, ready.segments[0].id, "Nhạc nền", isMuted = true).getOrThrow()
+        repo.updateSegment(created.id, ready.segments[2].id, "Tiếng cười", isMuted = true).getOrThrow()
+        val preMerge = repo.updateSegment(created.id, ready.segments[3].id, "Vỗ tay", isMuted = true).getOrThrow()
+
+        // Merge muted (seg 0) + unmuted (seg 1) -> drop muted text & unmute
+        val afterFirstMerge = repo.mergeWithNextSegment(created.id, preMerge.segments[0].id).getOrThrow()
+        assertEquals(3, afterFirstMerge.segments.size)
+        assertEquals("Xin chào", afterFirstMerge.segments[0].translatedText)
+        assertEquals("你好", afterFirstMerge.segments[0].sourceText)
+        assertEquals(false, afterFirstMerge.segments[0].isMuted)
+
+        // Merge muted (new seg 1) + muted (new seg 2) -> keep both texts & stay muted
+        val afterSecondMerge = repo.mergeWithNextSegment(created.id, afterFirstMerge.segments[1].id).getOrThrow()
+        assertEquals(2, afterSecondMerge.segments.size)
+        assertEquals("Tiếng cười Vỗ tay", afterSecondMerge.segments[1].translatedText)
+        assertEquals(true, afterSecondMerge.segments[1].isMuted)
+        backgroundScope.cancel()
+    }
+
+    @Test
+    fun `phase 2 shortens OVERFLOW segments via conciseMode LLM pass and ignores non-shorter output`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val conciseFlags = mutableListOf<Boolean>()
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            vadResult = Result.success(
+                listOf(
+                    RecognizedSpeechSegment(0L, 1_000L, "快走"),
+                    RecognizedSpeechSegment(1_100L, 2_100L, "等等我"),
+                )
+            ),
+            translateResult = Result.success(
+                listOf(
+                    "Chúng ta phải nhanh chóng rời khỏi đây ngay lập tức",
+                    "Làm ơn hãy dừng lại chờ tôi một chút với nhé",
+                )
+            ),
+            onTranslateRequest = { req ->
+                conciseFlags.add(req.conciseMode)
+                if (req.conciseMode) {
+                    // First line is genuinely shorter (accepted); second line is longer (rejected)
+                    Result.success(
+                        listOf(
+                            "Rời khỏi đây ngay",
+                            "Làm ơn xin hãy dừng lại chờ tôi thêm một chút thời gian nữa nhé",
+                        )
+                    )
+                } else {
+                    Result.success(
+                        listOf(
+                            "Chúng ta phải nhanh chóng rời khỏi đây ngay lập tức",
+                            "Làm ơn hãy dừng lại chờ tôi một chút với nhé",
+                        )
+                    )
+                }
+            },
+            ttsPaths = TtsModelPaths(TtsEngineKind.PIPER, "/tmp", "/tmp/vi.onnx"),
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/overflow",
+            title = "Video_Overflow",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+        repo.runPhase1AnalyzeAndTranslate(created.id).getOrThrow()
+
+        val completed = repo.runPhase2DubAndRemux(created.id).getOrThrow()
+        assertTrue("Expected conciseMode=true call in Phase 2", conciseFlags.contains(true))
+        assertEquals("Rời khỏi đây ngay", completed.segments[0].translatedText)
+        assertEquals("Làm ơn hãy dừng lại chờ tôi một chút với nhé", completed.segments[1].translatedText)
+        backgroundScope.cancel()
+    }
+
+    @Test
+    fun `speaker profiles route distinct speakerId and referenceAudioPath during Phase 2`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val seenTtsRequests = mutableListOf<TtsSynthesizeRequest>()
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            vadResult = Result.success(
+                listOf(
+                    RecognizedSpeechSegment(0L, 1_500L, "你好"),
+                    RecognizedSpeechSegment(1_600L, 3_000L, "再见"),
+                )
+            ),
+            translateResult = Result.success(listOf("Xin chào", "Tạm biệt")),
+            ttsPaths = TtsModelPaths(TtsEngineKind.PIPER, "/tmp", "/tmp/vi.onnx"),
+            onTtsSynthesize = { req ->
+                seenTtsRequests.add(req)
+                Result.success(TtsSynthesisResult(req.outputWavPath, 22_050, 900L, "Piper"))
+            },
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/speakers",
+            title = "Video_Speakers",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+        val ready = repo.runPhase1AnalyzeAndTranslate(created.id).getOrThrow()
+
+        repo.updateSegmentSpeaker(created.id, ready.segments[1].id, "SPK_1").getOrThrow()
+        repo.updateSpeakerVoiceProfile(
+            created.id,
+            com.nexo.transvideo.core.model.SpeakerVoiceProfile(
+                speakerLabel = "SPK_1",
+                displayName = "Nhân vật nữ",
+                speakerId = 3,
+                referenceAudioPath = "/tmp/ref_female.wav",
+            ),
+        ).getOrThrow()
+
+        repo.runPhase2DubAndRemux(created.id).getOrThrow()
+        assertEquals(2, seenTtsRequests.size)
+        assertEquals(0, seenTtsRequests[0].speakerId)
+        assertEquals(3, seenTtsRequests[1].speakerId)
+        assertEquals("/tmp/ref_female.wav", seenTtsRequests[1].referenceAudioPath)
+        backgroundScope.cancel()
+    }
+
+    @Test
+    fun `glossary and neighbor context are passed to translation engine in Phase 1`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val capturedRequests = mutableListOf<TranslationBatchRequest>()
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            vadResult = Result.success(
+                listOf(
+                    RecognizedSpeechSegment(0L, 1_500L, "你好"),
+                    RecognizedSpeechSegment(1_600L, 3_000L, "黎明来了"),
+                )
+            ),
+            onTranslateRequest = { req ->
+                capturedRequests.add(req)
+                Result.success(req.sourceTexts.map { "VI:$it" })
+            },
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/glossary",
+            title = "Video_Glossary",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+        repo.updateGlossary(
+            created.id,
+            listOf(com.nexo.transvideo.core.model.DubbingGlossaryEntry("黎明", "Lê Minh")),
+        ).getOrThrow()
+
+        repo.runPhase1AnalyzeAndTranslate(created.id).getOrThrow()
+        val ctx = capturedRequests.firstOrNull()?.lineContexts?.getOrNull(1)
+        assertTrue("Expected non-null line context", ctx != null)
+        assertTrue("Expected prevContext", ctx?.prevContext == "你好")
+        assertTrue("Expected glossary entry", ctx?.glossary?.contains("黎明" to "Lê Minh") == true)
+        assertTrue("Expected positive syllable budget", (ctx?.maxSyllables ?: 0) > 0)
+        backgroundScope.cancel()
+    }
+
     private fun createRepo(
         notifier: RecordingLifecycleNotifier,
         backgroundScope: CoroutineScope,
+        projectsRoot: java.io.File = tempFolder.newFolder("projects"),
         onVadTranscribed: suspend () -> Unit = {},
         vadResult: Result<List<RecognizedSpeechSegment>> = Result.success(
             listOf(RecognizedSpeechSegment(startMs = 0L, endMs = 3_000L, text = "大家好"))
         ),
         translateResult: Result<List<String>> = Result.success(listOf("Xin chào mọi người")),
+        onTranslate: ((List<String>) -> Result<List<String>>)? = null,
+        onTranslateRequest: ((TranslationBatchRequest) -> Result<List<String>>)? = null,
+        ttsPaths: TtsModelPaths? = null,
+        onTimeStretch: ((Float) -> Unit)? = null,
+        onTtsSynthesize: ((TtsSynthesizeRequest) -> Result<TtsSynthesisResult>)? = null,
     ): DefaultDubbingRepository {
-        val storage = JsonProjectStorage(tempFolder.newFolder("projects"))
+        val storage = JsonProjectStorage(projectsRoot)
         val dispatchers = object : DispatcherProvider {
             override val main: CoroutineDispatcher = Dispatchers.Default
             override val io: CoroutineDispatcher = Dispatchers.IO
@@ -210,8 +599,10 @@ class DefaultDubbingRepositoryBackgroundTest {
                 )
             }
 
-            override suspend fun timeStretchWav(inputWavPath: String, outputWavPath: String, speed: Float) =
-                Result.success(outputWavPath)
+            override suspend fun timeStretchWav(inputWavPath: String, outputWavPath: String, speed: Float): Result<String> {
+                onTimeStretch?.invoke(speed)
+                return Result.success(outputWavPath)
+            }
 
             override suspend fun mixDubbedTrack(
                 originalWavPath: String,
@@ -219,6 +610,7 @@ class DefaultDubbingRepositoryBackgroundTest {
                 originalVolume: Float,
                 autoDucking: Boolean,
                 outputWavPath: String,
+                isAccompanimentStem: Boolean,
                 onProgress: (Float) -> Unit,
             ) = Result.success(outputWavPath)
 
@@ -248,14 +640,17 @@ class DefaultDubbingRepositoryBackgroundTest {
                 onProgress: (completed: Int, total: Int) -> Unit,
             ): Result<List<String>> {
                 onProgress(request.sourceTexts.size, request.sourceTexts.size)
-                return translateResult
+                return onTranslateRequest?.invoke(request)
+                    ?: onTranslate?.invoke(request.sourceTexts)
+                    ?: translateResult
             }
 
             override fun cancel() = Unit
         }
         val tts = object : TtsEngine {
-            override suspend fun synthesizeToWave(request: TtsSynthesizeRequest) =
-                Result.success(TtsSynthesisResult(request.outputWavPath, 22_050, 1_500L, "Piper"))
+            override suspend fun synthesizeToWave(request: TtsSynthesizeRequest): Result<TtsSynthesisResult> =
+                onTtsSynthesize?.invoke(request)
+                    ?: Result.success(TtsSynthesisResult(request.outputWavPath, 22_050, 1_500L, "Piper"))
 
             override fun cancel() = Unit
             override fun release() = Unit
@@ -275,9 +670,9 @@ class DefaultDubbingRepositoryBackgroundTest {
             override suspend fun resolvePhase1Models(sourceLanguage: SourceLanguage) = Result.success(
                 ResolvedPhase1Models("vad.onnx", "asr.onnx", "tokens.txt", "sensevoice", "hy-mt.gguf")
             )
-            override suspend fun resolveTtsModels(preferredKind: TtsEngineKind) = Result.failure<TtsModelPaths>(
-                IllegalStateException("unused")
-            )
+            override suspend fun resolveTtsModels(preferredKind: TtsEngineKind): Result<TtsModelPaths> =
+                ttsPaths?.let { Result.success(it) }
+                    ?: Result.failure(IllegalStateException("unused"))
         }
         return DefaultDubbingRepository(
             context = RuntimeEnvironment.getApplication(),

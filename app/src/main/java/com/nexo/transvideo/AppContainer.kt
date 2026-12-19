@@ -6,13 +6,15 @@ import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.media.AndroidMediaProcessor
 import com.nexo.transvideo.core.media.MediaProcessor
 import com.nexo.transvideo.core.speech.HardwareProbeGateway
-import com.nexo.transvideo.core.speech.NativeHardwareProbeGateway
 import com.nexo.transvideo.core.speech.NativeLlmTranslationGateway
-import com.nexo.transvideo.core.speech.NativeLlmTranslationGatewayImpl
-import com.nexo.transvideo.core.speech.NativeTtsEngine
-import com.nexo.transvideo.core.speech.NativeVadAsrEngine
 import com.nexo.transvideo.core.speech.TtsEngine
 import com.nexo.transvideo.core.speech.VadAsrEngine
+import com.nexo.transvideo.core.speech.ipc.NativeWorkerClient
+import com.nexo.transvideo.core.speech.ipc.RemoteHardwareProbeGateway
+import com.nexo.transvideo.core.speech.ipc.RemoteLlmTranslationGateway
+import com.nexo.transvideo.core.speech.ipc.RemoteNativeWorkerClient
+import com.nexo.transvideo.core.speech.ipc.RemoteTtsEngine
+import com.nexo.transvideo.core.speech.ipc.RemoteVadAsrEngine
 import com.nexo.transvideo.core.translate.OfflineLlamaTranslationEngine
 import com.nexo.transvideo.core.translate.TranslationEngine
 import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
@@ -35,11 +37,12 @@ class AppContainer(context: Context) {
     val dispatchers: DispatcherProvider = DefaultDispatcherProvider()
     val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.io)
 
-    val hardwareProbe: HardwareProbeGateway = NativeHardwareProbeGateway(dispatchers)
-    val vadAsrEngine: VadAsrEngine = NativeVadAsrEngine(dispatchers)
-    val llmGateway: NativeLlmTranslationGateway = NativeLlmTranslationGatewayImpl(dispatchers)
+    val nativeWorkerClient: NativeWorkerClient = RemoteNativeWorkerClient(appContext)
+    val hardwareProbe: HardwareProbeGateway = RemoteHardwareProbeGateway(nativeWorkerClient)
+    val vadAsrEngine: VadAsrEngine = RemoteVadAsrEngine(nativeWorkerClient)
+    val llmGateway: NativeLlmTranslationGateway = RemoteLlmTranslationGateway(nativeWorkerClient)
     val translationEngine: TranslationEngine = OfflineLlamaTranslationEngine(llmGateway, dispatchers)
-    val ttsEngine: TtsEngine = NativeTtsEngine(dispatchers)
+    val ttsEngine: TtsEngine = RemoteTtsEngine(nativeWorkerClient)
     val mediaProcessor: MediaProcessor = AndroidMediaProcessor(appContext, dispatchers)
 
     val modelCatalogRepository: ModelCatalogRepository = DefaultModelCatalogRepository(

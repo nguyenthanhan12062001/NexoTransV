@@ -1,6 +1,7 @@
 package com.nexo.transvideo.core.translate
 
 import com.nexo.transvideo.core.common.DispatcherProvider
+import com.nexo.transvideo.core.common.TranslationContextCodec
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TargetLanguage
 import com.nexo.transvideo.core.speech.NativeLlmTranslationGateway
@@ -14,6 +15,8 @@ data class TranslationBatchRequest(
     val sourceTexts: List<String>,
     val numThreads: Int = 4,
     val useGpu: Boolean = true,
+    val conciseMode: Boolean = false,
+    val lineContexts: List<TranslationContextCodec.LineContext?>? = null,
 )
 
 interface TranslationEngine {
@@ -40,16 +43,25 @@ class OfflineLlamaTranslationEngine(
         val chunkSize = 10
         val total = request.sourceTexts.size
         val accumulated = ArrayList<String>(total)
+        val encodedTarget = if (request.conciseMode) {
+            "${TranslationContextCodec.CONCISE_PREFIX}${request.targetLanguage.displayNameVi}"
+        } else {
+            request.targetLanguage.displayNameVi
+        }
+        val encodedTexts = request.sourceTexts.mapIndexed { idx, text ->
+            val ctx = request.lineContexts?.getOrNull(idx)
+            TranslationContextCodec.encodeLineWithContext(text, ctx)
+        }
 
         var offset = 0
         while (offset < total) {
             val end = minOf(total, offset + chunkSize)
-            val slice = request.sourceTexts.subList(offset, end)
+            val slice = encodedTexts.subList(offset, end)
             val chunkResult = nativeGateway.translateBatch(
                 NativeTranslateRequest(
                     modelPath = request.modelPath,
                     sourceLanguage = request.sourceLanguage,
-                    targetLanguageName = request.targetLanguage.displayNameVi,
+                    targetLanguageName = encodedTarget,
                     sourceTexts = slice,
                     numThreads = request.numThreads,
                     useGpu = request.useGpu,
@@ -60,7 +72,9 @@ class OfflineLlamaTranslationEngine(
                     chunkResult.exceptionOrNull() ?: IllegalStateException("Translation failed")
                 )
             }
-            accumulated.addAll(chunkResult.getOrThrow())
+            accumulated.addAll(
+                chunkResult.getOrThrow().map { TranslationContextCodec.stripContextPrefix(it).trim() }
+            )
             offset = end
             onProgress(offset, total)
         }

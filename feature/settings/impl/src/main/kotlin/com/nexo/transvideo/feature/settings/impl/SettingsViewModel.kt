@@ -1,10 +1,12 @@
 package com.nexo.transvideo.feature.settings.impl
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.feature.settings.api.AppAboutInfo
+import com.nexo.transvideo.feature.settings.api.AppLanguageMode
 import com.nexo.transvideo.feature.settings.api.AppSettings
 import com.nexo.transvideo.feature.settings.api.SettingsRepository
 import com.nexo.transvideo.feature.settings.api.ThemeMode
@@ -26,6 +28,7 @@ data class SettingsUiState(
 
 sealed interface SettingsUiEvent {
     data class SelectThemeMode(val mode: ThemeMode) : SettingsUiEvent
+    data class SelectAppLanguage(val mode: AppLanguageMode) : SettingsUiEvent
     data class SelectDefaultSourceLanguage(val language: SourceLanguage) : SettingsUiEvent
     data class SelectDefaultTtsEngine(val engine: TtsEngineKind) : SettingsUiEvent
     data class SetUseGpu(val enabled: Boolean) : SettingsUiEvent
@@ -38,6 +41,7 @@ sealed interface SettingsUiEvent {
 }
 
 sealed interface SettingsEffect {
+    data class ShowResourceMessage(@StringRes val resId: Int, val arg: Float? = null) : SettingsEffect
     data class ShowMessage(val message: String) : SettingsEffect
 }
 
@@ -79,6 +83,9 @@ class SettingsViewModel(
             is SettingsUiEvent.SelectThemeMode -> viewModelScope.launch {
                 settingsRepository.setThemeMode(event.mode)
             }
+            is SettingsUiEvent.SelectAppLanguage -> viewModelScope.launch {
+                settingsRepository.setAppLanguageMode(event.mode)
+            }
             is SettingsUiEvent.SelectDefaultSourceLanguage -> viewModelScope.launch {
                 settingsRepository.setDefaultSourceLanguage(event.language)
             }
@@ -110,19 +117,25 @@ class SettingsViewModel(
                     res.onSuccess { freed ->
                         val mb = freed / (1024f * 1024f)
                         _effects.trySend(
-                            SettingsEffect.ShowMessage(
-                                if (freed > 0L) "Đã dọn ${"%.1f".format(mb)} MB bộ nhớ đệm."
-                                else "Bộ nhớ đệm đã trống."
-                            )
+                            if (freed > 0L) {
+                                SettingsEffect.ShowResourceMessage(R.string.settings_cache_cleared_mb, mb)
+                            } else {
+                                SettingsEffect.ShowResourceMessage(R.string.settings_cache_empty)
+                            }
                         )
                     }.onFailure { err ->
-                        _effects.trySend(SettingsEffect.ShowMessage(err.message ?: "Không thể dọn bộ nhớ đệm."))
+                        val msg = err.message
+                        if (!msg.isNullOrBlank()) {
+                            _effects.trySend(SettingsEffect.ShowMessage(msg))
+                        } else {
+                            _effects.trySend(SettingsEffect.ShowResourceMessage(R.string.settings_cache_error))
+                        }
                     }
                 }
             }
             SettingsUiEvent.ResetDefaults -> viewModelScope.launch {
                 settingsRepository.resetDefaults()
-                _effects.trySend(SettingsEffect.ShowMessage("Đã khôi phục cài đặt mặc định."))
+                _effects.trySend(SettingsEffect.ShowResourceMessage(R.string.settings_reset_done))
             }
         }
     }

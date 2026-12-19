@@ -64,14 +64,71 @@ std::string sanitizeUtf8Trailing(const std::string& s) {
 std::string buildTranslationPrompt(
     const std::string& sourceLang,
     const std::string& targetLang,
-    const std::string& sourceText) {
+    const std::string& rawSourceText) {
     // Works cleanly with both HY-MT1.5 / Hunyuan-MT and Qwen2.5/Qwen3 ChatML templates.
+    const std::string kConcisePrefix = "__CONCISE__:";
+    const bool concise = targetLang.rfind(kConcisePrefix, 0) == 0;
+    const std::string actualLang = concise ? targetLang.substr(kConcisePrefix.size()) : targetLang;
+
+    const std::string kCtxPrefix = "__CTX_META__:";
+    std::string sourceText = rawSourceText;
+    std::string maxSyl;
+    std::string prevCtx;
+    std::string nextCtx;
+    std::string glossCtx;
+
+    if (rawSourceText.rfind(kCtxPrefix, 0) == 0) {
+        const size_t nl = rawSourceText.find('\n');
+        if (nl != std::string::npos) {
+            const std::string header = rawSourceText.substr(kCtxPrefix.size(), nl - kCtxPrefix.size());
+            sourceText = rawSourceText.substr(nl + 1);
+            size_t pos = 0;
+            while (pos < header.size()) {
+                size_t pipe = header.find('|', pos);
+                if (pipe == std::string::npos) pipe = header.size();
+                const std::string token = header.substr(pos, pipe - pos);
+                if (token.rfind("MAX_SYL=", 0) == 0) {
+                    maxSyl = token.substr(8);
+                } else if (token.rfind("PREV=", 0) == 0) {
+                    prevCtx = token.substr(5);
+                } else if (token.rfind("NEXT=", 0) == 0) {
+                    nextCtx = token.substr(5);
+                } else if (token.rfind("GLOSS=", 0) == 0) {
+                    glossCtx = token.substr(6);
+                }
+                pos = pipe + 1;
+            }
+        }
+    }
+
+    std::string constraints;
+    if (!maxSyl.empty()) {
+        constraints += " Keep the translation within approximately " + maxSyl + " syllables.";
+    }
+    if (concise) {
+        constraints += " Preserve only the core meaning using as few syllables as possible for a tight speaking window.";
+    }
+    if (!glossCtx.empty()) {
+        constraints += " Use these exact glossary translations when applicable: " + glossCtx + ".";
+    }
+
+    std::string contextBlock;
+    if (!prevCtx.empty()) {
+        contextBlock += "Previous line (context only, do not translate): " + prevCtx + "\n";
+    }
+    if (!nextCtx.empty()) {
+        contextBlock += "Next line (context only, do not translate): " + nextCtx + "\n";
+    }
+
     return "<|im_start|>system\n"
            "You are a concise subtitle translator for video dubbing. "
-           "Translate from " + sourceLang + " to natural spoken " + targetLang + ". "
-           "Output ONLY the translated " + targetLang + " line without quotes, explanations, or notes.<|im_end|>\n"
-           "<|im_start|>user\n"
-           "Translate the following segment into " + targetLang + ":\n" +
+           "Translate from " + sourceLang + " to natural spoken " + actualLang + "." +
+           constraints +
+           " Output ONLY the translated " + actualLang + " line without quotes, explanations, or notes.<|im_end|>\n"
+           "<|im_start|>user\n" +
+           contextBlock +
+           (concise ? "Translate concisely into " : "Translate the following segment into ") +
+           actualLang + ":\n" +
            sourceText + "<|im_end|>\n"
            "<|im_start|>assistant\n";
 }
@@ -218,16 +275,32 @@ bool translateBatchWithLlama(
             outTranslations.push_back("");
             continue;
         }
+        const std::string kCtxPrefix = "__CTX_META__:";
+        std::string plainSource = trimmed;
+        if (trimmed.rfind(kCtxPrefix, 0) == 0) {
+            const size_t nl = trimmed.find('\n');
+            if (nl != std::string::npos && nl + 1 < trimmed.size()) {
+                plainSource = trimWhitespace(trimmed.substr(nl + 1));
+            }
+        }
 
         llama_memory_clear(llama_get_memory(ctx), true);
-        const std::string prompt = buildTranslationPrompt(
+        std::string prompt = buildTranslationPrompt(
             request.source_language, request.target_language, trimmed);
 
-        const int rawEstimate = llama_tokenize(
+        int rawEstimate = llama_tokenize(
             vocab, prompt.data(), static_cast<int>(prompt.size()), nullptr, 0, true, true);
-        const int tokCount = rawEstimate < 0 ? -rawEstimate : rawEstimate;
+        int tokCount = rawEstimate < 0 ? -rawEstimate : rawEstimate;
+        if (tokCount >= maxPromptTokens && plainSource != trimmed) {
+            // Retry without optional previous/next/glossary context header when segment is long.
+            prompt = buildTranslationPrompt(
+                request.source_language, request.target_language, plainSource);
+            rawEstimate = llama_tokenize(
+                vocab, prompt.data(), static_cast<int>(prompt.size()), nullptr, 0, true, true);
+            tokCount = rawEstimate < 0 ? -rawEstimate : rawEstimate;
+        }
         if (tokCount <= 0 || tokCount >= maxPromptTokens) {
-            outTranslations.push_back(trimmed);
+            outTranslations.push_back(plainSource);
             continue;
         }
 
@@ -235,7 +308,7 @@ bool translateBatchWithLlama(
         if (llama_tokenize(
                 vocab, prompt.data(), static_cast<int>(prompt.size()),
                 tokens.data(), tokCount, true, true) != tokCount) {
-            outTranslations.push_back(trimmed);
+            outTranslations.push_back(plainSource);
             continue;
         }
 
@@ -259,7 +332,7 @@ bool translateBatchWithLlama(
 
         const int maxGen = std::min(220, ctxSize - tokCount - 4);
         if (maxGen <= 0) {
-            outTranslations.push_back(trimmed);
+            outTranslations.push_back(plainSource);
             continue;
         }
 
@@ -310,7 +383,7 @@ bool translateBatchWithLlama(
         llama_sampler_free(sampler);
         if (failed) break;
         const std::string cleanOut = trimWhitespace(sanitizeUtf8Trailing(generated));
-        outTranslations.push_back(cleanOut.empty() ? trimmed : cleanOut);
+        outTranslations.push_back(cleanOut.empty() ? plainSource : cleanOut);
     }
 
     llama_set_abort_callback(ctx, nullptr, nullptr);

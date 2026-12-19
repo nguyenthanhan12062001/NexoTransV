@@ -46,6 +46,18 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeActiveBackendName(J
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeRunDiarizationJson(
+    JNIEnv*, jobject, jstring, jstring, jstring, jint, jint) {
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeSeparateStemsJson(
+    JNIEnv*, jobject, jstring, jstring, jstring, jstring, jint) {
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeLastError(JNIEnv* env, jobject) {
     return env->NewStringUTF("64-bit ARM64/x86_64 device required for offline neural ASR/MT/TTS engines.");
 }

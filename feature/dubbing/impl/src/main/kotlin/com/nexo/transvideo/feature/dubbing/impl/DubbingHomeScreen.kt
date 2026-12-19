@@ -72,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,15 +115,11 @@ fun DubbingHomeScreen(
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        handlePickedUri(uri)
-    }
+    ) { uri -> handlePickedUri(uri) }
 
     val safDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        handlePickedUri(uri)
-    }
+    ) { uri -> handlePickedUri(uri) }
 
     var isIgnoringBattery by remember {
         mutableStateOf(BackgroundPermissionUtils.isIgnoringBatteryOptimizations(context))
@@ -149,11 +146,11 @@ fun DubbingHomeScreen(
         hasNotificationPerm = granted || BackgroundPermissionUtils.hasPostNotificationsPermission(context)
     }
 
-    LaunchedEffect(viewModel) {
+    LaunchedEffect(viewModel, context) {
         viewModel.effects.collect { effect ->
             when (effect) {
                 is DubbingHomeEffect.OpenStudio -> onOpenStudio(effect.projectId)
-                is DubbingHomeEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.message)
+                is DubbingHomeEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.text.resolve(context))
             }
         }
     }
@@ -172,7 +169,6 @@ fun DubbingHomeScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Left Command Column (KineMaster-style studio hub)
             Column(
                 modifier = Modifier
                     .weight(0.37f)
@@ -196,7 +192,7 @@ fun DubbingHomeScreen(
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = "Studio dịch & lồng tiếng video Offline (< 30 phút)",
+                            text = stringResource(R.string.dubbing_home_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -207,12 +203,11 @@ fun DubbingHomeScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Settings,
-                            contentDescription = "Cài đặt ứng dụng",
+                            contentDescription = stringResource(R.string.dubbing_home_settings_cd),
                         )
                     }
                 }
 
-                // Primary Create Project Card
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -244,12 +239,16 @@ fun DubbingHomeScreen(
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.AddCircle,
-                                    contentDescription = "Tạo dự án mới",
+                                    contentDescription = stringResource(R.string.dubbing_home_create_cd),
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text(if (state.isImporting) "Đang đọc video..." else "Tạo dự án mới")
+                            Text(
+                                stringResource(
+                                    if (state.isImporting) R.string.dubbing_home_importing else R.string.dubbing_home_create
+                                )
+                            )
                         }
 
                         OutlinedButton(
@@ -262,16 +261,15 @@ fun DubbingHomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.FolderOpen,
-                                contentDescription = "Chọn từ tệp",
+                                contentDescription = stringResource(R.string.dubbing_home_import_saf_cd),
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Mở từ Tệp / Thẻ nhớ")
+                            Text(stringResource(R.string.dubbing_home_import_saf))
                         }
                     }
                 }
 
-                // Source Language Selector (Extensible multi-language registry)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -284,7 +282,7 @@ fun DubbingHomeScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Ngôn ngữ nguồn -> Tiếng Việt",
+                            text = stringResource(R.string.dubbing_home_source_lang_title),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -298,8 +296,11 @@ fun DubbingHomeScreen(
                                     onClick = { viewModel.onEvent(DubbingHomeUiEvent.SelectSourceLanguage(lang)) },
                                     label = {
                                         Text(
-                                            text = if (lang.isReadyForMvp) lang.displayNameVi
-                                            else "${lang.code.uppercase()} (Sắp có)",
+                                            text = if (lang.isReadyForMvp) {
+                                                stringResource(lang.toDubbingLabelRes())
+                                            } else {
+                                                stringResource(R.string.dubbing_lang_coming_soon, lang.code.uppercase())
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                         )
                                     },
@@ -310,7 +311,6 @@ fun DubbingHomeScreen(
                     }
                 }
 
-                // Model Readiness Status + Manage Models action
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -329,14 +329,15 @@ fun DubbingHomeScreen(
                             Icon(
                                 imageVector = if (state.readiness.isAllReady) Icons.Default.CheckCircle
                                 else Icons.Default.WarningAmber,
-                                contentDescription = "Trạng thái Model",
+                                contentDescription = stringResource(R.string.dubbing_model_status_cd),
                                 tint = if (state.readiness.isAllReady) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = if (state.readiness.isAllReady) "Đủ bộ Model Offline"
-                                else "Cần tải thêm Model Offline",
+                                text = stringResource(
+                                    if (state.readiness.isAllReady) R.string.dubbing_models_ready else R.string.dubbing_models_missing
+                                ),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -345,7 +346,7 @@ fun DubbingHomeScreen(
                             text = buildString {
                                 append(if (state.readiness.vadReady) "VAD✓ " else "VAD✗ ")
                                 append(if (state.readiness.asrReady) "ASR✓ " else "ASR✗ ")
-                                append(if (state.readiness.translationReady) "Dịch✓ " else "Dịch✗ ")
+                                append(if (state.readiness.translationReady) "MT✓ " else "MT✗ ")
                                 append(if (state.readiness.ttsReady) "TTS✓" else "TTS✗")
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -360,16 +361,15 @@ fun DubbingHomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Download,
-                                contentDescription = "Quản lý Model",
+                                contentDescription = stringResource(R.string.dubbing_models_manage_cd),
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Quản lý Kho Model")
+                            Text(stringResource(R.string.dubbing_models_manage))
                         }
                     }
                 }
 
-                // Background Execution & Completion Notifications Card
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -382,15 +382,23 @@ fun DubbingHomeScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Chạy nền & Thông báo",
+                            text = stringResource(R.string.dubbing_home_bg_title),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             text = buildString {
-                                append(if (isIgnoringBattery) "Pin: Đã tắt tối ưu ✓" else "Pin: Nên tắt tối ưu pin")
+                                append(
+                                    context.getString(
+                                        if (isIgnoringBattery) R.string.dubbing_home_battery_on else R.string.dubbing_home_battery_off
+                                    )
+                                )
                                 append(" • ")
-                                append(if (hasNotificationPerm) "Thông báo: Bật ✓" else "Thông báo: Chưa cấp")
+                                append(
+                                    context.getString(
+                                        if (hasNotificationPerm) R.string.dubbing_home_notif_on else R.string.dubbing_home_notif_off
+                                    )
+                                )
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -404,11 +412,15 @@ fun DubbingHomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.BatteryChargingFull,
-                                contentDescription = "Quyền không tối ưu pin",
+                                contentDescription = stringResource(R.string.dubbing_home_battery_cd),
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text(if (isIgnoringBattery) "Đã tắt tối ưu pin" else "Xin quyền Không tối ưu pin")
+                            Text(
+                                stringResource(
+                                    if (isIgnoringBattery) R.string.dubbing_home_battery_granted else R.string.dubbing_home_battery_request
+                                )
+                            )
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPerm) {
                             OutlinedButton(
@@ -422,18 +434,17 @@ fun DubbingHomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.NotificationsActive,
-                                    contentDescription = "Bật thông báo kết quả",
+                                    contentDescription = stringResource(R.string.dubbing_home_notif_cd),
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("Bật thông báo hoàn tất / lỗi")
+                                Text(stringResource(R.string.dubbing_home_notif_request))
                             }
                         }
                     }
                 }
             }
 
-            // Right Drafts Area
             Column(
                 modifier = Modifier
                     .weight(0.63f)
@@ -446,12 +457,12 @@ fun DubbingHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Dự án gần đây (${state.projects.size})",
+                        text = stringResource(R.string.dubbing_home_recent_projects, state.projects.size),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "Chạm để mở Timeline Studio",
+                        text = stringResource(R.string.dubbing_home_tap_to_open),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -472,17 +483,17 @@ fun DubbingHomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Movie,
-                                contentDescription = "Chưa có dự án",
+                                contentDescription = stringResource(R.string.dubbing_home_empty_cd),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(44.dp),
                             )
                             Text(
-                                text = "Chưa có dự án video nào",
+                                text = stringResource(R.string.dubbing_home_empty_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Nhấn \"Tạo dự án mới\" bên trái để chọn video (tối đa 30 phút).",
+                                text = stringResource(R.string.dubbing_home_empty_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -543,7 +554,7 @@ private fun ProjectDraftCard(
                     color = stageContainerColor(project.stage),
                 ) {
                     Text(
-                        text = stageLabelVi(project.stage),
+                        text = stringResource(project.stage.toDubbingLabelRes()),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -556,7 +567,7 @@ private fun ProjectDraftCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Xóa dự án",
+                        contentDescription = stringResource(R.string.dubbing_home_delete_cd),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -591,12 +602,12 @@ private fun ProjectDraftCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Subtitles,
-                            contentDescription = "Số câu thoại",
+                            contentDescription = stringResource(R.string.dubbing_home_segment_count_cd),
                             modifier = Modifier.size(13.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = "${project.segments.size} câu",
+                            text = stringResource(R.string.dubbing_home_segment_count, project.segments.size),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -614,16 +625,6 @@ private fun stageContainerColor(stage: ProjectStage) = when (stage) {
     ProjectStage.ANALYZING, ProjectStage.DUBBING -> MaterialTheme.colorScheme.secondaryContainer
     ProjectStage.FAILED -> MaterialTheme.colorScheme.errorContainer
     ProjectStage.CREATED, ProjectStage.CANCELLED -> MaterialTheme.colorScheme.surfaceContainerHighest
-}
-
-private fun stageLabelVi(stage: ProjectStage): String = when (stage) {
-    ProjectStage.CREATED -> "Mới tạo"
-    ProjectStage.ANALYZING -> "Đang phân tích"
-    ProjectStage.REVIEW_READY -> "Sửa bản dịch"
-    ProjectStage.DUBBING -> "Đang lồng tiếng"
-    ProjectStage.COMPLETED -> "Đã lồng tiếng"
-    ProjectStage.FAILED -> "Lỗi xử lý"
-    ProjectStage.CANCELLED -> "Đã hủy"
 }
 
 private fun formatHomeDuration(durationMs: Long): String {

@@ -2,14 +2,18 @@ package com.nexo.transvideo.core.media
 
 import android.content.ContentValues
 import android.content.Context
+import android.media.AudioFormat
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -31,7 +35,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 class AndroidMediaProcessor(
     private val context: Context,
@@ -87,6 +91,7 @@ class AndroidMediaProcessor(
             var totalDurationUs = 0L
             val waveformBuckets = 160
             val waveformPeaks = FloatArray(waveformBuckets) { 0f }
+            var extractionSucceeded = false
 
             try {
                 extractor.setDataSource(context, uri, null)
@@ -101,9 +106,16 @@ class AndroidMediaProcessor(
                     ?: throw IllegalStateException("Không xác định được định dạng audio.")
                 outSampleRate = format.getIntegerOrDefault(MediaFormat.KEY_SAMPLE_RATE, 44_100)
                 var channelCount = format.getIntegerOrDefault(MediaFormat.KEY_CHANNEL_COUNT, 1)
+                var pcmEncoding = format.getIntegerOrDefault(
+                    MediaFormat.KEY_PCM_ENCODING,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                )
                 totalDurationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
                     format.getLong(MediaFormat.KEY_DURATION)
                 } else 0L
+
+                // Ask decoders to emit 16-bit PCM when supported, while still reading actual outputFormat encoding.
+                format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
 
                 codec = MediaCodec.createDecoderByType(mime)
                 codec.configure(format, null, null, 0)
@@ -112,9 +124,14 @@ class AndroidMediaProcessor(
                 val bufferInfo = MediaCodec.BufferInfo()
                 var sawInputEos = false
                 var sawOutputEos = false
+                var checkedInitialOutputFormat = false
+                var mixChannels = channelCount.coerceIn(1, 2)
                 var writtenMixBytes = 0L
-                var resamplePhase = 0.0
-                var lastMonoSample = 0f
+                var totalAsrSamples = 0L
+                var peakAbs = 0f
+                var sumSq = 0.0
+                var totalInputFrames = 0L
+                val resampler = PcmAudioResampler.MonoResampler(PcmAudioResampler.TARGET_ASR_SAMPLE_RATE)
 
                 BufferedOutputStream(FileOutputStream(asrPcmFile)).use { asrBos ->
                     BufferedOutputStream(FileOutputStream(mixWavFile)).use { wavBos ->
@@ -152,13 +169,41 @@ class AndroidMediaProcessor(
                                 val newFmt = codec.outputFormat
                                 outSampleRate = newFmt.getIntegerOrDefault(MediaFormat.KEY_SAMPLE_RATE, outSampleRate)
                                 channelCount = newFmt.getIntegerOrDefault(MediaFormat.KEY_CHANNEL_COUNT, channelCount)
+                                pcmEncoding = newFmt.getIntegerOrDefault(
+                                    MediaFormat.KEY_PCM_ENCODING,
+                                    AudioFormat.ENCODING_PCM_16BIT,
+                                )
+                                checkedInitialOutputFormat = true
+                                if (writtenMixBytes == 0L) {
+                                    mixChannels = channelCount.coerceIn(1, 2)
+                                }
+                                Log.i(
+                                    "AndroidMediaProcessor",
+                                    "Audio output format: mime=$mime sr=$outSampleRate ch=$channelCount enc=${PcmAudioResampler.encodingName(pcmEncoding)}"
+                                )
                             } else if (outIdx >= 0) {
+                                if (!checkedInitialOutputFormat) {
+                                    val initFmt = codec.outputFormat
+                                    outSampleRate = initFmt.getIntegerOrDefault(MediaFormat.KEY_SAMPLE_RATE, outSampleRate)
+                                    channelCount = initFmt.getIntegerOrDefault(MediaFormat.KEY_CHANNEL_COUNT, channelCount)
+                                    pcmEncoding = initFmt.getIntegerOrDefault(
+                                        MediaFormat.KEY_PCM_ENCODING,
+                                        pcmEncoding,
+                                    )
+                                    checkedInitialOutputFormat = true
+                                    if (writtenMixBytes == 0L) {
+                                        mixChannels = channelCount.coerceIn(1, 2)
+                                    }
+                                }
                                 val outBuf = codec.getOutputBuffer(outIdx)
                                 if (outBuf != null && bufferInfo.size > 0) {
                                     outBuf.position(bufferInfo.offset)
                                     outBuf.limit(bufferInfo.offset + bufferInfo.size)
                                     val pcmBb = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN)
-                                    val frames = bufferInfo.size / (2 * channelCount.coerceAtLeast(1))
+                                    val ch = channelCount.coerceAtLeast(1)
+                                    val bytesPerSample = PcmAudioResampler.bytesPerSample(pcmEncoding)
+                                    val bytesPerFrame = bytesPerSample * ch
+                                    val frames = if (bytesPerFrame > 0) bufferInfo.size / bytesPerFrame else 0
                                     val bucketIdx = if (totalDurationUs > 0L) {
                                         ((bufferInfo.presentationTimeUs.toDouble() / totalDurationUs.toDouble()) * waveformBuckets)
                                             .toInt().coerceIn(0, waveformBuckets - 1)
@@ -166,38 +211,53 @@ class AndroidMediaProcessor(
 
                                     wavScratch.clear()
                                     asrScratch.clear()
-                                    val step = outSampleRate.toDouble() / 16_000.0
 
                                     for (f in 0 until frames) {
+                                        if (pcmBb.remaining() < bytesPerFrame) break
                                         var monoSum = 0f
-                                        for (c in 0 until channelCount.coerceAtLeast(1)) {
-                                            monoSum += pcmBb.short.toFloat() / 32768f
+                                        var firstCh = 0f
+                                        var secondCh = 0f
+                                        for (c in 0 until ch) {
+                                            val sample = PcmAudioResampler.readNormalizedSample(pcmBb, pcmEncoding)
+                                            if (c == 0) firstCh = sample
+                                            if (c == 1) secondCh = sample
+                                            monoSum += sample
                                         }
-                                        val mono = (monoSum / channelCount.coerceAtLeast(1).toFloat())
-                                            .coerceIn(-1f, 1f)
-                                        waveformPeaks[bucketIdx] = maxOf(waveformPeaks[bucketIdx], abs(mono))
+                                        val mono = (monoSum / ch.toFloat()).coerceIn(-1f, 1f)
+                                        val absMono = abs(mono)
+                                        if (absMono > peakAbs) peakAbs = absMono
+                                        sumSq += mono.toDouble() * mono.toDouble()
+                                        totalInputFrames++
+                                        waveformPeaks[bucketIdx] = maxOf(waveformPeaks[bucketIdx], absMono)
 
-                                        val s16 = (mono * 32767f).roundToInt().toShort()
-                                        if (wavScratch.remaining() < 2) {
-                                            wavBos.write(wavScratch.array(), 0, wavScratch.position())
-                                            wavScratch.clear()
+                                        if (mixChannels == 2) {
+                                            if (wavScratch.remaining() < 4) {
+                                                wavBos.write(wavScratch.array(), 0, wavScratch.position())
+                                                wavScratch.clear()
+                                            }
+                                            val l = PcmAudioResampler.floatToPcm16(firstCh)
+                                            val r = PcmAudioResampler.floatToPcm16(if (ch >= 2) secondCh else firstCh)
+                                            wavScratch.putShort(l)
+                                            wavScratch.putShort(r)
+                                            writtenMixBytes += 4L
+                                        } else {
+                                            val s16 = PcmAudioResampler.floatToPcm16(mono)
+                                            if (wavScratch.remaining() < 2) {
+                                                wavBos.write(wavScratch.array(), 0, wavScratch.position())
+                                                wavScratch.clear()
+                                            }
+                                            wavScratch.putShort(s16)
+                                            writtenMixBytes += 2L
                                         }
-                                        wavScratch.putShort(s16)
-                                        writtenMixBytes += 2L
 
-                                        // Linear downsampling to 16kHz Mono for Silero VAD + Sherpa ASR
-                                        while (resamplePhase < 1.0) {
-                                            val interp = lastMonoSample + (mono - lastMonoSample) * resamplePhase.toFloat()
-                                            val asrShort = (interp.coerceIn(-1f, 1f) * 32767f).roundToInt().toShort()
+                                        resampler.pushSample(outSampleRate, mono) { asrShort ->
                                             if (asrScratch.remaining() < 2) {
                                                 asrBos.write(asrScratch.array(), 0, asrScratch.position())
                                                 asrScratch.clear()
                                             }
                                             asrScratch.putShort(asrShort)
-                                            resamplePhase += step
+                                            totalAsrSamples++
                                         }
-                                        resamplePhase -= 1.0
-                                        lastMonoSample = mono
                                     }
 
                                     if (wavScratch.position() > 0) {
@@ -216,10 +276,23 @@ class AndroidMediaProcessor(
                     }
                 }
 
-                WavFileUtil.patchMonoWavHeader(mixWavFile, outSampleRate, writtenMixBytes)
+                if (totalAsrSamples <= 0L) {
+                    throw IllegalStateException("Không giải mã được mẫu âm thanh nào từ video ($mime).")
+                }
+
+                val rms = if (totalInputFrames > 0L) sqrt(sumSq / totalInputFrames.toDouble()) else 0.0
+                val asrDurationMs = (totalAsrSamples * 1000L) / PcmAudioResampler.TARGET_ASR_SAMPLE_RATE
+                Log.i(
+                    "AndroidMediaProcessor",
+                    "Extracted audio: sr=$outSampleRate ch=$channelCount enc=${PcmAudioResampler.encodingName(pcmEncoding)} " +
+                        "asrSamples=$totalAsrSamples asrDurMs=$asrDurationMs peak=${"%.3f".format(peakAbs)} rms=${"%.4f".format(rms)}"
+                )
+
+                WavFileUtil.patchWavHeader(mixWavFile, outSampleRate, mixChannels, writtenMixBytes)
                 onProgress(1f)
                 val durationMs = if (totalDurationUs > 0L) totalDurationUs / 1000L
                 else WavFileUtil.readHeader(mixWavFile).durationMs
+                extractionSucceeded = true
 
                 ExtractedAudioResult(
                     asrPcm16kMonoPath = asrPcmFile.absolutePath,
@@ -229,6 +302,10 @@ class AndroidMediaProcessor(
                     waveformPeaks = waveformPeaks.toList(),
                 )
             } finally {
+                if (!extractionSucceeded) {
+                    runCatching { asrPcmFile.delete() }
+                    runCatching { mixWavFile.delete() }
+                }
                 runCatching { codec?.stop() }
                 runCatching { codec?.release() }
                 runCatching { extractor.release() }
@@ -257,25 +334,423 @@ class AndroidMediaProcessor(
         originalVolume: Float,
         autoDucking: Boolean,
         outputWavPath: String,
+        isAccompanimentStem: Boolean,
         onProgress: (Float) -> Unit,
     ): Result<String> = withContext(dispatchers.io) {
         cancelled.set(false)
         runCatching {
-            val out = StreamingAudioEngine.mixMonoTracksStreaming(
-                originalWav = File(originalWavPath),
-                placements = placements,
-                originalVolume = originalVolume,
-                autoDucking = autoDucking,
-                outputWav = File(outputWavPath),
-                isCancelled = { cancelled.get() },
-                onProgress = onProgress,
-            )
+            val origFile = File(originalWavPath)
+            val header = WavFileUtil.readHeader(origFile)
+            val out = if (header.channels >= 2 || isAccompanimentStem) {
+                StreamingAudioEngine.mixStereoTracksStreaming(
+                    originalWav = origFile,
+                    placements = placements,
+                    originalVolume = originalVolume,
+                    autoDucking = autoDucking,
+                    outputWav = File(outputWavPath),
+                    isAccompanimentStem = isAccompanimentStem,
+                    isCancelled = { cancelled.get() },
+                    onProgress = onProgress,
+                )
+            } else {
+                StreamingAudioEngine.mixMonoTracksStreaming(
+                    originalWav = origFile,
+                    placements = placements,
+                    originalVolume = originalVolume,
+                    autoDucking = autoDucking,
+                    outputWav = File(outputWavPath),
+                    isCancelled = { cancelled.get() },
+                    onProgress = onProgress,
+                )
+            }
             out.absolutePath
         }
     }
 
-    @OptIn(UnstableApi::class)
     override suspend fun remuxVideoWithAudio(
+        videoUriString: String,
+        mixedAudioWavPath: String,
+        outputMp4Path: String,
+        onProgress: (Float) -> Unit,
+    ): Result<String> {
+        cancelled.set(false)
+        val fastResult = withContext(dispatchers.io) {
+            runCatching {
+                remuxWithMediaMuxer(
+                    videoUriString = videoUriString,
+                    mixedAudioWavPath = mixedAudioWavPath,
+                    outputMp4Path = outputMp4Path,
+                    onProgress = onProgress,
+                )
+            }
+        }
+        if (fastResult.isSuccess) return fastResult
+        if (cancelled.get()) {
+            return Result.failure(
+                fastResult.exceptionOrNull() ?: IllegalStateException("Đã hủy đóng gói video.")
+            )
+        }
+        Log.w(
+            "AndroidMediaProcessor",
+            "MediaMuxer passthrough failed, falling back to Media3 Transformer: ${fastResult.exceptionOrNull()?.message}",
+        )
+        return remuxWithTransformerFallback(
+            videoUriString = videoUriString,
+            mixedAudioWavPath = mixedAudioWavPath,
+            outputMp4Path = outputMp4Path,
+            onProgress = onProgress,
+        )
+    }
+
+    private fun remuxWithMediaMuxer(
+        videoUriString: String,
+        mixedAudioWavPath: String,
+        outputMp4Path: String,
+        onProgress: (Float) -> Unit,
+    ): String {
+        val outFile = File(outputMp4Path)
+        outFile.parentFile?.mkdirs()
+        if (outFile.exists()) outFile.delete()
+
+        val wavFile = File(mixedAudioWavPath)
+        require(wavFile.exists() && wavFile.length() > 44L) { "File âm thanh lồng tiếng không hợp lệ." }
+        val wavInfo = WavFileUtil.readHeader(wavFile)
+        if (wavInfo.bitsPerSample != 16 || wavInfo.channels !in 1..2) {
+            throw UnsupportedOperationException(
+                "Định dạng WAV không hỗ trợ passthrough (${wavInfo.bitsPerSample}bit, ${wavInfo.channels}ch)."
+            )
+        }
+
+        val uri = Uri.parse(videoUriString)
+        val videoExtractor = MediaExtractor()
+        var audioEncoder: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        var completedOk = false
+
+        try {
+            val retriever = MediaMetadataRetriever()
+            val retrieverRotation: Int
+            val retrieverDurationUs: Long
+            try {
+                retriever.setDataSource(context, uri)
+                retrieverRotation = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION
+                )?.toIntOrNull() ?: 0
+                retrieverDurationUs = (retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull() ?: 0L) * 1_000L
+            } finally {
+                runCatching { retriever.release() }
+            }
+
+            videoExtractor.setDataSource(context, uri, null)
+            val videoTrackIndex = (0 until videoExtractor.trackCount).firstOrNull { idx ->
+                videoExtractor.getTrackFormat(idx).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            } ?: throw IllegalStateException("Video không có track hình ảnh.")
+
+            val videoFormat = videoExtractor.getTrackFormat(videoTrackIndex)
+            val videoMime = videoFormat.getString(MediaFormat.KEY_MIME)
+            if (!MediaRemuxHelper.isPassthroughVideoMimeSupported(videoMime)) {
+                throw UnsupportedOperationException("Codec video $videoMime không hỗ trợ MediaMuxer passthrough.")
+            }
+
+            val rotation = MediaRemuxHelper.normalizeRotationDegrees(
+                if (videoFormat.containsKey(MediaFormat.KEY_ROTATION)) {
+                    videoFormat.getInteger(MediaFormat.KEY_ROTATION)
+                } else {
+                    retrieverRotation
+                }
+            )
+            val videoDurationUs = when {
+                videoFormat.containsKey(MediaFormat.KEY_DURATION) -> videoFormat.getLong(MediaFormat.KEY_DURATION)
+                else -> retrieverDurationUs
+            }.coerceAtLeast(0L)
+
+            val videoDurationMs = videoDurationUs / 1_000L
+            val audioDurationMs = wavInfo.durationMs
+            val driftMs = MediaRemuxHelper.computeAvDriftMs(videoDurationMs, audioDurationMs)
+            if (MediaRemuxHelper.isSignificantAvDrift(videoDurationMs, audioDurationMs)) {
+                Log.w(
+                    "AndroidMediaProcessor",
+                    "A/V duration drift detected: video=${videoDurationMs}ms audio=${audioDurationMs}ms drift=${driftMs}ms",
+                )
+            } else {
+                Log.i(
+                    "AndroidMediaProcessor",
+                    "MediaMuxer passthrough: video=${videoDurationMs}ms audio=${audioDurationMs}ms drift=${driftMs}ms rot=$rotation",
+                )
+            }
+
+            val targetSampleRate = MediaRemuxHelper.resolveAacSampleRate(wavInfo.sampleRate)
+            val targetChannels = wavInfo.channels.coerceIn(1, 2)
+            val bitrate = if (targetChannels == 1) 128_000 else 192_000
+            val targetTotalFrames = MediaRemuxHelper.computeTargetAudioFrames(videoDurationUs, targetSampleRate)
+            val resampler = MediaRemuxHelper.PcmLinearResampler(
+                srcRate = wavInfo.sampleRate,
+                dstRate = targetSampleRate,
+                channels = targetChannels,
+            )
+
+            val aacFormat = MediaFormat.createAudioFormat(
+                MediaFormat.MIMETYPE_AUDIO_AAC,
+                targetSampleRate,
+                targetChannels,
+            ).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
+            }
+
+            audioEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            audioEncoder.configure(aacFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            audioEncoder.start()
+
+            muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            if (rotation != 0) {
+                muxer.setOrientationHint(rotation)
+            }
+            var muxerVideoTrack = -1
+            var muxerAudioTrack = -1
+            videoExtractor.selectTrack(videoTrackIndex)
+
+            val maxInputSize = videoFormat.getIntegerOrDefault(MediaFormat.KEY_MAX_INPUT_SIZE, 1024 * 1024)
+                .coerceAtLeast(1024 * 1024)
+            var videoBuf = ByteBuffer.allocateDirect(maxInputSize)
+            val videoBufInfo = MediaCodec.BufferInfo()
+            val audioBufInfo = MediaCodec.BufferInfo()
+            val pendingAudioFrames = ArrayDeque<Pair<ByteArray, MediaCodec.BufferInfo>>()
+
+            var videoDone = false
+            var audioInputDone = false
+            var audioOutputDone = false
+            var writtenVideoSamples = 0L
+            var lastVideoPtsUs = -1L
+            var lastAudioPtsUs = -1L
+            var encodedFrames = 0L
+            var remainingWavBytes = wavInfo.dataBytes
+
+            val readChunkBytes = 4096 * targetChannels
+            val wavChunk = ByteArray(readChunkBytes)
+            val silenceChunk = ShortArray(1024 * targetChannels)
+            val pcmQueue = ArrayDeque<Short>()
+
+            FileInputStream(wavFile).use { fis ->
+                // Skip WAV header + any extra chunks up to 'data' payload
+                var toSkip = wavInfo.dataOffsetBytes
+                while (toSkip > 0L) {
+                    val skipped = fis.skip(toSkip)
+                    if (skipped <= 0L) break
+                    toSkip -= skipped
+                }
+
+                fun refillPcmQueue(): Boolean {
+                    if (pcmQueue.isNotEmpty()) return true
+                    if (targetTotalFrames != null && encodedFrames >= targetTotalFrames) {
+                        return false
+                    }
+                    if (remainingWavBytes > 0L) {
+                        val toRead = minOf(wavChunk.size.toLong(), remainingWavBytes).toInt()
+                        val read = fis.read(wavChunk, 0, toRead)
+                        if (read > 0) {
+                            remainingWavBytes -= read
+                            val framesRead = read / (2 * targetChannels)
+                            val bb = ByteBuffer.wrap(wavChunk, 0, framesRead * 2 * targetChannels)
+                                .order(ByteOrder.LITTLE_ENDIAN)
+                            val rawShorts = ShortArray(framesRead * targetChannels) { bb.short }
+                            val resampled = resampler.resampleChunk(rawShorts, framesRead)
+                            for (s in resampled) pcmQueue.addLast(s)
+                            if (pcmQueue.isNotEmpty()) return true
+                        } else {
+                            remainingWavBytes = 0L
+                        }
+                    }
+                    // Pad silence if audio ended before video so A/V tracks have matching duration
+                    if (targetTotalFrames != null && encodedFrames < targetTotalFrames) {
+                        val remainingFrames = targetTotalFrames - encodedFrames
+                        val padFrames = minOf(remainingFrames, (silenceChunk.size / targetChannels).toLong()).toInt()
+                        repeat(padFrames * targetChannels) { pcmQueue.addLast(0) }
+                        return pcmQueue.isNotEmpty()
+                    }
+                    return false
+                }
+
+                while (!videoDone || !audioOutputDone) {
+                    if (cancelled.get()) {
+                        throw IllegalStateException("Đã hủy đóng gói video.")
+                    }
+
+                    // 1. Feed PCM into AAC encoder
+                    if (!audioInputDone) {
+                        val inIdx = audioEncoder.dequeueInputBuffer(5_000)
+                        if (inIdx >= 0) {
+                            val inBuf = audioEncoder.getInputBuffer(inIdx)
+                            if (inBuf == null) {
+                                audioEncoder.queueInputBuffer(inIdx, 0, 0, 0L, 0)
+                            } else {
+                                inBuf.clear()
+                                if (!refillPcmQueue()) {
+                                    audioEncoder.queueInputBuffer(
+                                        inIdx,
+                                        0,
+                                        0,
+                                        (encodedFrames * 1_000_000L) / targetSampleRate,
+                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                                    )
+                                    audioInputDone = true
+                                } else {
+                                    val maxFramesByCap = inBuf.remaining() / (2 * targetChannels)
+                                    val remainingTarget = targetTotalFrames?.let { (it - encodedFrames).coerceAtLeast(0L) }
+                                    val maxFrames = if (remainingTarget != null) {
+                                        minOf(maxFramesByCap.toLong(), remainingTarget).toInt()
+                                    } else {
+                                        maxFramesByCap
+                                    }
+                                    val availFrames = pcmQueue.size / targetChannels
+                                    val framesToWrite = minOf(maxFrames, availFrames)
+                                    if (framesToWrite <= 0) {
+                                        audioEncoder.queueInputBuffer(
+                                            inIdx,
+                                            0,
+                                            0,
+                                            (encodedFrames * 1_000_000L) / targetSampleRate,
+                                            MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                                        )
+                                        audioInputDone = true
+                                    } else {
+                                        inBuf.order(ByteOrder.LITTLE_ENDIAN)
+                                        val sampleCount = framesToWrite * targetChannels
+                                        repeat(sampleCount) {
+                                            inBuf.putShort(pcmQueue.removeFirst())
+                                        }
+                                        val ptsUs = (encodedFrames * 1_000_000L) / targetSampleRate
+                                        encodedFrames += framesToWrite
+                                        audioEncoder.queueInputBuffer(
+                                            inIdx,
+                                            0,
+                                            sampleCount * 2,
+                                            ptsUs,
+                                            0,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Drain encoded AAC frames
+                    while (!audioOutputDone) {
+                        val outIdx = audioEncoder.dequeueOutputBuffer(audioBufInfo, 0)
+                        when {
+                            outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> break
+                            outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                                if (!muxerStarted) {
+                                    muxerVideoTrack = muxer.addTrack(videoFormat)
+                                    muxerAudioTrack = muxer.addTrack(audioEncoder.outputFormat)
+                                    muxer.start()
+                                    muxerStarted = true
+                                    while (pendingAudioFrames.isNotEmpty()) {
+                                        val (bytes, info) = pendingAudioFrames.removeFirst()
+                                        if (info.presentationTimeUs > lastAudioPtsUs) {
+                                            muxer.writeSampleData(muxerAudioTrack, ByteBuffer.wrap(bytes), info)
+                                            lastAudioPtsUs = info.presentationTimeUs
+                                        }
+                                    }
+                                }
+                            }
+                            outIdx >= 0 -> {
+                                val outBuf = audioEncoder.getOutputBuffer(outIdx)
+                                val isConfig = (audioBufInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                                if (outBuf != null && audioBufInfo.size > 0 && !isConfig) {
+                                    outBuf.position(audioBufInfo.offset)
+                                    outBuf.limit(audioBufInfo.offset + audioBufInfo.size)
+                                    if (muxerStarted) {
+                                        if (audioBufInfo.presentationTimeUs > lastAudioPtsUs) {
+                                            muxer.writeSampleData(muxerAudioTrack, outBuf, audioBufInfo)
+                                            lastAudioPtsUs = audioBufInfo.presentationTimeUs
+                                        }
+                                    } else {
+                                        val copy = ByteArray(audioBufInfo.size)
+                                        outBuf.get(copy)
+                                        val infoCopy = MediaCodec.BufferInfo().apply {
+                                            set(0, copy.size, audioBufInfo.presentationTimeUs, audioBufInfo.flags)
+                                        }
+                                        pendingAudioFrames.addLast(copy to infoCopy)
+                                    }
+                                }
+                                audioEncoder.releaseOutputBuffer(outIdx, false)
+                                if ((audioBufInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                    audioOutputDone = true
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Copy compressed video samples verbatim (zero re-encoding), interleaved with audio
+                    if (muxerStarted && !videoDone) {
+                        var copiedThisPass = 0
+                        while (!videoDone && (audioOutputDone || lastVideoPtsUs <= lastAudioPtsUs + 100_000L) && copiedThisPass < 16) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                val nextSampleSize = videoExtractor.sampleSize
+                                if (nextSampleSize > videoBuf.capacity()) {
+                                    videoBuf = ByteBuffer.allocateDirect((nextSampleSize * 1.25).toInt())
+                                }
+                            }
+                            videoBuf.clear()
+                            val sampleSize = videoExtractor.readSampleData(videoBuf, 0)
+                            if (sampleSize < 0) {
+                                videoDone = true
+                            } else {
+                                val rawPts = videoExtractor.sampleTime.coerceAtLeast(0L)
+                                val safePts = if (rawPts > lastVideoPtsUs) rawPts else lastVideoPtsUs + 1L
+                                var flags = 0
+                                val exFlags = videoExtractor.sampleFlags
+                                if ((exFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                                    flags = flags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+                                }
+                                if ((exFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) {
+                                    flags = flags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+                                }
+                                videoBufInfo.set(0, sampleSize, safePts, flags)
+                                muxer.writeSampleData(muxerVideoTrack, videoBuf, videoBufInfo)
+                                lastVideoPtsUs = safePts
+                                writtenVideoSamples++
+                                copiedThisPass++
+                                videoExtractor.advance()
+                            }
+                        }
+                    }
+
+                    if (videoDurationUs > 0L) {
+                        val frac = (maxOf(lastVideoPtsUs, 0L).toFloat() / videoDurationUs.toFloat()).coerceIn(0f, 0.98f)
+                        onProgress(frac)
+                    }
+                }
+            }
+
+            if (!muxerStarted || writtenVideoSamples == 0L) {
+                throw IllegalStateException("MediaMuxer không ghi được sample video nào.")
+            }
+
+            onProgress(1f)
+            completedOk = true
+            return outFile.absolutePath
+        } finally {
+            runCatching { audioEncoder?.stop() }
+            runCatching { audioEncoder?.release() }
+            if (muxerStarted) {
+                runCatching { muxer?.stop() }
+            }
+            runCatching { muxer?.release() }
+            runCatching { videoExtractor.release() }
+            if (!completedOk && outFile.exists()) {
+                outFile.delete()
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private suspend fun remuxWithTransformerFallback(
         videoUriString: String,
         mixedAudioWavPath: String,
         outputMp4Path: String,

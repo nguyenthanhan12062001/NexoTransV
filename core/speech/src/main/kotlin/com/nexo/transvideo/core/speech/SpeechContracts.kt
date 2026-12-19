@@ -79,3 +79,45 @@ interface NativeLlmTranslationGateway {
     suspend fun translateBatch(request: NativeTranslateRequest): Result<List<String>>
     fun cancel()
 }
+
+data class VocalSeparationResult(
+    val vocalsWavPath: String,
+    val accompanimentWavPath: String,
+    val backendLabel: String,
+)
+
+/**
+ * Contract for ONNX stem separation (e.g. MDX-Net / Demucs lightweight variant)
+ * splitting original audio into vocals and background music/SFX accompaniment.
+ */
+interface VocalSeparatorGateway {
+    suspend fun separateStems(
+        modelPath: String,
+        inputWavPath: String,
+        outputDir: String,
+        numThreads: Int = 4,
+    ): Result<VocalSeparationResult>
+
+    fun cancel()
+}
+
+data class SpeakerTurn(
+    val startMs: Long,
+    val endMs: Long,
+    val speakerLabel: String,
+)
+
+/**
+ * Contract for speaker diarization (e.g. Sherpa-ONNX segmentation + speaker embedding clustering).
+ */
+interface SpeakerDiarizationGateway {
+    suspend fun diarize(
+        segmentationModelPath: String,
+        embeddingModelPath: String,
+        pcm16MonoPath: String,
+        sampleRate: Int = 16_000,
+        numThreads: Int = 4,
+    ): Result<List<SpeakerTurn>>
+
+    fun cancel()
+}

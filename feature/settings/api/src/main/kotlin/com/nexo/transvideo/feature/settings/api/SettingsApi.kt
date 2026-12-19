@@ -16,8 +16,16 @@ enum class ThemeMode(val displayNameVi: String) {
     DARK("Tối"),
 }
 
+@Serializable
+enum class AppLanguageMode(val tag: String, val displayLabel: String) {
+    SYSTEM("", "System"),
+    VIETNAMESE("vi", "Tiếng Việt"),
+    ENGLISH("en", "English"),
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val appLanguageMode: AppLanguageMode = AppLanguageMode.SYSTEM,
     val defaultSourceLanguage: SourceLanguage = SourceLanguage.CHINESE,
     val defaultAudioConfig: DubbingAudioConfig = DubbingAudioConfig(),
 )
@@ -37,6 +45,7 @@ interface SettingsRepository {
     val settings: StateFlow<AppSettings>
 
     suspend fun setThemeMode(mode: ThemeMode)
+    suspend fun setAppLanguageMode(mode: AppLanguageMode) = Unit
     suspend fun setDefaultSourceLanguage(language: SourceLanguage)
     suspend fun setDefaultTtsEngine(engine: TtsEngineKind)
     suspend fun setUseGpuIfAvailable(enabled: Boolean)
