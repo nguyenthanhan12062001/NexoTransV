@@ -112,11 +112,29 @@ void detectVulkanGpu(HardwareInfo& info) {
             info.vulkan_version = "1.0.0";
         }
         hasGetFeatures2 = dlsym(vkLib, "vkGetPhysicalDeviceFeatures2") != nullptr;
-        info.gpu_supported = hasVulkan11Plus && hasGetFeatures2;
-        if (info.gpu_supported) {
-            info.gpu_name = "System Vulkan " + info.vulkan_version;
-        }
         dlclose(vkLib);
+    }
+
+    info.gpu_supported = false;
+    if (hasVulkan11Plus && hasGetFeatures2) {
+#ifdef NEXO_HAS_LLAMA
+        ensureLlamaBackendInitialized();
+        for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+            auto dev = ggml_backend_dev_get(i);
+            const auto t = ggml_backend_dev_type(dev);
+            if (t == GGML_BACKEND_DEVICE_TYPE_GPU || t == GGML_BACKEND_DEVICE_TYPE_IGPU) {
+                info.gpu_supported = true;
+                const char* desc = ggml_backend_dev_description(dev);
+                info.gpu_name = (desc && desc[0] != '\0')
+                    ? std::string(desc)
+                    : ("System Vulkan " + info.vulkan_version);
+                break;
+            }
+        }
+#else
+        info.gpu_supported = true;
+        info.gpu_name = "System Vulkan " + info.vulkan_version;
+#endif
     }
 }
 

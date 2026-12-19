@@ -62,8 +62,8 @@ data class DubbingAudioConfig(
     val maxSpeedCap: Float = 1.35f,
     val exportSrt: Boolean = true,
     val useGpuIfAvailable: Boolean = true,
-    val enableVocalSeparation: Boolean = true,
-    val enableMultiSpeakerDiarization: Boolean = true,
+    val enableVocalSeparation: Boolean = false,
+    val enableMultiSpeakerDiarization: Boolean = false,
     val enableHardcodedSubtitleOcr: Boolean = false,
 )
 

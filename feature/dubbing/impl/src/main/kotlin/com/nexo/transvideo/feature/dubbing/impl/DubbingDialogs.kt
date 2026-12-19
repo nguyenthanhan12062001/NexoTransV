@@ -281,9 +281,6 @@ fun AudioSettingsDialog(
     var autoDuck by remember(initialConfig) { mutableStateOf(initialConfig.autoDucking) }
     var useGpu by remember(initialConfig) { mutableStateOf(initialConfig.useGpuIfAvailable) }
     var exportSrt by remember(initialConfig) { mutableStateOf(initialConfig.exportSrt) }
-    var enableVocalSep by remember(initialConfig) { mutableStateOf(initialConfig.enableVocalSeparation) }
-    var enableDiarization by remember(initialConfig) { mutableStateOf(initialConfig.enableMultiSpeakerDiarization) }
-    var enableOcr by remember(initialConfig) { mutableStateOf(initialConfig.enableHardcodedSubtitleOcr) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -342,9 +339,6 @@ fun AudioSettingsDialog(
                         DialogToggleRow(stringResource(R.string.dubbing_audio_ducking), autoDuck) { autoDuck = it }
                         DialogToggleRow(stringResource(R.string.dubbing_audio_gpu), useGpu) { useGpu = it }
                         DialogToggleRow(stringResource(R.string.dubbing_audio_srt), exportSrt) { exportSrt = it }
-                        DialogToggleRow(stringResource(R.string.dubbing_audio_vocal_sep), enableVocalSep) { enableVocalSep = it }
-                        DialogToggleRow(stringResource(R.string.dubbing_audio_diarization), enableDiarization) { enableDiarization = it }
-                        DialogToggleRow(stringResource(R.string.dubbing_audio_ocr), enableOcr) { enableOcr = it }
                     }
 
                     // Right column: Sliders
@@ -393,9 +387,6 @@ fun AudioSettingsDialog(
                                     maxSpeedCap = maxSpeed,
                                     useGpuIfAvailable = useGpu,
                                     exportSrt = exportSrt,
-                                    enableVocalSeparation = enableVocalSep,
-                                    enableMultiSpeakerDiarization = enableDiarization,
-                                    enableHardcodedSubtitleOcr = enableOcr,
                                 )
                             )
                         },

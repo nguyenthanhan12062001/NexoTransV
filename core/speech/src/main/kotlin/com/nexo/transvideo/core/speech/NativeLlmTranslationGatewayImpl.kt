@@ -19,7 +19,7 @@ class NativeLlmTranslationGatewayImpl(
                         NativeNexoBridge.nativeBeginSession()
                         val outputs = NativeNexoBridge.nativeTranslateBatch(
                             modelPath = request.modelPath,
-                            sourceLang = request.sourceLanguage.promptLanguageName,
+                            sourceLang = request.sourceLanguage.code,
                             targetLang = request.targetLanguageName,
                             sourceTexts = request.sourceTexts.toTypedArray(),
                             numThreads = request.numThreads,

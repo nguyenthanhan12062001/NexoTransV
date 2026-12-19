@@ -18,9 +18,9 @@
 12-19 00:56:38.329 I/ExoPlayerImpl(27595): Init a30c37d [AndroidXMedia3/1.11.1] [berlna, motorola edge 5G UW (2021), motorola, 33]
 12-19 00:56:38.396 D/CompatibilityChangeReporter(27595): Compat change id reported: 210923482; UID 10378; state: ENABLED
 12-19 00:56:38.401 D/CompatibilityChangeReporter(27595): Compat change id reported: 171228096; UID 10378; state: ENABLED
-12-19 00:56:38.502 D/MetadataUtil(27595): Skipped unknown metadata entry: À€À€À€
-12-19 00:56:38.502 D/MetadataUtil(27595): Skipped unknown metadata entry: À€À€À€
-12-19 00:56:38.502 D/MetadataUtil(27595): Skipped unknown metadata entry: À€À€À€
+12-19 00:56:38.502 D/MetadataUtil(27595): Skipped unknown metadata entry: ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+12-19 00:56:38.502 D/MetadataUtil(27595): Skipped unknown metadata entry: ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+12-19 00:56:38.502 D/MetadataUtil(27595): Skipped unknown metadata entry: ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 12-19 00:56:38.535 W/VideoCapabilities(27595): Unrecognized profile/level 0/3 for video/mpeg2
 12-19 00:56:38.536 W/VideoCapabilities(27595): Unrecognized profile/level 0/3 for video/mpeg2
 12-19 00:56:38.546 I/DMCodecAdapterFactory(27595): Creating an asynchronous MediaCodec adapter for track type video

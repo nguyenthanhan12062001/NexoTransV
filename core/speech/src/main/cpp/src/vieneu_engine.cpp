@@ -382,10 +382,22 @@ size_t effectivePhonemeChars(const std::string& text) {
                 continue;
             }
         }
-        ++count;
+        const uint8_t b = static_cast<uint8_t>(text[i]);
+        if ((b & 0xC0u) != 0x80u) {
+            ++count;
+        }
         ++i;
     }
     return count;
+}
+
+uint32_t seedFromText(const std::string& text) {
+    uint32_t hash = 2166136261u;
+    for (unsigned char ch : text) {
+        hash ^= ch;
+        hash *= 16777619u;
+    }
+    return hash == 0u ? 1234u : hash;
 }
 
 int computeTurboSpeechBudget(const std::string& inputText, int numCodebooks, int ctxSize, int promptTokens) {
@@ -718,13 +730,19 @@ public:
                     }
                 }
                 if (!gpuDev) {
-                    outError = "No Vulkan GPU device found for VieNeu-TTS GGUF.";
-                    return;
+#ifdef __ANDROID__
+                    __android_log_print(
+                        ANDROID_LOG_WARN,
+                        "NexoVieNeu",
+                        "No Vulkan GPU device found for VieNeu-TTS; falling back to CPU.");
+#endif
+                    plans.push_back({0, false, false, "CPU (" + std::to_string(std::max(1, config.num_threads)) + "T)"});
+                } else {
+                    plans.push_back({16, false, true, "Vulkan Hybrid 16L (" + gpuDesc + ")"});
+                    plans.push_back({8, false, true, "Vulkan Hybrid 8L (" + gpuDesc + ")"});
+                    plans.push_back({999, true, true, "Vulkan GPU (" + gpuDesc + ")"});
+                    plans.push_back({0, false, false, "CPU (" + std::to_string(std::max(1, config.num_threads)) + "T)"});
                 }
-                plans.push_back({999, true, true, "Vulkan GPU (" + gpuDesc + ")"});
-                plans.push_back({16, false, true, "Vulkan Hybrid 16L (" + gpuDesc + ")"});
-                plans.push_back({8, false, true, "Vulkan Hybrid 8L (" + gpuDesc + ")"});
-                plans.push_back({0, false, false, "CPU (" + std::to_string(std::max(1, config.num_threads)) + "T)"});
             } else {
                 plans.push_back({0, false, false, "CPU (" + std::to_string(std::max(1, config.num_threads)) + "T)"});
             }
@@ -964,7 +982,7 @@ public:
             llama_sampler_chain_add(
                 sampler.get(),
                 llama_sampler_init_temp(std::clamp(request.noise_scale, 0.05f, 1.35f)));
-            llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(1234));
+            llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(seedFromText(request.text)));
 
             int numCodebooks = 1;
 #ifdef NEXO_HAS_ORT

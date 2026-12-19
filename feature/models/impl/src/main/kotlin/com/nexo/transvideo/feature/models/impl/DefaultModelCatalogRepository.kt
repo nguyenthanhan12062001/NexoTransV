@@ -358,13 +358,29 @@ class DefaultModelCatalogRepository(
                 )
             } else {
                 val espeakDir = File(dir, "espeak-ng-data")
+                val requiredEspeak = listOf("phontab", "phonindex", "phondata", "intonations")
+                val espeakValid = espeakDir.isDirectory && requiredEspeak.all { name ->
+                    val f = File(espeakDir, name)
+                    f.isFile && f.length() > 0L
+                }
+                val lexiconFile = listOf("lexicon-vi.txt", "lexicon.txt")
+                    .map { File(dir, it) }
+                    .firstOrNull { it.isFile && it.length() > 0L }
+                if (!espeakValid && lexiconFile == null) {
+                    return@withContext Result.failure(
+                        IllegalStateException(
+                            "Gói Piper TTS thiếu dữ liệu espeak-ng-data. Hãy vào Quản lý Model tải lại gói Piper Tiếng Việt."
+                        )
+                    )
+                }
                 Result.success(
                     TtsModelPaths(
                         engineKind = TtsEngineKind.PIPER,
                         modelDir = dir.absolutePath,
                         modelFile = File(dir, "vi_VN-vais1000-medium.onnx").absolutePath,
                         tokensFile = File(dir, "tokens.txt").absolutePath,
-                        espeakDataDir = if (espeakDir.exists()) espeakDir.absolutePath else "",
+                        lexiconFile = lexiconFile?.absolutePath.orEmpty(),
+                        espeakDataDir = if (espeakValid) espeakDir.absolutePath else "",
                     )
                 )
             }

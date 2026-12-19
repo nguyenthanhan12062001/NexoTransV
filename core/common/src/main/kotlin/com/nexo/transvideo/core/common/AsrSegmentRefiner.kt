@@ -33,11 +33,14 @@ object AsrSegmentRefiner {
                 val combinedDuration = cue.endMs - prev.startMs
                 val prevText = prev.text.trim()
                 val prevLast = prevText.lastOrNull()
-                val looksLikeMidSentenceSplit = prevLast != null && (
-                    prevLast in clauseContinuationPunctuation ||
-                        (prevLast !in terminalPunctuation && prevText.length >= 5)
-                    )
-                if (looksLikeMidSentenceSplit && gap in 0L..mergeGapMs && combinedDuration <= maxMergedDurationMs) {
+                val hasContinuationPunct = prevLast != null && prevLast in clauseContinuationPunctuation
+                val missingTerminalShortPause = prevLast != null &&
+                    prevLast !in terminalPunctuation &&
+                    prevText.length >= 4 &&
+                    gap <= minOf(mergeGapMs, 280L)
+                if ((hasContinuationPunct && gap in 0L..mergeGapMs || (missingTerminalShortPause && gap >= 0L)) &&
+                    combinedDuration <= maxMergedDurationMs
+                ) {
                     val separator = if (isCjkBoundary(prevText, cue.text.trim())) "" else " "
                     merged[merged.lastIndex] = TimedSpeechCue(
                         startMs = prev.startMs,

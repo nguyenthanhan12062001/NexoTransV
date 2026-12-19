@@ -114,6 +114,8 @@ bool translateBatchWithLlama(
     std::vector<std::string>& outTranslations,
     std::string& outError);
 
+void releaseTranslatorCache();
+
 struct DiarizationConfig {
     std::string segmentation_model_path;
     std::string embedding_model_path;

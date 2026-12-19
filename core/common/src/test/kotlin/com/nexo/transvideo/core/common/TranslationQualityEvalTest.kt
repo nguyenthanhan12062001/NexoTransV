@@ -36,6 +36,26 @@ class TranslationQualityEvalTest {
         val blank = TranslationQualityGuard.evaluate("你好", "   ", SourceLanguage.CHINESE, TargetLanguage.VIETNAMESE)
         assertTrue(blank.needsReview)
         assertEquals(0.0f, blank.confidence, 0.01f)
+
+        val enLeak = TranslationQualityGuard.evaluate(
+            "我不知道你在说什么",
+            "I don't know what you are talking about",
+            SourceLanguage.CHINESE,
+            TargetLanguage.VIETNAMESE,
+        )
+        assertTrue(enLeak.needsReview)
+        assertTrue(enLeak.issues.any { it.contains("tiếng Anh") })
+
+        val enSame = TranslationQualityGuard.evaluate(
+            "Hello there",
+            "Hello there",
+            SourceLanguage.ENGLISH,
+            TargetLanguage.VIETNAMESE,
+        )
+        assertTrue(enSame.needsReview)
+
+        val shortOk = TranslationQualityGuard.evaluate("好的", "OK", SourceLanguage.CHINESE, TargetLanguage.VIETNAMESE)
+        assertFalse(shortOk.needsReview)
     }
 
     @Test

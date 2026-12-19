@@ -175,7 +175,7 @@ std::string escapeJson(const std::string& s) {
     return out.str();
 }
 
-void clearEngineLocked() {
+void clearTtsEngineLocked() {
     g_active_engine.reset();
     g_cached_model_path.clear();
     g_cached_tokens_file.clear();
@@ -190,6 +190,11 @@ void clearEngineLocked() {
     g_cached_inode = 0;
     g_cached_size = 0;
     g_cached_mtime = {};
+}
+
+void clearEngineLocked() {
+    clearTtsEngineLocked();
+    nexo::tts::releaseTranslatorCache();
 }
 
 }  // namespace
@@ -493,7 +498,8 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeTranslateBatch(
     jboolean useGpu) {
     std::lock_guard<std::mutex> lock(g_engine_mutex);
     setLastError("");
-    clearEngineLocked();
+    // Release any cached TTS engine to keep peak RAM low, while keeping the GGUF translator cached across batches.
+    clearTtsEngineLocked();
 
     jclass strClass = nullptr;
     jobjectArray outArr = nullptr;

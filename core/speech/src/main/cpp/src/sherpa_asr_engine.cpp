@@ -670,7 +670,7 @@ bool runSherpaVadAsr(
 
     const int32_t sampleRate = config.sample_rate > 0 ? config.sample_rate : 16000;
     struct stat pcmStat{};
-    if (stat(config.pcm16_mono_path.c_str(), &pcmStat) != 0 || pcmStat.st_size < static_cast<off_t>(sampleRate / 2)) {
+    if (stat(config.pcm16_mono_path.c_str(), &pcmStat) != 0 || pcmStat.st_size < static_cast<off_t>(sampleRate)) {
         outError = "Decoded 16kHz PCM audio file is too short or unreadable: " + config.pcm16_mono_path;
         return false;
     }

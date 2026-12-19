@@ -226,4 +226,26 @@ class DefaultModelCatalogRepositoryTest {
         assertTrue(segPath.endsWith("model.onnx"))
         assertTrue(embPath.endsWith("3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"))
     }
+
+    @Test
+    fun `resolveTtsModels requires complete espeak-ng-data for Piper`() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val root = File(context.filesDir, "offline_models")
+        root.deleteRecursively()
+
+        val piperDir = File(root, ModelCatalogDefaults.PACK_TTS_PIPER_VI)
+        writeSizedFile(File(piperDir, "vi_VN-vais1000-medium.onnx"), 21_000_000L)
+        writeSizedFile(File(piperDir, "tokens.txt"), 921L)
+
+        val repo = DefaultModelCatalogRepository(context, probe, dispatchers)
+        assertTrue(repo.resolveTtsModels(com.nexo.transvideo.core.model.TtsEngineKind.PIPER).isFailure)
+
+        val espeakDir = File(piperDir, "espeak-ng-data")
+        listOf("phontab", "phonindex", "phondata", "intonations").forEach { name ->
+            writeSizedFile(File(espeakDir, name), 128L)
+        }
+
+        val resolved = repo.resolveTtsModels(com.nexo.transvideo.core.model.TtsEngineKind.PIPER).getOrThrow()
+        assertEquals(espeakDir.absolutePath, resolved.espeakDataDir)
+    }
 }

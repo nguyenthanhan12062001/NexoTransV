@@ -33,4 +33,16 @@ class AsrSegmentRefinerTest {
         assertEquals(0L, refined.first().startMs)
         assertEquals(12_000L, refined.last().endMs)
     }
+
+    @Test
+    fun `keeps distinct non-punctuated utterances separated by longer pause`() {
+        val cues = listOf(
+            TimedSpeechCue(0L, 1_000L, "你好朋友"),
+            TimedSpeechCue(1_350L, 2_200L, "我先走了"),
+        )
+        val refined = AsrSegmentRefiner.refine(cues)
+        assertEquals(2, refined.size)
+        assertEquals("你好朋友", refined[0].text)
+        assertEquals("我先走了", refined[1].text)
+    }
 }

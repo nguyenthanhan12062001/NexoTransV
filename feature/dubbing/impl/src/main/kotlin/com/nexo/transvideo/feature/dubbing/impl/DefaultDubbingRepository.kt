@@ -503,7 +503,22 @@ class DefaultDubbingRepository(
                     cp.segmentCount == totalLines
             }
             val translatedByIndex = LinkedHashMap<Int, String>(totalLines)
-            existingTrCheckpoint?.translatedByIndex?.let { translatedByIndex.putAll(it) }
+            val cleanTranslatedIndices = HashSet<Int>(totalLines)
+            existingTrCheckpoint?.translatedByIndex?.forEach { (idx, trText) ->
+                val srcText = refinedAsrSegments.getOrNull(idx)?.text.orEmpty()
+                if (trText.isNotBlank() && srcText.isNotEmpty()) {
+                    val report = TranslationQualityGuard.evaluate(
+                        sourceText = srcText,
+                        translatedText = trText,
+                        sourceLanguage = current.sourceLanguage,
+                        targetLanguage = current.targetLanguage,
+                    )
+                    if (!report.needsReview) {
+                        translatedByIndex[idx] = trText
+                        cleanTranslatedIndices.add(idx)
+                    }
+                }
+            }
 
             val glossaryPairs = current.glossary.map { it.sourceTerm to it.targetTerm }
             val speakerProfileByLabel = current.speakerProfiles.associateBy { it.speakerLabel }
@@ -551,9 +566,12 @@ class DefaultDubbingRepository(
                         slotMs = slotMs,
                         maxSpeedCap = current.audioConfig.maxSpeedCap,
                     )
-                    // Prefer already-translated Vietnamese line as previous context for pronoun & tone continuity (P1).
-                    val prevText = translatedByIndex[segIdx - 1]
-                        ?: refinedAsrSegments.getOrNull(segIdx - 1)?.text
+                    // Only feed verified Vietnamese lines as previous context to avoid domino drift.
+                    val prevText = if ((segIdx - 1) in cleanTranslatedIndices) {
+                        translatedByIndex[segIdx - 1]
+                    } else {
+                        refinedAsrSegments.getOrNull(segIdx - 1)?.text
+                    }
                     val nextText = refinedAsrSegments.getOrNull(segIdx + 1)?.text
                     val speakerLabel = speakerLabelsByIndex[segIdx] ?: "SPK_0"
                     val pronouns = speakerProfileByLabel[speakerLabel]?.pronounPair?.trim()?.takeIf { it.isNotEmpty() }
@@ -575,9 +593,17 @@ class DefaultDubbingRepository(
                         context = ctx,
                         modelPath = models.translationModelPath,
                     )
-                    val cachedLine = trContentCache[cacheKey]
-                    if (cachedLine != null && cachedLine.isNotBlank()) {
+                    val cachedLine = trContentCache[cacheKey]?.takeIf { candidate ->
+                        candidate.isNotBlank() && !TranslationQualityGuard.evaluate(
+                            sourceText = seg.text,
+                            translatedText = candidate,
+                            sourceLanguage = current.sourceLanguage,
+                            targetLanguage = current.targetLanguage,
+                        ).needsReview
+                    }
+                    if (cachedLine != null) {
                         translatedByIndex[segIdx] = cachedLine
+                        cleanTranslatedIndices.add(segIdx)
                         pushPhase1Log(
                             ProgressLogItem(
                                 title = "#${segIdx + 1}: ${seg.text}",
@@ -666,6 +692,7 @@ class DefaultDubbingRepository(
                             )
                         )
                         if (!report.needsReview) {
+                            cleanTranslatedIndices.add(segIdx)
                             keyBySegIdx[segIdx]?.let { key ->
                                 trContentCache[key] = out
                                 cacheMutated = true
@@ -691,6 +718,7 @@ class DefaultDubbingRepository(
                     )
                 }
                 if (!isDeleted(projectId)) {
+                    val cleanCheckpointMap = translatedByIndex.filterKeys { it in cleanTranslatedIndices }
                     storage.saveTranslationCheckpoint(
                         projectId,
                         TranslationCheckpointData(
@@ -698,7 +726,7 @@ class DefaultDubbingRepository(
                             durationMs = current.durationMs,
                             sourceLanguageCode = current.sourceLanguage.code,
                             segmentCount = totalLines,
-                            translatedByIndex = translatedByIndex.toMap(),
+                            translatedByIndex = cleanCheckpointMap,
                         ),
                     )
                     if (cacheMutated) {
@@ -916,8 +944,24 @@ class DefaultDubbingRepository(
             if (seg.translatedText.isBlank()) {
                 return@withContext Result.failure(IllegalArgumentException("Nội dung tiếng Việt đang trống."))
             }
-            val ttsPaths = modelCatalog.resolveTtsModels(proj.audioConfig.ttsEngineKind).getOrElse {
+            val speakerProfile = proj.speakerProfiles.firstOrNull { it.speakerLabel == seg.speakerLabel }
+            val effectiveEngineKind = speakerProfile?.ttsEngineKind ?: proj.audioConfig.ttsEngineKind
+            val effectiveSpeakerId = speakerProfile?.speakerId ?: proj.audioConfig.speakerId
+            val effectiveReferenceAudio = speakerProfile?.referenceAudioPath.orEmpty()
+            val ttsPaths = modelCatalog.resolveTtsModels(effectiveEngineKind).getOrElse {
                 return@withContext Result.failure(it)
+            }
+            val nextStart = proj.segments.firstOrNull { it.index > seg.index && !it.isMuted && it.translatedText.isNotBlank() }?.startMs
+            val prelimEval = AnchorTimeAligner.evaluateSegment(
+                segment = seg,
+                nextActiveSegmentStartMs = nextStart,
+                maxSpeedCap = proj.audioConfig.maxSpeedCap,
+                totalVideoDurationMs = proj.durationMs,
+            )
+            val previewSpeed = if (ttsPaths.engineKind == TtsEngineKind.PIPER) {
+                (seg.speedOverride ?: prelimEval.recommendedSpeed).coerceIn(0.8f, proj.audioConfig.maxSpeedCap)
+            } else {
+                1.0f
             }
             val hw = hardwareProbe.probe().getOrNull()
             val outWav = File(storage.projectDir(projectId), "tts_audition_${seg.id}.wav")
@@ -928,8 +972,9 @@ class DefaultDubbingRepository(
                     modelPaths = ttsPaths,
                     text = normalizedText,
                     outputWavPath = outWav.absolutePath,
-                    speed = 1.0f,
-                    speakerId = proj.audioConfig.speakerId,
+                    speed = previewSpeed,
+                    speakerId = effectiveSpeakerId,
+                    referenceAudioPath = effectiveReferenceAudio,
                     numThreads = hw?.recommendedThreads ?: 4,
                     useGpu = (hw?.gpuSupported == true) && proj.audioConfig.useGpuIfAvailable,
                 )
@@ -1039,6 +1084,34 @@ class DefaultDubbingRepository(
                             startedAtEpochMs = phase2StartedAtMs,
                         ),
                     )
+                    val phase2Glossary = current.glossary.map { it.sourceTerm to it.targetTerm }
+                    val phase2SpeakerProfiles = current.speakerProfiles.associateBy { it.speakerLabel }
+                    val conciseContexts = overflowEntries.map { (segIdx, seg) ->
+                        val nextStart = updatedSegments
+                            .drop(segIdx + 1)
+                            .firstOrNull { !it.isMuted && it.translatedText.isNotBlank() }
+                            ?.startMs
+                        val slotMs = AnchorTimeAligner.computeAvailableSlotMs(
+                            segmentStartMs = seg.startMs,
+                            segmentEndMs = seg.endMs,
+                            nextActiveSegmentStartMs = nextStart,
+                            totalVideoDurationMs = current.durationMs,
+                        )
+                        val sylBudget = AnchorTimeAligner.computeSyllableBudget(
+                            slotMs = slotMs,
+                            maxSpeedCap = current.audioConfig.maxSpeedCap,
+                        )
+                        val prevClean = updatedSegments.getOrNull(segIdx - 1)
+                            ?.takeIf { !it.needsReview && it.translatedText.isNotBlank() }
+                            ?.translatedText
+                        val pronouns = phase2SpeakerProfiles[seg.speakerLabel]?.pronounPair?.trim()?.takeIf { it.isNotEmpty() }
+                        TranslationContextCodec.LineContext(
+                            maxSyllables = sylBudget,
+                            prevContext = prevClean,
+                            glossary = phase2Glossary,
+                            speakerPronouns = pronouns,
+                        )
+                    }
                     val shortenedList = translationEngine.translateBatch(
                         TranslationBatchRequest(
                             modelPath = translationModelPath,
@@ -1048,16 +1121,26 @@ class DefaultDubbingRepository(
                             numThreads = threads,
                             useGpu = useGpu,
                             conciseMode = true,
+                            lineContexts = conciseContexts,
                         )
                     ).getOrNull()
                     if (shortenedList != null) {
                         var acceptedCount = 0
                         overflowEntries.forEachIndexed { localIdx, (segIdx, seg) ->
                             val candidate = shortenedList.getOrNull(localIdx)?.trim().orEmpty()
-                            if (isStrictlyShorterLine(candidate, seg.translatedText)) {
+                            val candidateReport = TranslationQualityGuard.evaluate(
+                                sourceText = seg.sourceText,
+                                translatedText = candidate,
+                                sourceLanguage = current.sourceLanguage,
+                                targetLanguage = current.targetLanguage,
+                            )
+                            if (isStrictlyShorterLine(candidate, seg.translatedText) && !candidateReport.needsReview) {
                                 updatedSegments[segIdx] = seg.copy(
                                     translatedText = candidate,
                                     synthesizedAudioPath = null,
+                                    needsReview = false,
+                                    qualityNote = null,
+                                    confidence = candidateReport.confidence,
                                 )
                                 pushPhase2Log(
                                     ProgressLogItem(

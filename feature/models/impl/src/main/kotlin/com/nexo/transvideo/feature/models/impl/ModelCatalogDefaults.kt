@@ -121,7 +121,7 @@ object ModelCatalogDefaults {
             category = ModelCategory.TTS,
             supportedLanguages = SourceLanguage.entries.toSet(),
             version = "1.0-medium",
-            sizeMb = 68,
+            sizeMb = 82,
             recommendedForLowRam = true,
             files = listOf(
                 ModelFileSpec(
@@ -138,6 +138,13 @@ object ModelCatalogDefaults {
                     expectedMinBytes = 500L,
                     expectedExactBytes = 921L,
                     sha256 = "87c8ef66eae5473ed0cc0366b3964c736ca6c5f676c979522ea31234e47430b9",
+                ),
+                ModelFileSpec(
+                    fileName = "espeak-ng-data.tar.bz2",
+                    downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2",
+                    relativePath = "espeak-ng-data.tar.bz2",
+                    expectedMinBytes = 500_000L,
+                    extractedMarkerPath = "espeak-ng-data/phontab",
                 ),
             ),
         ),
