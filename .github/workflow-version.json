@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "workflowVersion": "1.0.6",
+  "workflowVersion": "1.0.7",
   "tagPrefix": "workflow-v",
   "changeType": "patch",
   "description": "Independent lifecycle manifest for NexoTransV GitHub Actions workflows and CI/CD automation.",
@@ -74,6 +74,13 @@
       "changeType": "patch",
       "date": "2026-12-18",
       "summary": "Upgrade version to 1.0.1 / workflow 1.0.6, switch Qwen model to Qwen2.5 0.5B GGUF, and remove strict header URL_HASH validation."
+    },
+    {
+      "workflowVersion": "1.0.7",
+      "tag": "workflow-v1.0.7",
+      "changeType": "patch",
+      "date": "2026-12-18",
+      "summary": "Add actions/cache for ~/.cache/nexo-cmake-deps in _reusable-android-build.yml paired with retry/timeout CMake dependency caching."
     }
   ]
 }

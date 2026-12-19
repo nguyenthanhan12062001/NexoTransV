@@ -74,6 +74,15 @@ jobs:
             "cmake;3.22.1" \
             "ndk;27.2.12479018"
 
+      - name: Cache native CMake dependency archives
+        if: inputs.enable_native_build
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/nexo-cmake-deps
+          key: nexo-cmake-deps-${{ hashFiles('core/speech/src/main/cpp/CMakeLists.txt') }}
+          restore-keys: |
+            nexo-cmake-deps-
+
       - name: Verify signing secrets and decode keystore
         if: inputs.build_type == 'release' && inputs.sign_release
         env:

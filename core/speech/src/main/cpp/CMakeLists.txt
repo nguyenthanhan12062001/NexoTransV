@@ -25,6 +25,167 @@ endif()
 include(FetchContent)
 
 if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
+    if(NOT DEFINED NEXO_DEPS_CACHE_DIR OR "${NEXO_DEPS_CACHE_DIR}" STREQUAL "")
+        if(DEFINED ENV{NEXO_DEPS_CACHE_DIR} AND NOT "$ENV{NEXO_DEPS_CACHE_DIR}" STREQUAL "")
+            set(NEXO_DEPS_CACHE_DIR "$ENV{NEXO_DEPS_CACHE_DIR}")
+        elseif(DEFINED ENV{HOME} AND NOT "$ENV{HOME}" STREQUAL "")
+            set(NEXO_DEPS_CACHE_DIR "$ENV{HOME}/.cache/nexo-cmake-deps")
+        else()
+            set(NEXO_DEPS_CACHE_DIR "${CMAKE_BINARY_DIR}/_nexo_deps_cache")
+        endif()
+    endif()
+    file(MAKE_DIRECTORY "${NEXO_DEPS_CACHE_DIR}")
+
+    function(nexo_download_with_retry)
+        cmake_parse_arguments(ARG "" "OUT_VAR;FILENAME;EXPECTED_HASH;TIMEOUT;RETRIES" "URLS" ${ARGN})
+        if(NOT ARG_OUT_VAR OR NOT ARG_FILENAME OR NOT ARG_URLS)
+            message(FATAL_ERROR "nexo_download_with_retry requires OUT_VAR, FILENAME, and URLS.")
+        endif()
+        set(_timeout "${ARG_TIMEOUT}")
+        if(NOT _timeout)
+            set(_timeout 180)
+        endif()
+        set(_retries "${ARG_RETRIES}")
+        if(NOT _retries)
+            set(_retries 4)
+        endif()
+        set(_expected_sha "")
+        if(ARG_EXPECTED_HASH)
+            string(REGEX REPLACE "^[Ss][Hh][Aa]256=" "" _expected_sha "${ARG_EXPECTED_HASH}")
+            string(TOLOWER "${_expected_sha}" _expected_sha)
+        endif()
+
+        set(_cache_file "${NEXO_DEPS_CACHE_DIR}/${ARG_FILENAME}")
+        if(EXISTS "${_cache_file}")
+            file(SIZE "${_cache_file}" _cached_size)
+            set(_cache_valid TRUE)
+            if(_cached_size LESS 512)
+                set(_cache_valid FALSE)
+            elseif(NOT "${_expected_sha}" STREQUAL "")
+                file(SHA256 "${_cache_file}" _actual_sha)
+                if(NOT "${_actual_sha}" STREQUAL "${_expected_sha}")
+                    set(_cache_valid FALSE)
+                endif()
+            endif()
+            if(_cache_valid)
+                message(STATUS "NexoTTS: Using cached ${ARG_FILENAME}")
+                set(${ARG_OUT_VAR} "${_cache_file}" PARENT_SCOPE)
+                return()
+            endif()
+            file(REMOVE "${_cache_file}")
+        endif()
+
+        set(_tmp_file "${_cache_file}.tmp-${ANDROID_ABI}")
+        set(_last_url "")
+        set(_last_msg "")
+
+        foreach(_attempt RANGE 1 ${_retries})
+            foreach(_url IN LISTS ARG_URLS)
+                string(FIND "${_url}" "$" _has_unexpanded_var)
+                if(_has_unexpanded_var GREATER -1)
+                    continue()
+                endif()
+                file(REMOVE "${_tmp_file}")
+                message(STATUS "NexoTTS: Downloading ${ARG_FILENAME} (attempt ${_attempt}/${_retries}): ${_url}")
+                file(DOWNLOAD "${_url}" "${_tmp_file}"
+                    TIMEOUT ${_timeout}
+                    INACTIVITY_TIMEOUT 60
+                    TLS_VERIFY ON
+                    STATUS _dl_status
+                    LOG _dl_log)
+                list(GET _dl_status 0 _dl_code)
+                list(GET _dl_status 1 _dl_msg)
+                set(_last_url "${_url}")
+                set(_last_msg "${_dl_msg}")
+
+                if(_dl_code EQUAL 0 AND EXISTS "${_tmp_file}")
+                    file(SIZE "${_tmp_file}" _tmp_size)
+                    if(_tmp_size GREATER 511)
+                        set(_hash_ok TRUE)
+                        if(NOT "${_expected_sha}" STREQUAL "")
+                            file(SHA256 "${_tmp_file}" _tmp_sha)
+                            if(NOT "${_tmp_sha}" STREQUAL "${_expected_sha}")
+                                set(_hash_ok FALSE)
+                                set(_last_msg "SHA256 mismatch (got ${_tmp_sha}, expected ${_expected_sha})")
+                            endif()
+                        endif()
+                        if(_hash_ok)
+                            file(RENAME "${_tmp_file}" "${_cache_file}")
+                            set(${ARG_OUT_VAR} "${_cache_file}" PARENT_SCOPE)
+                            return()
+                        endif()
+                    else()
+                        set(_last_msg "Downloaded file too small (${_tmp_size} bytes)")
+                    endif()
+                endif()
+                message(WARNING "NexoTTS: Download failed for ${ARG_FILENAME} from ${_url}: ${_last_msg}")
+                file(REMOVE "${_tmp_file}")
+            endforeach()
+            if(_attempt LESS _retries)
+                math(EXPR _backoff_sec "${_attempt} * 5")
+                message(STATUS "NexoTTS: Retrying ${ARG_FILENAME} in ${_backoff_sec}s...")
+                execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep "${_backoff_sec}")
+            endif()
+        endforeach()
+
+        message(FATAL_ERROR "NexoTTS: Failed to download ${ARG_FILENAME} after ${_retries} attempts. Last URL=${_last_url}, Error=${_last_msg}")
+    endfunction()
+
+    function(nexo_prepare_sherpa_cmake_deps _sherpa_src_dir)
+        foreach(_sherpa_dep IN ITEMS
+            kaldifst
+            openfst
+            kaldi-decoder
+            kaldi-native-fbank
+            simple-sentencepiece
+            piper-phonemize
+            espeak-ng
+            cppinyin
+            kissfft
+            cargs
+            json
+        )
+            set(_dep_cmake "${_sherpa_src_dir}/cmake/${_sherpa_dep}.cmake")
+            if(NOT EXISTS "${_dep_cmake}")
+                continue()
+            endif()
+            file(READ "${_dep_cmake}" _dep_content)
+            string(REGEX REPLACE "(^|\n)[ \t]*#[^\n]*" "" _dep_uncommented "${_dep_content}")
+            string(REGEX MATCHALL "https://[^\"' \t\r\n)]+\\.(tar\\.gz|tgz|tar\\.bz2|zip)" _raw_urls "${_dep_uncommented}")
+            if(NOT _raw_urls)
+                continue()
+            endif()
+            list(REMOVE_DUPLICATES _raw_urls)
+            set(_usable_urls "")
+            foreach(_u IN LISTS _raw_urls)
+                string(FIND "${_u}" "$" _has_var)
+                if(_has_var EQUAL -1)
+                    list(APPEND _usable_urls "${_u}")
+                endif()
+            endforeach()
+            if(NOT _usable_urls)
+                continue()
+            endif()
+            list(GET _usable_urls 0 _first_url)
+            get_filename_component(_archive_name "${_first_url}" NAME)
+
+            nexo_download_with_retry(
+                OUT_VAR _cached_dep_archive
+                FILENAME "sherpa-${_sherpa_dep}-${_archive_name}"
+                URLS ${_usable_urls}
+                TIMEOUT 180
+                RETRIES 4
+            )
+            set(_updated_content "${_dep_content}")
+            foreach(_u IN LISTS _usable_urls)
+                string(REPLACE "${_u}" "${_cached_dep_archive}" _updated_content "${_updated_content}")
+            endforeach()
+            if(NOT "${_updated_content}" STREQUAL "${_dep_content}")
+                file(WRITE "${_dep_cmake}" "${_updated_content}")
+            endif()
+        endforeach()
+    endfunction()
+
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
     set(EIGEN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
@@ -58,10 +219,24 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     endif()
     set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
 
+    nexo_download_with_retry(
+        OUT_VAR _VULKAN_HEADERS_ARCHIVE
+        FILENAME "vulkan-headers-v1.4.363.tar.gz"
+        URLS https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/v1.4.363
+        TIMEOUT 180
+        RETRIES 4
+    )
+    nexo_download_with_retry(
+        OUT_VAR _SPIRV_HEADERS_ARCHIVE
+        FILENAME "spirv-headers-vulkan-sdk-1.4.341.0.tar.gz"
+        URLS https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0
+        TIMEOUT 180
+        RETRIES 4
+    )
     FetchContent_Declare(vulkan_headers
-        URL https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/v1.4.363)
+        URL "${_VULKAN_HEADERS_ARCHIVE}")
     FetchContent_Declare(spirv_headers
-        URL https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/vulkan-sdk-1.4.341.0)
+        URL "${_SPIRV_HEADERS_ARCHIVE}")
     FetchContent_MakeAvailable(vulkan_headers spirv_headers)
 
     set(Vulkan_INCLUDE_DIR "${vulkan_headers_SOURCE_DIR}/include" CACHE PATH "" FORCE)
@@ -82,10 +257,19 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     endif()
 
     set(LLAMA_REVISION 19cce6919992fdffd92e0ac152caaf1e2b8f254e)
+    set(_LLAMA_SHA256 "SHA256=e16c6d1076af7a2bdb351e22176dd4b302f244ac4c3822604e2ec64a8a783d44")
+    nexo_download_with_retry(
+        OUT_VAR _LLAMA_ARCHIVE
+        FILENAME "llama-${LLAMA_REVISION}.tar.gz"
+        URLS "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/${LLAMA_REVISION}"
+        EXPECTED_HASH "${_LLAMA_SHA256}"
+        TIMEOUT 180
+        RETRIES 4
+    )
     FetchContent_Declare(llama
         BINARY_DIR "${CMAKE_BINARY_DIR}/llama-${LLAMA_REVISION}"
-        URL https://codeload.github.com/ggml-org/llama.cpp/tar.gz/19cce6919992fdffd92e0ac152caaf1e2b8f254e
-        URL_HASH SHA256=e16c6d1076af7a2bdb351e22176dd4b302f244ac4c3822604e2ec64a8a783d44)
+        URL "${_LLAMA_ARCHIVE}"
+        URL_HASH "${_LLAMA_SHA256}")
     FetchContent_MakeAvailable(llama)
 
     if(TARGET ggml-vulkan)
@@ -97,11 +281,20 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
         endif()
     endif()
 
-    FetchContent_Declare(eigen
-        URL
+    set(_EIGEN_SHA256 "SHA256=8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72")
+    nexo_download_with_retry(
+        OUT_VAR _EIGEN_ARCHIVE
+        FILENAME "eigen-3.4.0.tar.gz"
+        URLS
             https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
             https://hf-mirror.com/csukuangfj/sherpa-onnx-cmake-deps/resolve/main/eigen-3.4.0.tar.gz
-        URL_HASH SHA256=8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72)
+        EXPECTED_HASH "${_EIGEN_SHA256}"
+        TIMEOUT 180
+        RETRIES 4
+    )
+    FetchContent_Declare(eigen
+        URL "${_EIGEN_ARCHIVE}"
+        URL_HASH "${_EIGEN_SHA256}")
     FetchContent_GetProperties(eigen)
     if(NOT eigen_POPULATED)
         FetchContent_Populate(eigen)
@@ -117,7 +310,14 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     else()
         set(_ORT_STATIC_URL "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.17.1/onnxruntime-android-x86_64-static_lib-1.17.1.zip")
     endif()
-    FetchContent_Declare(ort_static URL "${_ORT_STATIC_URL}")
+    nexo_download_with_retry(
+        OUT_VAR _ORT_STATIC_ARCHIVE
+        FILENAME "onnxruntime-android-${ANDROID_ABI}-static_lib-1.17.1.zip"
+        URLS "${_ORT_STATIC_URL}"
+        TIMEOUT 180
+        RETRIES 4
+    )
+    FetchContent_Declare(ort_static URL "${_ORT_STATIC_ARCHIVE}")
     FetchContent_GetProperties(ort_static)
     if(NOT ort_static_POPULATED)
         FetchContent_Populate(ort_static)
@@ -158,11 +358,21 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     set(_NEXO_SAVED_LIBRARY_OUT "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}")
     set(_NEXO_SAVED_RUNTIME_OUT "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 
+    nexo_download_with_retry(
+        OUT_VAR _SHERPA_ONNX_ARCHIVE
+        FILENAME "sherpa-onnx-v1.12.10.tar.gz"
+        URLS
+            https://github.com/k2-fsa/sherpa-onnx/archive/refs/tags/v1.12.10.tar.gz
+            https://codeload.github.com/k2-fsa/sherpa-onnx/tar.gz/refs/tags/v1.12.10
+        TIMEOUT 180
+        RETRIES 4
+    )
     FetchContent_Declare(sherpa_onnx
-        URL https://github.com/k2-fsa/sherpa-onnx/archive/refs/tags/v1.12.10.tar.gz)
+        URL "${_SHERPA_ONNX_ARCHIVE}")
     FetchContent_GetProperties(sherpa_onnx)
     if(NOT sherpa_onnx_POPULATED)
         FetchContent_Populate(sherpa_onnx)
+        nexo_prepare_sherpa_cmake_deps("${sherpa_onnx_SOURCE_DIR}")
         list(APPEND CMAKE_MODULE_PATH
             "${sherpa_onnx_SOURCE_DIR}/cmake/Modules"
             "${sherpa_onnx_SOURCE_DIR}/cmake")

@@ -313,6 +313,7 @@ bool translateBatchWithLlama(
         outError = "GGUF translation model vocabulary unavailable.";
         return false;
     }
+    const int32_t nVocab = llama_vocab_n_tokens(vocab);
 
     llama_set_abort_callback(
         ctx,
@@ -388,7 +389,12 @@ bool translateBatchWithLlama(
             // Apply repeat penalty to stop Q4 small-model repetition loops.
             llama_sampler_chain_add(
                 sampler,
-                llama_sampler_init_penalties(64, retrySampling ? 1.15f : 1.08f, 0.0f, 0.0f));
+                llama_sampler_init_penalties(
+                    nVocab,
+                    64,
+                    retrySampling ? 1.15f : 1.08f,
+                    0.0f,
+                    0.0f));
             if (retrySampling) {
                 llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.90f, 1));
                 llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.35f));

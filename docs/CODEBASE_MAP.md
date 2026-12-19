@@ -42,7 +42,7 @@
 ## 5. Current State
 - All Kotlin/Compose modules, C++/CMake scaffolding, custom launcher icon, `version.json`, `buildSrc` Git validator/changelog tasks, and GitHub Actions workflows/governance scripts are implemented.
 - Verified locally via JVM unit tests, Compose Robolectric tests (`@Config(sdk = [36])`), and `validate_workflows.py --strict-pinning`.
-- Full native NDK C++ compilation (`-PnexoEnableNativeBuild=true`) and signed release APK builds are deferred to GitHub Actions runners (`_reusable-android-build.yml`) — CMake `FetchContent` configured without strict `URL_HASH` for `vulkan_headers` and `spirv_headers` to prevent CI checksum mismatch errors.
+- Full native NDK C++ compilation (`-PnexoEnableNativeBuild=true`) and signed release APK builds are deferred to GitHub Actions runners (`_reusable-android-build.yml`) — CMake uses `nexo_download_with_retry` (180s timeout, 4 retries, shared `NEXO_DEPS_CACHE_DIR` / CI `~/.cache/nexo-cmake-deps` cache) and pre-caches `sherpa-onnx` CMake sub-dependencies (`kaldifst`, `openfst`, etc.) before `add_subdirectory`; `vulkan_headers`/`spirv_headers` omit strict `URL_HASH` to prevent CI checksum mismatch errors.
 - HuggingFace/GitHub model URLs in `ModelCatalogDefaults.kt` are best-effort defaults and should be verified before shipping (`(unconfirmed)`).
 
 ## 6. Conventions & Gotchas
