@@ -34,8 +34,9 @@
 - `NexoTransVApp.kt` — `Application` hosting `AppContainer`.
 - `AppContainer.kt` — Manual DI wiring: `dispatchers`, `applicationScope`, `RemoteNativeWorkerClient`, `RemoteHardwareProbeGateway`, `RemoteVadAsrEngine`, `RemoteLlmTranslationGateway`, `OfflineLlamaTranslationEngine`, `RemoteTtsEngine`, `AndroidMediaProcessor`, `DefaultModelCatalogRepository`, `DataStoreSettingsRepository`, `JsonProjectStorage`, `AndroidPipelineLifecycleNotifier`, `DefaultDubbingRepository` *(does **not** wire `vocalSeparator`, `diarizationGateway`, or `ocrGateway` — all 3 remain `null`)*.
 - `MainActivity.kt` — Edge-to-edge host + `NexoTransVNavHost` wiring Home / Studio / Models / Settings.
-- `service/DubbingPipelineService.kt` — `foregroundServiceType="dataSync"` service + `PARTIAL_WAKE_LOCK` + `AndroidPipelineLifecycleNotifier` (`nexo_pipeline_result` notification channel with live sentence snippets).
-- `ui/theme/{Color.kt, Theme.kt, Type.kt}` — Dark + Light Material 3 palettes, typography using bundled `plus_jakarta_sans.ttf` & `jetbrains_mono.ttf`.
+- `service/DubbingPipelineService.kt` — `foregroundServiceType="dataSync"` service + `PARTIAL_WAKE_LOCK` + `AndroidPipelineLifecycleNotifier` (`nexo_pipeline_result` notification channel with live sentence snippets and `@drawable/ic_stat_nexotransv` small icon).
+- `res/mipmap-*/ic_launcher*.png`, `res/mipmap-anydpi-v26/ic_launcher*.xml`, `res/drawable/ic_launcher_{background,foreground,monochrome}.xml` — Adaptive + 5-density PNG32 launcher icon suite (`nexotransv_brand_icon_1797663913648.jpg` on `#0F1217`) and monochrome themed silhouette.
+- `ui/theme/{Color.kt, Theme.kt, Type.kt}` & `:core:ui` (`NexoBrandLogoBadge`, `NexoComponents.kt`, `NexoButtons.kt`, `NexoColors.kt`) — Dark + Light Material 3 palettes, bundled `plus_jakarta_sans.ttf` & `jetbrains_mono.ttf`, and shared cyan-to-violet NexoTransV brand mark.
 
 ### `:core:model` (pure Kotlin)
 - `SourceLanguage.kt` — `SourceLanguage` enum (`zh` MVP-ready; `yue`, `en`, `ja`, `ko`, `th` expansion slots) with `code`, `displayNameVi`, `promptLanguageName`; `TargetLanguage.VIETNAMESE`.

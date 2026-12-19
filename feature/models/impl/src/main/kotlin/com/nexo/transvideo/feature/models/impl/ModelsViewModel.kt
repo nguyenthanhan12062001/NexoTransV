@@ -30,6 +30,7 @@ sealed interface ModelsUiEvent {
     data class DownloadPack(val packId: String) : ModelsUiEvent
     data class CancelDownload(val packId: String) : ModelsUiEvent
     data class DeletePack(val packId: String) : ModelsUiEvent
+    data class ImportLocalFiles(val packId: String, val uriStrings: List<String>) : ModelsUiEvent
     data object Refresh : ModelsUiEvent
 }
 
@@ -97,6 +98,22 @@ class ModelsViewModel(
                 viewModelScope.launch {
                     repository.deletePack(event.packId)
                     _effects.trySend(ModelsEffect.ShowResourceMessage(R.string.models_msg_delete_ok))
+                }
+            }
+            is ModelsUiEvent.ImportLocalFiles -> {
+                viewModelScope.launch {
+                    val res = repository.importLocalFiles(event.packId, event.uriStrings)
+                    res.onSuccess {
+                        _effects.trySend(ModelsEffect.ShowResourceMessage(R.string.models_msg_import_ok))
+                    }
+                    res.onFailure { err ->
+                        val msg = err.message
+                        if (!msg.isNullOrBlank()) {
+                            _effects.trySend(ModelsEffect.ShowMessage(msg))
+                        } else {
+                            _effects.trySend(ModelsEffect.ShowResourceMessage(R.string.models_msg_import_err))
+                        }
+                    }
                 }
             }
             ModelsUiEvent.Refresh -> {

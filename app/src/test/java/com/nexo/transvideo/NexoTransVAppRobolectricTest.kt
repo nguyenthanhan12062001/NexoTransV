@@ -6,7 +6,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.content.ContextCompat
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,7 +28,16 @@ class NexoTransVAppRobolectricTest {
         assertEquals("2.0.3", BuildConfig.VERSION_NAME)
         assertEquals(10, BuildConfig.VERSION_CODE)
 
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher))
+        assertNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_round))
+        assertNotNull(ContextCompat.getDrawable(context, R.drawable.ic_launcher_background))
+        assertNotNull(ContextCompat.getDrawable(context, R.drawable.ic_launcher_foreground))
+        assertNotNull(ContextCompat.getDrawable(context, R.drawable.ic_launcher_monochrome))
+        assertNotNull(ContextCompat.getDrawable(context, R.drawable.ic_stat_nexotransv))
+
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brand_logo_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("create_project_button").assertIsDisplayed()
         composeRule.onNodeWithTag("manage_models_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()

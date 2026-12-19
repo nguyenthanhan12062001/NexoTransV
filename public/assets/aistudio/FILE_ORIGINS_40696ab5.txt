@@ -1,0 +1,61 @@
+NexoTTS 2.5.0 — VieNeu-TTS v3 Turbo 48kHz (ONNX FP32)
+
+modelId: vieneu-v3-turbo-onnx-fp32
+Tên catalog: VieNeu-TTS v3 Turbo 48kHz (ONNX FP32)
+Engine: VIENEU_TURBO_ONNX
+sampleRateHz: 48000
+requiresLocalImport: false
+
+Không bao gồm model weights/binary tải từ Hugging Face; chỉ bao gồm source code của app.
+Không lấy nhánh vieneu-v3-turbo GGUF yêu cầu local import, cũng không lấy VieNeu Nano.
+
+Nguồn gốc file (đường dẫn trong source ZIP):
+core/data/src/main/kotlin/com/nexo/tts/core/data/ModelCatalog.kt -> ModelCatalog.kt
+core/data/src/main/kotlin/com/nexo/tts/core/data/ModelDownloadWorker.kt -> ModelDownloadWorker.kt
+core/data/src/main/kotlin/com/nexo/tts/core/data/ModelRepository.kt -> ModelRepository.kt
+core/model/src/main/kotlin/com/nexo/tts/core/model/TtsModels.kt -> TtsModels.kt
+core/model/src/main/kotlin/com/nexo/tts/core/model/SpeechTagTools.kt -> SpeechTagTools.kt
+core/model/src/main/kotlin/com/nexo/tts/core/model/TextProcessing.kt -> TextProcessing.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/VieNeuTurboOnnxEngine.kt -> VieNeuTurboOnnxEngine.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/MossCodecRunner.kt -> MossCodecRunner.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/VieNeuTurboTokenizer.kt -> VieNeuTurboTokenizer.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/VieNeuTurboUtils.kt -> VieNeuTurboUtils.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/VieNeuVoiceStore.kt -> VieNeuVoiceStore.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/VieNeuAudioDsp.kt -> VieNeuAudioDsp.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/VieNeuChunker.kt -> VieNeuChunker.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/NativeInferenceExecutor.kt -> NativeInferenceExecutor.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/OnnxDenoiserRunner.kt -> OnnxDenoiserRunner.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/NpzArchive.kt -> NpzArchive.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/AudioSampleDecoder.kt -> AudioSampleDecoder.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/AudioPostProcessor.kt -> AudioPostProcessor.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/SeaG2pPhonemizer.kt -> SeaG2pPhonemizer.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/SeaG2pPuncNorm.kt -> SeaG2pPuncNorm.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/SeaG2pMarkdown.kt -> SeaG2pMarkdown.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/SeapPhonemeDict.kt -> SeapPhonemeDict.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/SeaViNormalizer.kt -> SeaViNormalizer.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/SeaViDateTime.kt -> SeaViDateTime.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/SeaViMisc.kt -> SeaViMisc.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/SeaViTechnical.kt -> SeaViTechnical.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/SeaViUnits.kt -> SeaViUnits.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/ViNormalizerResources.kt -> ViNormalizerResources.kt
+core/native-tts/src/main/kotlin/com/nexo/tts/core/nativetts/ViNumberWords.kt -> ViNumberWords.kt
+core/native-tts/src/main/resources/vieneu/codec_browser_onnx_meta.json -> codec_browser_onnx_meta.json
+core/native-tts/src/main/resources/vieneu/tokenizer_v3_turbo.json -> tokenizer_v3_turbo.json
+core/native-tts/src/main/resources/vieneu/voices_v3_turbo.json -> voices_v3_turbo.json
+feature/models/src/main/kotlin/com/nexo/tts/feature/models/ModelsScreen.kt -> ModelsScreen.kt
+feature/models/src/main/kotlin/com/nexo/tts/feature/models/ModelsViewModel.kt -> ModelsViewModel.kt
+feature/models/src/main/kotlin/com/nexo/tts/feature/models/VoicePickerBottomSheet.kt -> VoicePickerBottomSheet.kt
+feature/models/src/main/kotlin/com/nexo/tts/feature/models/VoicePickerScreen.kt -> VoicePickerScreen.kt
+feature/studio/src/main/kotlin/com/nexo/tts/feature/studio/StudioViewModel.kt -> StudioViewModel.kt
+feature/studio/src/main/kotlin/com/nexo/tts/feature/studio/VieNeuControlsSection.kt -> VieNeuControlsSection.kt
+feature/studio/src/main/kotlin/com/nexo/tts/feature/studio/VoiceCloningScreen.kt -> VoiceCloningScreen.kt
+feature/studio/src/main/kotlin/com/nexo/tts/feature/studio/VoiceCloneTuningPanel.kt -> VoiceCloneTuningPanel.kt
+app/src/main/java/com/example/service/NexoSystemTtsService.kt -> NexoSystemTtsService.kt
+core/data/build.gradle.kts -> build.gradle.kts
+core/model/build.gradle.kts -> build.gradle.kts
+core/native-tts/build.gradle.kts -> build.gradle.kts
+feature/models/build.gradle.kts -> build.gradle.kts
+feature/studio/build.gradle.kts -> build.gradle.kts
+gradle/libs.versions.toml -> libs.versions.toml
+
+Lưu ý: Các file được dồn trực tiếp vào thư mục gốc ZIP. Tên file gốc được giữ nguyên.

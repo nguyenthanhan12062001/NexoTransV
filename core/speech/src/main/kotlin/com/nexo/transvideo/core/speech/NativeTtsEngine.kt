@@ -1,6 +1,8 @@
 package com.nexo.transvideo.core.speech
 
 import com.nexo.transvideo.core.common.DispatcherProvider
+import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.speech.vieneu.VieNeuTurboSynthesizer
 import com.nexo.transvideo.nativebridge.NativeAudioSink
 import com.nexo.transvideo.nativebridge.NativeNexoBridge
 import kotlinx.coroutines.withContext
@@ -16,13 +18,23 @@ class NativeTtsEngine(
     private val dispatchers: DispatcherProvider,
 ) : TtsEngine {
 
+    private val turboOnnxSynthesizer by lazy { VieNeuTurboSynthesizer() }
+
     override suspend fun synthesizeToWave(request: TtsSynthesizeRequest): Result<TtsSynthesisResult> =
         withContext(dispatchers.io) {
+            val p = request.modelPaths
+            if (p.engineKind == TtsEngineKind.VIENEU_TURBO &&
+                VieNeuTurboSynthesizer.isTurboOnnxModel(p.modelFile, p.modelDir)
+            ) {
+                return@withContext runCatching {
+                    turboOnnxSynthesizer.synthesizeToWave(request)
+                }
+            }
+
             NativeNexoBridge.ensureLoaded().fold(
                 onSuccess = {
                     runCatching {
                         NativeNexoBridge.nativeBeginSession()
-                        val p = request.modelPaths
                         val okInit = NativeNexoBridge.nativeInitModel(
                             engineKind = p.engineKind.nativeId,
                             modelDir = p.modelDir,
@@ -106,10 +118,12 @@ class NativeTtsEngine(
 
     override fun cancel() {
         runCatching { NativeNexoBridge.nativeCancel() }
+        runCatching { turboOnnxSynthesizer.cancel() }
     }
 
     override fun release() {
         runCatching { NativeNexoBridge.nativeReleaseModel() }
+        runCatching { turboOnnxSynthesizer.release() }
     }
 
     private fun patchWavHeader(file: File, sampleRate: Int, dataBytes: Long) {

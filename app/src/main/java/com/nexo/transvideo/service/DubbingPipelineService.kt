@@ -130,7 +130,7 @@ class DubbingPipelineService : Service() {
         ): Notification {
             val contentIntent = launchAppPendingIntent(context)
             val builder = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_nexotransv)
                 .setContentTitle("NexoTransV • $title")
                 .setContentText(message)
                 .setOngoing(true)
@@ -164,7 +164,7 @@ class DubbingPipelineService : Service() {
 
             val prefix = if (isSuccess) "Hoàn tất" else "Thất bại"
             val notification = NotificationCompat.Builder(context, CHANNEL_RESULT)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_nexotransv)
                 .setContentTitle("$prefix • $title")
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))

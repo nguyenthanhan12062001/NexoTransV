@@ -211,6 +211,7 @@
 
     <!-- New UI Rebuild (Home & Studio) -->
     <string name="dubbing_app_brand">NexoTransV</string>
+    <string name="dubbing_brand_logo_cd">NexoTransV logo</string>
     <string name="dubbing_home_tagline">Offline Vietnamese video dubbing</string>
     <string name="dubbing_home_import_folder">Import from files</string>
     <string name="dubbing_home_source_lang_short">Source language</string>

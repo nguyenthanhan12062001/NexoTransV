@@ -40,6 +40,9 @@ interface ModelCatalogRepository {
 
     suspend fun resolveDiarizationModels(): Result<Pair<String, String>> =
         Result.failure(IllegalStateException("Chưa cài model phân tách người nói (segmentation + embedding)."))
+
+    suspend fun importLocalFiles(packId: String, uriStrings: List<String>): Result<Int> =
+        Result.failure(UnsupportedOperationException("Không hỗ trợ nhập file cục bộ cho gói $packId."))
 }
 
 data class ResolvedPhase1Models(

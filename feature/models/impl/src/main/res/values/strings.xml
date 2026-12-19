@@ -28,5 +28,9 @@
     <string name="models_msg_install_ok">Đã cài đặt model thành công.</string>
     <string name="models_msg_delete_ok">Đã xóa gói model khỏi máy.</string>
     <string name="models_msg_download_err">Lỗi tải model</string>
+    <string name="models_import_cd">Nhập file model từ máy</string>
+    <string name="models_import_local">Nhập file cục bộ</string>
+    <string name="models_msg_import_ok">Đã nhập file model cục bộ thành công.</string>
+    <string name="models_msg_import_err">Không thể nhập file model đã chọn.</string>
     <string name="models_empty_category">Chưa có gói model được xác minh trong nhóm này.</string>
 </resources>

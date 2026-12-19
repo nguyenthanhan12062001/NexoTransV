@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.nexo.transvideo.core.model.HardwareCapability
 import com.nexo.transvideo.core.model.ModelInstallState
 import com.nexo.transvideo.core.model.ModelPack
@@ -78,6 +79,36 @@ class ModelsScreenRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("delete_${ModelCatalogDefaults.PACK_MT_HYMT_1_8B}")
+            .assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h720dp-land")
+    fun `tts category shows download buttons for piper packs and import button for vieneu gguf`() {
+        val repo = FakeModelRepo()
+        val vm = ModelsViewModel(repo)
+
+        composeRule.setContent {
+            MaterialTheme {
+                ModelsScreen(viewModel = vm, onBack = {})
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("category_tts").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("download_${ModelCatalogDefaults.PACK_TTS_PIPER_VI}")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("download_${ModelCatalogDefaults.PACK_TTS_PIPER_VI_VIVOS}")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("download_${ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX}")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("import_${ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO}")
+            .performScrollTo()
             .assertIsDisplayed()
     }
 }

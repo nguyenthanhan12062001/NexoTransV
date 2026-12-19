@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/nexotransv_icon_foreground_1797606990392"
+        android:drawable="@drawable/nexotransv_brand_icon_1797663913648"
         android:gravity="center" />
 </layer-list>

@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.ui.components.NexoBrandLogoBadge
 import com.nexo.transvideo.core.ui.components.NexoCard
 import com.nexo.transvideo.core.ui.components.NexoChip
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
@@ -384,12 +385,22 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = state.aboutInfo.appName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                NexoBrandLogoBadge(
+                                    size = 28.dp,
+                                    cornerRadius = 8.dp,
+                                    modifier = Modifier.testTag("settings_brand_logo_badge"),
+                                )
+                                Text(
+                                    text = state.aboutInfo.appName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                             NexoChip(
                                 text = stringResource(
                                     R.string.settings_about_version,

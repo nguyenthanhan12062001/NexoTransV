@@ -31,6 +31,12 @@ data class ModelFileSpec(
     val sha256: String? = null,
     /** When non-null, file is a .tar.bz2 archive extracted into the pack directory and validated by this marker file. */
     val extractedMarkerPath: String? = null,
+    /** Optional fallback URL tried if [downloadUrl] fails. */
+    val fallbackUrl: String? = null,
+    /** Optional file that does not fail pack installation if missing or download fails. */
+    val optional: Boolean = false,
+    /** All relative paths that must exist and be non-empty after extracting a .tar.bz2 archive. */
+    val extractedRequiredPaths: List<String> = emptyList(),
 )
 
 @Serializable
@@ -48,6 +54,8 @@ data class ModelPack(
     val errorMessage: String? = null,
     val requires64Bit: Boolean = true,
     val recommendedForLowRam: Boolean = false,
+    /** True when core model weights have no verified direct download URL and must be imported locally. */
+    val requiresLocalImport: Boolean = false,
 )
 
 @Serializable

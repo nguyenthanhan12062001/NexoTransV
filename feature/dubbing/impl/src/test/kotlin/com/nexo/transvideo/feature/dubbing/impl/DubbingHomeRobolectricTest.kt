@@ -71,6 +71,7 @@ class DubbingHomeRobolectricTest {
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("brand_logo_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("project_card_proj_1").assertIsDisplayed()
         composeRule.onNodeWithTag("manage_models_button")
             .performScrollTo()

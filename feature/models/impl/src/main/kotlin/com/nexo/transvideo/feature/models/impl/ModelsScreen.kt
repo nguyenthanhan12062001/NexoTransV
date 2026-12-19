@@ -1,5 +1,7 @@
 package com.nexo.transvideo.feature.models.impl
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Memory
@@ -42,7 +45,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +78,22 @@ fun ModelsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val palette = NexoTheme.colors
+    var pendingImportPackId by remember { mutableStateOf<String?>(null) }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        val packId = pendingImportPackId
+        pendingImportPackId = null
+        if (packId != null && uris.isNotEmpty()) {
+            viewModel.onEvent(
+                ModelsUiEvent.ImportLocalFiles(
+                    packId = packId,
+                    uriStrings = uris.map { it.toString() },
+                )
+            )
+        }
+    }
 
     LaunchedEffect(viewModel, context) {
         viewModel.effects.collect { effect ->
@@ -275,6 +296,10 @@ fun ModelsScreen(
                         ModelPackCard(
                             pack = pack,
                             onDownload = { viewModel.onEvent(ModelsUiEvent.DownloadPack(pack.id)) },
+                            onImportLocal = {
+                                pendingImportPackId = pack.id
+                                importLauncher.launch(arrayOf("*/*"))
+                            },
                             onCancel = { viewModel.onEvent(ModelsUiEvent.CancelDownload(pack.id)) },
                             onDelete = { viewModel.onEvent(ModelsUiEvent.DeletePack(pack.id)) },
                         )
@@ -289,6 +314,7 @@ fun ModelsScreen(
 private fun ModelPackCard(
     pack: ModelPack,
     onDownload: () -> Unit,
+    onImportLocal: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -372,22 +398,38 @@ private fun ModelPackCard(
         ) {
             when (pack.installState) {
                 ModelInstallState.NOT_INSTALLED, ModelInstallState.ERROR -> {
-                    NexoGradientButton(
-                        onClick = onDownload,
-                        shape = NexoShapes.Pill,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag("download_${pack.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CloudDownload,
-                            contentDescription = stringResource(R.string.models_download_cd),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            stringResource(
-                                if (pack.installState == ModelInstallState.ERROR) R.string.models_retry else R.string.models_download
+                    if (pack.requiresLocalImport) {
+                        NexoGradientButton(
+                            onClick = onImportLocal,
+                            shape = NexoShapes.Pill,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("import_${pack.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FolderOpen,
+                                contentDescription = stringResource(R.string.models_import_cd),
+                                modifier = Modifier.size(18.dp),
                             )
-                        )
+                            Text(stringResource(R.string.models_import_local))
+                        }
+                    } else {
+                        NexoGradientButton(
+                            onClick = onDownload,
+                            shape = NexoShapes.Pill,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("download_${pack.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloudDownload,
+                                contentDescription = stringResource(R.string.models_download_cd),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                stringResource(
+                                    if (pack.installState == ModelInstallState.ERROR) R.string.models_retry else R.string.models_download
+                                )
+                            )
+                        }
                     }
                 }
                 ModelInstallState.DOWNLOADING -> {

@@ -74,6 +74,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexo.transvideo.core.model.ModelReadiness
 import com.nexo.transvideo.core.model.SourceLanguage
+import com.nexo.transvideo.core.ui.components.NexoBrandLogoBadge
 import com.nexo.transvideo.core.ui.components.NexoCard
 import com.nexo.transvideo.core.ui.components.NexoGradientButton
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
@@ -181,11 +182,11 @@ fun DubbingHomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(bottom = 2.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.accentGradientBrush()),
+                    NexoBrandLogoBadge(
+                        size = 38.dp,
+                        cornerRadius = 10.dp,
+                        contentDescription = stringResource(R.string.dubbing_brand_logo_cd),
+                        modifier = Modifier.testTag("brand_logo_badge"),
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(

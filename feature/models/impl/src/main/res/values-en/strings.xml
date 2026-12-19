@@ -28,5 +28,9 @@
     <string name="models_msg_install_ok">Model pack installed successfully.</string>
     <string name="models_msg_delete_ok">Model pack removed from device.</string>
     <string name="models_msg_download_err">Model download failed</string>
+    <string name="models_import_cd">Import local model files</string>
+    <string name="models_import_local">Import local files</string>
+    <string name="models_msg_import_ok">Local model files imported successfully.</string>
+    <string name="models_msg_import_err">Failed to import selected model files.</string>
     <string name="models_empty_category">No verified model packs available in this category yet.</string>
 </resources>
