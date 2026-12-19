@@ -557,6 +557,44 @@ class DefaultDubbingRepositoryBackgroundTest {
         backgroundScope.cancel()
     }
 
+    @Test
+    fun `concurrent updateSegment and updateSegmentSpeaker on real JsonProjectStorage never crash or drop updates`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val projectsDir = tempFolder.newFolder("projects_concurrent")
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            projectsRoot = projectsDir,
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/concurrent",
+            title = "Video_Concurrent",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+        val ready = repo.runPhase1AnalyzeAndTranslate(created.id).getOrThrow()
+        val segId = ready.segments.first().id
+
+        val jobs = (1..20).map { i ->
+            launch(Dispatchers.IO) {
+                if (i % 3 == 0) {
+                    val res = repo.updateSegmentSpeaker(created.id, segId, "SPK_${i % 2}")
+                    assertTrue("Speaker update $i failed: ${res.exceptionOrNull()}", res.isSuccess)
+                } else {
+                    val res = repo.updateSegment(created.id, segId, "Bản dịch #$i", isMuted = false)
+                    assertTrue("Text update $i failed: ${res.exceptionOrNull()}", res.isSuccess)
+                }
+            }
+        }
+        jobs.forEach { it.join() }
+
+        val persisted = JsonProjectStorage(projectsDir).loadAllProjects().firstOrNull { it.id == created.id }
+        assertTrue("Expected valid persisted project on disk", persisted != null)
+        assertTrue("Expected non-blank translatedText", persisted!!.segments.first().translatedText.startsWith("Bản dịch #"))
+        backgroundScope.cancel()
+    }
+
     private fun createRepo(
         notifier: RecordingLifecycleNotifier,
         backgroundScope: CoroutineScope,

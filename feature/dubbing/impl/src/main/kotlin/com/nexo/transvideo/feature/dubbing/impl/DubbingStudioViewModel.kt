@@ -64,6 +64,7 @@ data class DubbingStudioUiState(
     val isSpeakerGlossaryOpen: Boolean = false,
     val inspectorTab: InspectorTab = InspectorTab.SELECTED_DETAIL,
     val isAuditioning: Boolean = false,
+    val isSavingSegmentEdit: Boolean = false,
     val isSubtitleLaneVisible: Boolean = true,
     val isSpeedPanelOpen: Boolean = false,
     val thumbnails: Map<Long, String> = emptyMap(),
@@ -95,7 +96,12 @@ sealed interface DubbingStudioUiEvent {
     data class SelectSegment(val segmentId: String, val seekToSegment: Boolean = true) : DubbingStudioUiEvent
     data class OpenEditSegment(val segmentId: String) : DubbingStudioUiEvent
     data object DismissEditSegment : DubbingStudioUiEvent
-    data class SaveSegmentEdit(val segmentId: String, val translatedText: String, val isMuted: Boolean) : DubbingStudioUiEvent
+    data class SaveSegmentEdit(
+        val segmentId: String,
+        val translatedText: String,
+        val isMuted: Boolean,
+        val closeEditSheet: Boolean = true,
+    ) : DubbingStudioUiEvent
     data class UpdateSegmentSpeaker(val segmentId: String, val speakerLabel: String) : DubbingStudioUiEvent
     data class ToggleMuteSegment(val segment: DubSegment) : DubbingStudioUiEvent
     data class MergeSegmentWithNext(val segmentId: String) : DubbingStudioUiEvent
@@ -147,6 +153,7 @@ private data class LocalStudioState(
     val isSpeakerGlossaryOpen: Boolean = false,
     val inspectorTab: InspectorTab = InspectorTab.SELECTED_DETAIL,
     val isAuditioning: Boolean = false,
+    val isSavingSegmentEdit: Boolean = false,
     val isProgressMinimized: Boolean = false,
     val completionSummary: StudioCompletionSummary? = null,
     val isSubtitleLaneVisible: Boolean = true,
@@ -193,6 +200,7 @@ class DubbingStudioViewModel(
             isSpeakerGlossaryOpen = local.isSpeakerGlossaryOpen,
             inspectorTab = local.inspectorTab,
             isAuditioning = local.isAuditioning,
+            isSavingSegmentEdit = local.isSavingSegmentEdit,
             isSubtitleLaneVisible = local.isSubtitleLaneVisible,
             isSpeedPanelOpen = local.isSpeedPanelOpen,
             thumbnails = local.thumbnails,
@@ -233,14 +241,21 @@ class DubbingStudioViewModel(
             }
             is DubbingStudioUiEvent.SaveSegmentEdit -> {
                 viewModelScope.launch {
-                    dubbingRepository.updateSegment(projectId, event.segmentId, event.translatedText, event.isMuted)
-                        .onSuccess {
-                            localState.update { it.copy(editingSegmentId = null) }
-                            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_segment_saved)))
-                        }
-                        .onFailure { err ->
-                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_segment_save_err)))
-                        }
+                    localState.update { it.copy(isSavingSegmentEdit = true) }
+                    try {
+                        dubbingRepository.updateSegment(projectId, event.segmentId, event.translatedText, event.isMuted)
+                            .onSuccess {
+                                if (event.closeEditSheet) {
+                                    localState.update { it.copy(editingSegmentId = null) }
+                                }
+                                _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_segment_saved)))
+                            }
+                            .onFailure { err ->
+                                _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_segment_save_err)))
+                            }
+                    } finally {
+                        localState.update { it.copy(isSavingSegmentEdit = false) }
+                    }
                 }
             }
             is DubbingStudioUiEvent.UpdateSegmentSpeaker -> {

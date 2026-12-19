@@ -54,7 +54,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -116,7 +118,32 @@ class DefaultDubbingRepository(
     private val deletedIds = ConcurrentHashMap.newKeySet<String>()
     private val activeJobsLock = Any()
     private val activeJobs = ConcurrentHashMap<String, ActivePipelineJob>()
+    private val projectWriteMutexes = ConcurrentHashMap<String, Mutex>()
     private val thumbnailSemaphore = Semaphore(2)
+
+    private fun projectWriteMutex(projectId: String): Mutex =
+        synchronized(projectWriteMutexes) {
+            projectWriteMutexes.getOrPut(projectId) { Mutex() }
+        }
+
+    private suspend inline fun mutateProjectLocked(
+        projectId: String,
+        crossinline block: (DubbingProject) -> Result<DubbingProject>,
+    ): Result<DubbingProject> = withContext(dispatchers.io) {
+        projectWriteMutex(projectId).withLock {
+            try {
+                val proj = findProject(projectId)
+                    ?: return@withLock Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+                block(proj).onSuccess { updated ->
+                    upsertProject(updated)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+        }
+    }
 
     override fun observeProject(projectId: String): Flow<DubbingProject?> =
         _projects.map { list -> list.firstOrNull { it.id == projectId } }
@@ -809,9 +836,7 @@ class DefaultDubbingRepository(
         segmentId: String,
         translatedText: String,
         isMuted: Boolean,
-    ): Result<DubbingProject> = withContext(dispatchers.io) {
-        val proj = findProject(projectId)
-            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+    ): Result<DubbingProject> = mutateProjectLocked(projectId) { proj ->
         var updatedGlossary = proj.glossary
         val updatedList = proj.segments.map { seg ->
             if (seg.id == segmentId) {
@@ -848,22 +873,20 @@ class DefaultDubbingRepository(
             maxSpeedCap = proj.audioConfig.maxSpeedCap,
             totalVideoDurationMs = proj.durationMs,
         )
-        val updated = proj.copy(
-            segments = reevaluated,
-            glossary = updatedGlossary,
-            updatedAtEpochMs = System.currentTimeMillis(),
+        Result.success(
+            proj.copy(
+                segments = reevaluated,
+                glossary = updatedGlossary,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
         )
-        upsertProject(updated)
-        Result.success(updated)
     }
 
     override suspend fun updateSegmentSpeed(
         projectId: String,
         segmentId: String,
         speed: Float?,
-    ): Result<DubbingProject> = withContext(dispatchers.io) {
-        val proj = findProject(projectId)
-            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+    ): Result<DubbingProject> = mutateProjectLocked(projectId) { proj ->
         val maxCap = proj.audioConfig.maxSpeedCap.coerceIn(1.0f, 1.55f)
         val normalizedSpeed = speed?.coerceIn(0.8f, maxCap)
         val updatedList = proj.segments.map { seg ->
@@ -879,12 +902,12 @@ class DefaultDubbingRepository(
             maxSpeedCap = proj.audioConfig.maxSpeedCap,
             totalVideoDurationMs = proj.durationMs,
         )
-        val updated = proj.copy(
-            segments = reevaluated,
-            updatedAtEpochMs = System.currentTimeMillis(),
+        Result.success(
+            proj.copy(
+                segments = reevaluated,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
         )
-        upsertProject(updated)
-        Result.success(updated)
     }
 
     override suspend fun thumbnailAt(
@@ -921,60 +944,52 @@ class DefaultDubbingRepository(
         projectId: String,
         segmentId: String,
         speakerLabel: String,
-    ): Result<DubbingProject> = withContext(dispatchers.io) {
-        val proj = findProject(projectId)
-            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+    ): Result<DubbingProject> = mutateProjectLocked(projectId) { proj ->
         val safeLabel = speakerLabel.trim().ifBlank { "SPK_0" }
         val updatedList = proj.segments.map { seg ->
             if (seg.id == segmentId) {
                 seg.copy(speakerLabel = safeLabel, synthesizedAudioPath = null)
             } else seg
         }
-        val updated = proj.copy(
-            segments = updatedList,
-            updatedAtEpochMs = System.currentTimeMillis(),
+        Result.success(
+            proj.copy(
+                segments = updatedList,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
         )
-        upsertProject(updated)
-        Result.success(updated)
     }
 
     override suspend fun updateSpeakerVoiceProfile(
         projectId: String,
         profile: SpeakerVoiceProfile,
-    ): Result<DubbingProject> = withContext(dispatchers.io) {
-        val proj = findProject(projectId)
-            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+    ): Result<DubbingProject> = mutateProjectLocked(projectId) { proj ->
         val existing = proj.speakerProfiles.filterNot { it.speakerLabel == profile.speakerLabel }
-        val updated = proj.copy(
-            speakerProfiles = (existing + profile).sortedBy { it.speakerLabel },
-            updatedAtEpochMs = System.currentTimeMillis(),
+        Result.success(
+            proj.copy(
+                speakerProfiles = (existing + profile).sortedBy { it.speakerLabel },
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
         )
-        upsertProject(updated)
-        Result.success(updated)
     }
 
     override suspend fun updateGlossary(
         projectId: String,
         glossary: List<DubbingGlossaryEntry>,
-    ): Result<DubbingProject> = withContext(dispatchers.io) {
-        val proj = findProject(projectId)
-            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+    ): Result<DubbingProject> = mutateProjectLocked(projectId) { proj ->
         val cleaned = glossary.filter { it.sourceTerm.isNotBlank() && it.targetTerm.isNotBlank() }
-        val updated = proj.copy(
-            glossary = cleaned,
-            updatedAtEpochMs = System.currentTimeMillis(),
+        Result.success(
+            proj.copy(
+                glossary = cleaned,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
         )
-        upsertProject(updated)
-        Result.success(updated)
     }
 
     override suspend fun mergeWithNextSegment(projectId: String, segmentId: String): Result<DubbingProject> =
-        withContext(dispatchers.io) {
-            val proj = findProject(projectId)
-                ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+        mutateProjectLocked(projectId) { proj ->
             val idx = proj.segments.indexOfFirst { it.id == segmentId }
             if (idx < 0 || idx + 1 >= proj.segments.size) {
-                return@withContext Result.failure(IllegalStateException("Không có câu kế tiếp để gộp."))
+                return@mutateProjectLocked Result.failure(IllegalStateException("Không có câu kế tiếp để gộp."))
             }
             val curr = proj.segments[idx]
             val next = proj.segments[idx + 1]
@@ -1006,9 +1021,7 @@ class DefaultDubbingRepository(
                 maxSpeedCap = proj.audioConfig.maxSpeedCap,
                 totalVideoDurationMs = proj.durationMs,
             )
-            val updated = proj.copy(segments = evaluated, updatedAtEpochMs = System.currentTimeMillis())
-            upsertProject(updated)
-            Result.success(updated)
+            Result.success(proj.copy(segments = evaluated, updatedAtEpochMs = System.currentTimeMillis()))
         }
 
     override suspend fun previewSegmentTts(projectId: String, segmentId: String): Result<String> =
@@ -1061,21 +1074,19 @@ class DefaultDubbingRepository(
     override suspend fun updateAudioConfig(
         projectId: String,
         config: DubbingAudioConfig,
-    ): Result<DubbingProject> = withContext(dispatchers.io) {
-        val proj = findProject(projectId)
-            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+    ): Result<DubbingProject> = mutateProjectLocked(projectId) { proj ->
         val reevaluated = AnchorTimeAligner.evaluateAll(
             segments = proj.segments,
             maxSpeedCap = config.maxSpeedCap,
             totalVideoDurationMs = proj.durationMs,
         )
-        val updated = proj.copy(
-            audioConfig = config,
-            segments = reevaluated,
-            updatedAtEpochMs = System.currentTimeMillis(),
+        Result.success(
+            proj.copy(
+                audioConfig = config,
+                segments = reevaluated,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
         )
-        upsertProject(updated)
-        Result.success(updated)
     }
 
     override suspend fun runPhase2DubAndRemux(projectId: String): Result<DubbingProject> =
@@ -1539,6 +1550,7 @@ class DefaultDubbingRepository(
                 progressMap.remove(projectId)
                 waveformMap.remove(projectId)
                 synchronized(activeJobsLock) { activeJobs.remove(projectId) }
+                synchronized(projectWriteMutexes) { projectWriteMutexes.remove(projectId) }
                 Unit
             }
         }

@@ -37,17 +37,26 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -124,19 +133,21 @@ internal fun SegmentInspector(
                 val active = state.activePlayheadSegment ?: project.segments.first()
                 val segIdx = project.segments.indexOfFirst { it.id == active.id }
                 val canMerge = segIdx in 0 until project.segments.lastIndex
-                SelectedSegmentDetail(
-                    segment = active,
-                    project = project,
-                    compact = compact,
-                    canMergeWithNext = canMerge,
-                    isAuditioning = state.isAuditioning,
-                    onOpenEditSheet = { onOpenEditSheet(active) },
-                    onSaveInlineEdit = { newText -> onSaveInlineEdit(active, newText) },
-                    onUpdateSpeaker = { label -> onUpdateSpeaker(active, label) },
-                    onAudition = { onAudition(active) },
-                    onMergeWithNext = { onMergeWithNext(active) },
-                    onToggleMute = { onToggleMute(active) },
-                )
+                key(active.id) {
+                    SelectedSegmentDetail(
+                        segment = active,
+                        project = project,
+                        compact = compact,
+                        canMergeWithNext = canMerge,
+                        isAuditioning = state.isAuditioning,
+                        onOpenEditSheet = { onOpenEditSheet(active) },
+                        onSaveInlineEdit = { newText -> onSaveInlineEdit(active, newText) },
+                        onUpdateSpeaker = { label -> onUpdateSpeaker(active, label) },
+                        onAudition = { onAudition(active) },
+                        onMergeWithNext = { onMergeWithNext(active) },
+                        onToggleMute = { onToggleMute(active) },
+                    )
+                }
             }
         }
     }
@@ -199,13 +210,31 @@ private fun SelectedSegmentDetail(
     val visual = resolveSegmentVisualStyle(segment, palette)
     val focusManager = LocalFocusManager.current
 
-    var draftText by remember(segment.id, segment.translatedText) { mutableStateOf(segment.translatedText) }
-    var isFocused by remember { mutableStateOf(false) }
+    var draftText by remember(segment.id) { mutableStateOf(segment.translatedText) }
+    var isFocused by remember(segment.id) { mutableStateOf(false) }
     var speakerMenuOpen by remember { mutableStateOf(false) }
+    val commitTracker = remember(segment.id) { InlineCommitTracker(segment.translatedText.trim()) }
+    val latestDraft by rememberUpdatedState(draftText)
+    val latestOnSave by rememberUpdatedState(onSaveInlineEdit)
+
+    fun commitInlineEdit(candidate: String = latestDraft) {
+        val trimmed = candidate.trim()
+        if (trimmed != commitTracker.lastCommitted) {
+            commitTracker.lastCommitted = trimmed
+            latestOnSave(trimmed)
+        }
+    }
 
     LaunchedEffect(segment.id, segment.translatedText) {
+        commitTracker.lastCommitted = segment.translatedText.trim()
         if (!isFocused) {
             draftText = segment.translatedText
+        }
+    }
+
+    DisposableEffect(segment.id) {
+        onDispose {
+            commitInlineEdit()
         }
     }
 
@@ -301,7 +330,24 @@ private fun SelectedSegmentDetail(
             ) {
                 BasicTextField(
                     value = draftText,
-                    onValueChange = { draftText = it },
+                    onValueChange = { incoming ->
+                        if (incoming.contains('\n') || incoming.contains('\r')) {
+                            val sanitized = incoming
+                                .replace("\r\n", " ")
+                                .replace('\n', ' ')
+                                .replace('\r', ' ')
+                            val isSingleEnter = incoming.length <= draftText.length + 2 &&
+                                incoming.count { it == '\n' || it == '\r' } <= 2
+                            val nextText = if (isSingleEnter) sanitized.trimEnd() else sanitized
+                            draftText = nextText
+                            if (isSingleEnter) {
+                                commitInlineEdit(nextText)
+                                focusManager.clearFocus()
+                            }
+                        } else {
+                            draftText = incoming
+                        }
+                    },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         fontSize = 13.sp,
                         lineHeight = 17.sp,
@@ -312,9 +358,7 @@ private fun SelectedSegmentDetail(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
                         onDone = {
-                            if (draftText.trim() != segment.translatedText) {
-                                onSaveInlineEdit(draftText.trim())
-                            }
+                            commitInlineEdit()
                             focusManager.clearFocus()
                         }
                     ),
@@ -332,17 +376,34 @@ private fun SelectedSegmentDetail(
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .onPreviewKeyEvent { keyEvent ->
+                            if ((keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) &&
+                                !keyEvent.isShiftPressed
+                            ) {
+                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                    commitInlineEdit()
+                                    focusManager.clearFocus()
+                                }
+                                true
+                            } else {
+                                false
+                            }
+                        }
                         .onFocusChanged { focus ->
                             val wasFocused = isFocused
                             isFocused = focus.isFocused
-                            if (wasFocused && !focus.isFocused && draftText.trim() != segment.translatedText) {
-                                onSaveInlineEdit(draftText.trim())
+                            if (wasFocused && !focus.isFocused) {
+                                commitInlineEdit()
                             }
                         }
                         .testTag("inspector_inline_text_field"),
                 )
                 IconButton(
-                    onClick = onOpenEditSheet,
+                    onClick = {
+                        commitInlineEdit()
+                        focusManager.clearFocus()
+                        onOpenEditSheet()
+                    },
                     modifier = Modifier.testTag("inspector_edit_button"),
                 ) {
                     Icon(
@@ -657,6 +718,8 @@ private fun AllSegmentsList(
         }
     }
 }
+
+private class InlineCommitTracker(var lastCommitted: String)
 
 private fun DubSegment.fitChipLabelRes(): Int = when {
     isMuted -> R.string.dubbing_fit_chip_muted

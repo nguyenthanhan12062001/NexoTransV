@@ -99,16 +99,17 @@
 
 ### `:feature:dubbing:api` & `:feature:dubbing:impl`
 - `DubbingApi.kt` — `DubbingHomeRoute`, `DubbingStudioRoute`, `DubbingRepository`, `PipelineLifecycleNotifier`, `NoOpPipelineLifecycleNotifier`.
-- `JsonProjectStorage.kt` — Persists project JSON, waveform peaks, `AsrCheckpointData` (schema v2 + PCM byte count), `TranslationCheckpointData`, and `cache_translations.json` (content-hashed cache).
-- `DefaultDubbingRepository.kt` — Detached `applicationScope` 2-phase orchestrator:
+- `JsonProjectStorage.kt` — Persists project JSON, waveform peaks, `AsrCheckpointData` (schema v2 + PCM byte count), `TranslationCheckpointData`, and `cache_translations.json` (content-hashed cache) using per-project locks (`lockFor(projectId)`) and UUID-suffixed atomic temp writes (`writeAtomic`).
+- `DefaultDubbingRepository.kt` — Detached `applicationScope` 2-phase orchestrator + per-project `Mutex`-serialized mutators (`mutateProjectLocked` returning `Result<T>` safely without uncaught I/O crashes):
   - Phase 1: Audio extraction (with PCM plausibility check `isCachedAsrPcmPlausible`), optional stem/OCR/diarization hooks (skipped while gateways are `null`), VAD+ASR + `AsrSegmentRefiner`, context-aware batched translation with quality-gated cache/checkpoint loading & saving and clean-only `PREV=` chaining (prevents domino drift).
   - Phase 2: Context- & quality-guarded concise LLM rewrite for `OVERFLOW` lines, per-voice rate calibration, TTS caching, `AnchorTimeAligner.planFinalPlacement`, time-stretch, streaming mix/auto-ducking, MP4 remux, `.srt` export.
   - `previewSegmentTts`: honors per-speaker `SpeakerVoiceProfile` (`ttsEngineKind`, `speakerId`, `referenceAudioPath`) and Piper speed calculation.
   - Edit feedback loop: concise user edits auto-populate project glossary.
 - `DubbingHomeViewModel.kt`, `DubbingHomeScreen.kt`, `BackgroundPermissionUtils.kt` — Source language selector, readiness check, Photo Picker / SAF import, recent projects, battery/notification permission card.
-- `DubbingStudioViewModel.kt`, `DubbingStudioScreen.kt` — MVI studio state, `StudioCompletionSummary`, minimize-progress dock, haptic triggers, ExoPlayer preview & A/B audio switch.
+- `DubbingStudioViewModel.kt`, `DubbingStudioScreen.kt` — MVI studio state (`isSavingSegmentEdit`, `SaveSegmentEdit(..., closeEditSheet)`), `StudioCompletionSummary`, minimize-progress dock, non-blocking async snackbar collection, haptic triggers, ExoPlayer preview & A/B audio switch.
+- `studio/SegmentInspector.kt` — Keyed inline segment editor (`key(active.id)`) with single-commit guard (`InlineCommitTracker`), Enter/IME Done/newline/focus-loss & `DisposableEffect` save triggers, speed/mute/audition/merge controls.
 - `DubbingTimelineCanvas.kt` — Custom Compose Canvas waveform + segment blocks + scrub/zoom.
-- `DubbingDialogs.kt` — `SegmentEditDialog` (edit, speaker chip, mute, audition, merge) and `AudioSettingsDialog` (TTS engine, Auto-Ducking, GPU Vulkan, SRT export, volume & speed sliders; **dead-end toggles removed**).
+- `DubbingDialogs.kt` — `SegmentEditDialog` (`isSaving` double-tap guard, IME Done & hardware `Key.Enter` save while keeping Shift+Enter newline, speaker chip, mute, audition, merge) and `AudioSettingsDialog` (TTS engine, Auto-Ducking, GPU Vulkan, SRT export, volume & speed sliders; **dead-end toggles removed**).
 - `SpeakerGlossaryDialog.kt` — Speaker voice profiles, pronoun pairs, and forced glossary editor.
 - `PipelineProgressComponents.kt` — `ProcessingOverlay` (4-step stepper, equalizer Canvas, elapsed/ETA, live feed), `DockedProcessingBanner`, `CompletionSummaryBanner`.
 - `DubbingUiText.kt` — Localized string mappings for errors/phases/languages.

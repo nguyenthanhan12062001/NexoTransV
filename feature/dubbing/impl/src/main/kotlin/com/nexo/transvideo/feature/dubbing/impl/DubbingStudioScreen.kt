@@ -61,6 +61,7 @@ import com.nexo.transvideo.feature.dubbing.impl.studio.VideoPreviewPane
 import com.nexo.transvideo.feature.dubbing.impl.studio.timeline.MultiTrackTimeline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
@@ -227,7 +228,13 @@ fun DubbingStudioScreen(
     LaunchedEffect(viewModel, context) {
         viewModel.effects.collect { effect ->
             when (effect) {
-                is DubbingStudioEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.text.resolve(context))
+                is DubbingStudioEffect.ShowMessage -> {
+                    val msg = effect.text.resolve(context)
+                    launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(msg)
+                    }
+                }
                 is DubbingStudioEffect.SeekPlayer -> {
                     playbackPosMsRef.set(effect.positionMs)
                     exoPlayer?.seekTo(effect.positionMs)
@@ -243,9 +250,11 @@ fun DubbingStudioScreen(
                         }
                         auditionPlayer.add(mp)
                     }.onFailure { err ->
-                        snackbarHostState.showSnackbar(
-                            err.message ?: context.getString(R.string.dubbing_audition_play_err)
-                        )
+                        val msg = err.message ?: context.getString(R.string.dubbing_audition_play_err)
+                        launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(msg)
+                        }
                     }
                 }
                 is DubbingStudioEffect.ShareFile -> {
@@ -380,7 +389,12 @@ fun DubbingStudioScreen(
                                         },
                                         onSaveInlineEdit = { seg, newText ->
                                             viewModel.onEvent(
-                                                DubbingStudioUiEvent.SaveSegmentEdit(seg.id, newText, seg.isMuted)
+                                                DubbingStudioUiEvent.SaveSegmentEdit(
+                                                    segmentId = seg.id,
+                                                    translatedText = newText,
+                                                    isMuted = seg.isMuted,
+                                                    closeEditSheet = false,
+                                                )
                                             )
                                         },
                                         onUpdateSpeaker = { seg, speakerLabel ->
@@ -489,6 +503,7 @@ fun DubbingStudioScreen(
                         availableSpeakers = knownSpeakers,
                         canMergeWithNext = idx in 0 until (project.segments.size - 1),
                         isAuditioning = state.isAuditioning,
+                        isSaving = state.isSavingSegmentEdit,
                         onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.DismissEditSegment) },
                         onAuditionTts = { viewModel.onEvent(DubbingStudioUiEvent.AuditionSegmentTts(editing.id)) },
                         onMergeWithNext = { viewModel.onEvent(DubbingStudioUiEvent.MergeSegmentWithNext(editing.id)) },

@@ -1,26 +1,54 @@
 package com.nexo.transvideo.feature.dubbing.impl
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import com.nexo.transvideo.core.common.DispatcherProvider
+import com.nexo.transvideo.core.media.AudioTimelinePlacement
+import com.nexo.transvideo.core.media.ExtractedAudioResult
+import com.nexo.transvideo.core.media.MediaProcessor
+import com.nexo.transvideo.core.media.VideoMetadata
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.HardwareCapability
 import com.nexo.transvideo.core.model.PipelinePhase
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.ProgressLogItem
 import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.speech.HardwareProbeGateway
+import com.nexo.transvideo.core.speech.RecognizedSpeechSegment
+import com.nexo.transvideo.core.speech.TtsEngine
+import com.nexo.transvideo.core.speech.TtsSynthesisResult
+import com.nexo.transvideo.core.speech.TtsSynthesizeRequest
+import com.nexo.transvideo.core.speech.VadAsrEngine
+import com.nexo.transvideo.core.speech.VadAsrRequest
+import com.nexo.transvideo.core.translate.TranslationBatchRequest
+import com.nexo.transvideo.core.translate.TranslationEngine
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -29,6 +57,9 @@ class DubbingStudioRobolectricTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun `editing Vietnamese translation before TTS updates project segment and audio settings`() {
@@ -209,5 +240,228 @@ class DubbingStudioRobolectricTest {
 
         composeRule.onNodeWithTag("completion_summary_banner").assertDoesNotExist()
         assertEquals("seg_1", vm.uiState.value.selectedSegmentId)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `inline text edit Enter and dialog Save persist cleanly via real JsonProjectStorage without crashing`() {
+        val projectsDir = tempFolder.newFolder("studio_real_edit")
+        val storage = JsonProjectStorage(projectsDir)
+        val initialProject = DubbingProject(
+            id = "p_real_edit",
+            title = "Real_Edit_Clip",
+            sourceUriString = "",
+            sourceLanguage = SourceLanguage.CHINESE,
+            durationMs = 12_000L,
+            stage = ProjectStage.REVIEW_READY,
+            segments = listOf(
+                DubSegment(
+                    id = "seg_0",
+                    index = 0,
+                    startMs = 500L,
+                    endMs = 3_000L,
+                    sourceText = "大家好",
+                    translatedText = "Chào mọi người",
+                    speakerLabel = "SPK_0",
+                ),
+            ),
+        )
+        storage.saveProject(initialProject)
+
+        val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val realRepo = createRealRepo(storage, bgScope)
+        runBlocking { realRepo.refreshProjects() }
+        val modelRepo = FakeModelCatalogRepository(ready = true)
+        val vm = DubbingStudioViewModel("p_real_edit", realRepo, modelRepo)
+
+        try {
+            composeRule.setContent {
+                MaterialTheme {
+                    DubbingStudioScreen(
+                        viewModel = vm,
+                        onBack = {},
+                        onOpenModelsManager = {},
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+
+            // 1. Inline edit + IME Done (must commit once without JsonProjectStorage race)
+            composeRule.onNodeWithTag("inspector_inline_text_field").performTextReplacement("Chào cả nhà")
+            composeRule.onNodeWithTag("inspector_inline_text_field").performImeAction()
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                realRepo.projects.value.firstOrNull()?.segments?.firstOrNull()?.translatedText == "Chào cả nhà"
+            }
+            composeRule.waitForIdle()
+            composeRule.mainClock.advanceTimeBy(1_000L)
+
+            // 2. Inline edit + hardware Enter key
+            composeRule.onNodeWithTag("inspector_inline_text_field").performTextReplacement("Chào buổi sáng")
+            composeRule.onNodeWithTag("inspector_inline_text_field").performKeyInput {
+                pressKey(Key.Enter)
+            }
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                realRepo.projects.value.firstOrNull()?.segments?.firstOrNull()?.translatedText == "Chào buổi sáng"
+            }
+            composeRule.waitForIdle()
+            composeRule.mainClock.advanceTimeBy(1_000L)
+
+            // 3. Expand to SegmentEditDialog, toggle speaker + click Save (also verifies no race with speaker update)
+            composeRule.onNodeWithTag("inspector_edit_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("segment_edit_dialog").assertIsDisplayed()
+            composeRule.onNodeWithTag("edit_segment_text_field").performTextReplacement("Hẹn gặp lại nhé")
+            composeRule.onNodeWithTag("edit_segment_speaker_SPK_1").performScrollTo().performClick()
+            composeRule.onNodeWithTag("edit_segment_save_button").performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                val seg = realRepo.projects.value.firstOrNull()?.segments?.firstOrNull()
+                seg?.translatedText == "Hẹn gặp lại nhé" && seg.speakerLabel == "SPK_1"
+            }
+            composeRule.waitForIdle()
+            assertEquals(null, vm.uiState.value.editingSegmentId)
+            assertEquals(false, vm.uiState.value.isSavingSegmentEdit)
+            composeRule.onNodeWithTag("segment_edit_dialog").assertDoesNotExist()
+
+            // 4. Open SegmentEditDialog again and submit via hardware Enter key
+            composeRule.onNodeWithTag("inspector_edit_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("edit_segment_text_field").performTextReplacement("Nhấn Enter để lưu")
+            composeRule.onNodeWithTag("edit_segment_text_field").performKeyInput {
+                pressKey(Key.Enter)
+            }
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                realRepo.projects.value.firstOrNull()?.segments?.firstOrNull()?.translatedText == "Nhấn Enter để lưu"
+            }
+            composeRule.waitForIdle()
+            assertEquals(null, vm.uiState.value.editingSegmentId)
+            assertEquals(false, vm.uiState.value.isSavingSegmentEdit)
+
+            val persisted = JsonProjectStorage(projectsDir).loadAllProjects().first()
+            assertEquals("Nhấn Enter để lưu", persisted.segments.first().translatedText)
+            assertEquals("SPK_1", persisted.segments.first().speakerLabel)
+        } finally {
+            bgScope.cancel()
+        }
+    }
+
+    @Test
+    fun `switching segments while editing inline commits to original segment cleanly without leaking`() {
+        val projectsDir = tempFolder.newFolder("studio_switch_seg")
+        val storage = JsonProjectStorage(projectsDir)
+        val initialProject = DubbingProject(
+            id = "p_switch",
+            title = "Switch_Clip",
+            sourceUriString = "",
+            sourceLanguage = SourceLanguage.CHINESE,
+            durationMs = 12_000L,
+            stage = ProjectStage.REVIEW_READY,
+            segments = listOf(
+                DubSegment("seg_0", 0, 500L, 3_000L, "你好", "Xin chào", speakerLabel = "SPK_0"),
+                DubSegment("seg_1", 1, 3_500L, 6_000L, "再见", "Tạm biệt", speakerLabel = "SPK_0"),
+            ),
+        )
+        storage.saveProject(initialProject)
+
+        val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val realRepo = createRealRepo(storage, bgScope)
+        runBlocking { realRepo.refreshProjects() }
+        val vm = DubbingStudioViewModel("p_switch", realRepo, FakeModelCatalogRepository(ready = true))
+
+        try {
+            composeRule.setContent {
+                MaterialTheme {
+                    DubbingStudioScreen(
+                        viewModel = vm,
+                        onBack = {},
+                        onOpenModelsManager = {},
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("inspector_inline_text_field").performTextReplacement("Chào bạn mới")
+            composeRule.waitForIdle()
+            // Switch to seg_1 while seg_0 inline field still has uncommitted draft
+            vm.onEvent(DubbingStudioUiEvent.SelectSegment("seg_1", seekToSegment = false))
+            composeRule.waitForIdle()
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                val segs = realRepo.projects.value.firstOrNull()?.segments.orEmpty()
+                segs.getOrNull(0)?.translatedText == "Chào bạn mới"
+            }
+            composeRule.waitForIdle()
+
+            val segs = JsonProjectStorage(projectsDir).loadAllProjects().first().segments
+            assertEquals("Chào bạn mới", segs[0].translatedText)
+            assertEquals("Tạm biệt", segs[1].translatedText)
+        } finally {
+            bgScope.cancel()
+        }
+    }
+
+    private fun createRealRepo(
+        storage: JsonProjectStorage,
+        backgroundScope: CoroutineScope,
+    ): DefaultDubbingRepository {
+        val dispatchers = object : DispatcherProvider {
+            override val io: CoroutineDispatcher = Dispatchers.IO
+            override val default: CoroutineDispatcher = Dispatchers.Default
+            override val main: CoroutineDispatcher = Dispatchers.Main
+        }
+        val media = object : MediaProcessor {
+            override suspend fun readVideoMetadata(videoUriString: String) =
+                Result.success(VideoMetadata(12_000L, 1280, 720, true))
+            override suspend fun extractAudio(videoUriString: String, workDir: String, onProgress: (Float) -> Unit) =
+                Result.success(ExtractedAudioResult("$workDir/asr.pcm", "$workDir/mix.wav", 48_000, 12_000L, listOf(0.5f)))
+            override suspend fun timeStretchWav(inputWavPath: String, outputWavPath: String, speed: Float) =
+                Result.success(outputWavPath)
+            override suspend fun mixDubbedTrack(
+                originalWavPath: String,
+                placements: List<AudioTimelinePlacement>,
+                originalVolume: Float,
+                autoDucking: Boolean,
+                outputWavPath: String,
+                isAccompanimentStem: Boolean,
+                onProgress: (Float) -> Unit,
+            ) = Result.success(outputWavPath)
+            override suspend fun remuxVideoWithAudio(
+                videoUriString: String,
+                mixedAudioWavPath: String,
+                outputMp4Path: String,
+                onProgress: (Float) -> Unit,
+            ) = Result.success(outputMp4Path)
+            override suspend fun exportVideoToGallery(mp4Path: String, displayName: String) =
+                Result.success("content://gallery/1")
+            override fun cancel() = Unit
+        }
+        val vad = object : VadAsrEngine {
+            override suspend fun transcribe(request: VadAsrRequest) = Result.success(emptyList<RecognizedSpeechSegment>())
+            override fun cancel() = Unit
+        }
+        val tr = object : TranslationEngine {
+            override suspend fun translateBatch(request: TranslationBatchRequest, onProgress: (Int, Int) -> Unit) =
+                Result.success(emptyList<String>())
+            override fun cancel() = Unit
+        }
+        val tts = object : TtsEngine {
+            override suspend fun synthesizeToWave(request: TtsSynthesizeRequest) =
+                Result.success(TtsSynthesisResult(request.outputWavPath, 22_050, 1_000L, "Piper"))
+            override fun cancel() = Unit
+            override fun release() = Unit
+        }
+        val hw = object : HardwareProbeGateway {
+            override suspend fun probe() = Result.success(HardwareCapability())
+        }
+        return DefaultDubbingRepository(
+            context = RuntimeEnvironment.getApplication(),
+            storage = storage,
+            mediaProcessor = media,
+            vadAsrEngine = vad,
+            translationEngine = tr,
+            ttsEngine = tts,
+            hardwareProbe = hw,
+            modelCatalog = FakeModelCatalogRepository(ready = true),
+            dispatchers = dispatchers,
+            backgroundScope = backgroundScope,
+        )
     }
 }
