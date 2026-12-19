@@ -108,6 +108,10 @@ internal class FakeDubbingRepository(
     override fun observeWaveform(projectId: String): Flow<List<Float>> = waveform
     override suspend fun refreshProjects() = Unit
 
+    fun setProgress(value: PipelineProgress?) {
+        progress.value = value
+    }
+
     override suspend fun createProjectFromVideo(
         videoUriString: String,
         title: String,

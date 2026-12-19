@@ -31,9 +31,26 @@ enum class PreviewAudioMode {
     ORIGINAL_ONLY,
 }
 
+sealed interface StudioCompletionSummary {
+    data class Phase1Summary(
+        val totalSegments: Int,
+        val speakerCount: Int,
+        val reviewCount: Int,
+        val firstReviewSegmentId: String?,
+    ) : StudioCompletionSummary
+
+    data class Phase2Summary(
+        val activeCount: Int,
+        val fitCount: Int,
+        val tightOrOverflowCount: Int,
+    ) : StudioCompletionSummary
+}
+
 data class DubbingStudioUiState(
     val project: DubbingProject? = null,
     val progress: PipelineProgress? = null,
+    val isProgressMinimized: Boolean = false,
+    val completionSummary: StudioCompletionSummary? = null,
     val waveform: List<Float> = emptyList(),
     val readiness: ModelReadiness = ModelReadiness(false, false, false, false),
     val playheadMs: Long = 0L,
@@ -97,6 +114,10 @@ sealed interface DubbingStudioUiEvent {
     data object ExportToGallery : DubbingStudioUiEvent
     data object ShareOutputVideo : DubbingStudioUiEvent
     data object ShareSrtSubtitle : DubbingStudioUiEvent
+    data object ToggleProgressMinimized : DubbingStudioUiEvent
+    data object DismissCompletionSummary : DubbingStudioUiEvent
+    data object JumpToFirstReviewSegment : DubbingStudioUiEvent
+    data object PreviewDubbedNow : DubbingStudioUiEvent
 }
 
 sealed interface DubbingStudioEffect {
@@ -105,6 +126,7 @@ sealed interface DubbingStudioEffect {
     data class PlayAuditionWav(val wavPath: String) : DubbingStudioEffect
     data class ShareFile(val path: String, val mimeType: String, val chooserTitleResId: Int) : DubbingStudioEffect
     data object OpenModelsManager : DubbingStudioEffect
+    data object TriggerHaptic : DubbingStudioEffect
 }
 
 private data class LocalStudioState(
@@ -119,6 +141,8 @@ private data class LocalStudioState(
     val isSpeakerGlossaryOpen: Boolean = false,
     val inspectorTab: InspectorTab = InspectorTab.SELECTED_DETAIL,
     val isAuditioning: Boolean = false,
+    val isProgressMinimized: Boolean = false,
+    val completionSummary: StudioCompletionSummary? = null,
 )
 
 class DubbingStudioViewModel(
@@ -144,6 +168,8 @@ class DubbingStudioViewModel(
         DubbingStudioUiState(
             project = project,
             progress = progress,
+            isProgressMinimized = local.isProgressMinimized,
+            completionSummary = local.completionSummary,
             waveform = waveform,
             readiness = readiness,
             playheadMs = local.playheadMs,
@@ -360,6 +386,38 @@ class DubbingStudioViewModel(
                     _effects.trySend(DubbingStudioEffect.ShareFile(srt, "application/x-subrip", R.string.dubbing_msg_share_srt_title))
                 }
             }
+            DubbingStudioUiEvent.ToggleProgressMinimized -> {
+                localState.update { it.copy(isProgressMinimized = !it.isProgressMinimized) }
+            }
+            DubbingStudioUiEvent.DismissCompletionSummary -> {
+                localState.update { it.copy(completionSummary = null) }
+            }
+            DubbingStudioUiEvent.JumpToFirstReviewSegment -> {
+                val reviewSeg = uiState.value.project?.segments?.firstOrNull { it.needsReview }
+                    ?: uiState.value.project?.segments?.firstOrNull()
+                if (reviewSeg != null) {
+                    localState.update {
+                        it.copy(
+                            selectedSegmentId = reviewSeg.id,
+                            playheadMs = reviewSeg.startMs,
+                            inspectorTab = InspectorTab.SELECTED_DETAIL,
+                            completionSummary = null,
+                        )
+                    }
+                    _effects.trySend(DubbingStudioEffect.SeekPlayer(reviewSeg.startMs))
+                }
+            }
+            DubbingStudioUiEvent.PreviewDubbedNow -> {
+                localState.update {
+                    it.copy(
+                        previewMode = PreviewAudioMode.DUBBED_IF_AVAILABLE,
+                        playheadMs = 0L,
+                        isPlaying = true,
+                        completionSummary = null,
+                    )
+                }
+                _effects.trySend(DubbingStudioEffect.SeekPlayer(0L))
+            }
         }
     }
 
@@ -370,11 +428,27 @@ class DubbingStudioViewModel(
             _effects.trySend(DubbingStudioEffect.OpenModelsManager)
             return
         }
+        localState.update { it.copy(isProgressMinimized = false, completionSummary = null) }
         viewModelScope.launch {
             dubbingRepository.runPhase1AnalyzeAndTranslate(projectId)
                 .onSuccess { updated ->
                     val firstId = updated.segments.firstOrNull()?.id
-                    localState.update { it.copy(selectedSegmentId = firstId) }
+                    val reviewSegments = updated.segments.filter { it.needsReview }
+                    val speakerCount = updated.segments.map { it.speakerLabel }.distinct().size
+                    val summary = StudioCompletionSummary.Phase1Summary(
+                        totalSegments = updated.segments.size,
+                        speakerCount = speakerCount,
+                        reviewCount = reviewSegments.size,
+                        firstReviewSegmentId = reviewSegments.firstOrNull()?.id,
+                    )
+                    localState.update {
+                        it.copy(
+                            selectedSegmentId = firstId,
+                            isProgressMinimized = false,
+                            completionSummary = summary,
+                        )
+                    }
+                    _effects.trySend(DubbingStudioEffect.TriggerHaptic)
                     _effects.trySend(
                         DubbingStudioEffect.ShowMessage(
                             DubbingUiText.Resource(R.string.dubbing_msg_phase1_done, listOf(updated.segments.size))
@@ -382,6 +456,7 @@ class DubbingStudioViewModel(
                     )
                 }
                 .onFailure { err ->
+                    localState.update { it.copy(isProgressMinimized = false) }
                     _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_phase1_err)))
                 }
         }
@@ -394,13 +469,29 @@ class DubbingStudioViewModel(
             _effects.trySend(DubbingStudioEffect.OpenModelsManager)
             return
         }
+        localState.update { it.copy(isProgressMinimized = false, completionSummary = null) }
         viewModelScope.launch {
             dubbingRepository.runPhase2DubAndRemux(projectId)
-                .onSuccess {
-                    localState.update { it.copy(previewMode = PreviewAudioMode.DUBBED_IF_AVAILABLE) }
+                .onSuccess { updated ->
+                    val active = updated.segments.filterNot { it.isMuted }
+                    val fits = active.count { it.fitStatus == com.nexo.transvideo.core.model.DurationFitStatus.FITS }
+                    val tightOrOverflow = active.size - fits
+                    localState.update {
+                        it.copy(
+                            previewMode = PreviewAudioMode.DUBBED_IF_AVAILABLE,
+                            isProgressMinimized = false,
+                            completionSummary = StudioCompletionSummary.Phase2Summary(
+                                activeCount = active.size,
+                                fitCount = fits,
+                                tightOrOverflowCount = tightOrOverflow,
+                            ),
+                        )
+                    }
+                    _effects.trySend(DubbingStudioEffect.TriggerHaptic)
                     _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_phase2_done)))
                 }
                 .onFailure { err ->
+                    localState.update { it.copy(isProgressMinimized = false) }
                     _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_phase2_err)))
                 }
         }

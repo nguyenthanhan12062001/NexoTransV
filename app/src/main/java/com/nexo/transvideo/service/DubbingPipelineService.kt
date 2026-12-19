@@ -216,10 +216,18 @@ class AndroidPipelineLifecycleNotifier(
         lastUpdateMs = now
 
         val pct = (progress.fraction.coerceIn(0f, 1f) * 100f).toInt()
+        val liveSnippet = progress.currentTargetSnippet
+            .ifBlank { progress.currentSourceSnippet }
+            .trim()
+        val displayMessage = if (liveSnippet.isNotBlank()) {
+            "${progress.message} · ${liveSnippet.take(56)}"
+        } else {
+            progress.message
+        }
         val intent = Intent(context, DubbingPipelineService::class.java).apply {
             action = DubbingPipelineService.ACTION_UPDATE
             putExtra(DubbingPipelineService.EXTRA_TITLE, title)
-            putExtra(DubbingPipelineService.EXTRA_MESSAGE, progress.message)
+            putExtra(DubbingPipelineService.EXTRA_MESSAGE, displayMessage)
             putExtra(DubbingPipelineService.EXTRA_PERCENT, pct)
         }
         runCatching { ContextCompat.startForegroundService(context, intent) }

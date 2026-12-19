@@ -181,4 +181,31 @@
     <string name="dubbing_err_export">Lỗi trộn âm hoặc xuất video MP4.</string>
     <string name="dubbing_err_storage">Lỗi đọc/ghi bộ nhớ thiết bị.</string>
     <string name="dubbing_err_cancelled">Đã hủy tác vụ.</string>
+
+    <!-- Live Processing & Completion Summary -->
+    <string name="dubbing_step_p1_extract">Tách âm</string>
+    <string name="dubbing_step_p1_asr">Nhận dạng</string>
+    <string name="dubbing_step_p1_translate">Dịch AI</string>
+    <string name="dubbing_step_p1_done">Xong</string>
+    <string name="dubbing_step_p2_prepare">Chuẩn bị</string>
+    <string name="dubbing_step_p2_tts">Giọng Việt</string>
+    <string name="dubbing_step_p2_align">Căn nhịp</string>
+    <string name="dubbing_step_p2_mux">Xuất MP4</string>
+    <string name="dubbing_progress_current_line">Đang xử lý câu hiện tại</string>
+    <string name="dubbing_progress_live_feed">Nhật ký xử lý trực tiếp</string>
+    <string name="dubbing_progress_waiting_feed">Đang khởi tạo bộ máy xử lý, nhật ký từng câu sẽ hiện tại đây...</string>
+    <string name="dubbing_progress_elapsed">Đã chạy: %1$s</string>
+    <string name="dubbing_progress_eta">Ước tính còn: %1$s</string>
+    <string name="dubbing_progress_minimize">Thu gọn</string>
+    <string name="dubbing_progress_minimize_cd">Thu gọn bảng tiến trình để xem timeline</string>
+    <string name="dubbing_progress_expand_cd">Mở rộng bảng tiến trình</string>
+    <string name="dubbing_progress_done_count">%1$d / %2$d</string>
+    <string name="dubbing_summary_phase1_title">Phân tích &amp; dịch hoàn tất</string>
+    <string name="dubbing_summary_phase1_stats">%1$d câu • %2$d nhân vật • %3$d câu cần rà</string>
+    <string name="dubbing_summary_jump_review">Tới câu cần sửa</string>
+    <string name="dubbing_summary_phase2_title">Lồng tiếng &amp; xuất MP4 hoàn tất</string>
+    <string name="dubbing_summary_phase2_stats">%1$d câu lồng tiếng • %2$d vừa nhịp • %3$d cần nén</string>
+    <string name="dubbing_summary_preview_now">Nghe thử ngay</string>
+    <string name="dubbing_summary_save_gallery">Lưu Thư viện</string>
+    <string name="dubbing_summary_dismiss_cd">Đóng tóm tắt</string>
 </resources>

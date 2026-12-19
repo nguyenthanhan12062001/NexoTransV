@@ -90,6 +90,14 @@ enum class PipelinePhase {
 }
 
 @Serializable
+data class ProgressLogItem(
+    val title: String,
+    val detail: String = "",
+    val badge: String = "",
+    val isWarning: Boolean = false,
+)
+
+@Serializable
 data class PipelineProgress(
     val phase: PipelinePhase,
     val completedItems: Int = 0,
@@ -97,6 +105,10 @@ data class PipelineProgress(
     val fraction: Float = 0f,
     val backendLabel: String = "",
     val message: String = "",
+    val currentSourceSnippet: String = "",
+    val currentTargetSnippet: String = "",
+    val recentLogs: List<ProgressLogItem> = emptyList(),
+    val startedAtEpochMs: Long = 0L,
 )
 
 @Serializable

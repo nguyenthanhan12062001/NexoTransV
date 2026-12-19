@@ -3,25 +3,47 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.2",
-    "versionCode": 8,
+    "versionName": "2.0.3",
+    "versionCode": 10,
     "status": "draft",
     "releasedAt": "2026-12-18",
-    "tag": "v2.0.2",
+    "tag": "v2.0.3",
     "commitSha": "",
-    "releaseNotes": "v2.0.2: fixed sherpa-onnx v1.12.10 build break (source separation gated behind v2.0.2+ header check), upgraded LLM repeat penalty & context continuity (pronouns, Vietnamese prev line, few-shot), added Vietnamese TTS normalizer, ASR refiner, post-translation quality guard, translation cache, per-voice rate calibration, leading-silence borrowing, and clip loudness normalization."
+    "releaseNotes": "v2.0.3: rich live pipeline progress studio (4-step phase stepper, animated equalizer, live sentence preview, auto-scrolling per-sentence feed, elapsed/ETA timer, minimize-to-dock banner, post-completion summary banner with quick actions & haptic feedback, and live foreground notification snippets)."
   },
   "beta": {
-    "versionName": "2.1.0-beta.3",
-    "versionCode": 9,
-    "baseStableVersionCode": 8,
+    "versionName": "2.1.0-beta.4",
+    "versionCode": 11,
+    "baseStableVersionCode": 10,
     "status": "draft",
     "releasedAt": "2026-12-18",
-    "tag": "beta-v2.1.0-beta.3",
+    "tag": "beta-v2.1.0-beta.4",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.3 built on v2.0.2 with full input/output dubbing quality upgrades and sherpa-onnx build fix."
+    "releaseNotes": "Beta v2.1.0-beta.4 built on v2.0.3 with live sentence-by-sentence progress UI, docked progress mode, and completion summary actions."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.3",
+      "versionCode": 10,
+      "date": "2026-12-18",
+      "tag": "v2.0.3",
+      "notes": [
+        "Added live current-sentence snippets, recentLogs ring buffer, and pipeline start timestamp to PipelineProgress and DefaultDubbingRepository across ASR, LLM translation, TTS synthesis, and MP4 muxing.",
+        "Redesigned ProcessingOverlay in PipelineProgressComponents.kt with a 4-step phase stepper, animated equalizer Canvas, Elapsed/ETA counter, Current Line Focus card, auto-scrolling Live Feed, and Minimize-to-Dock banner so users can inspect the timeline during processing.",
+        "Added CompletionSummaryBanner with segment/speaker/timing stats, quick Jump-to-Review / Preview-Now / Save-to-Gallery actions, haptic feedback, and live sentence snippets in foreground notifications."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.4",
+      "versionCode": 11,
+      "date": "2026-12-18",
+      "tag": "beta-v2.1.0-beta.4",
+      "notes": [
+        "Aligned beta channel with v2.0.3 live processing UX and completion summary banner."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.2",

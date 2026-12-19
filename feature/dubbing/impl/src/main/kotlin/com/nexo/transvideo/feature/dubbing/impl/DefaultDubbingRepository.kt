@@ -22,6 +22,7 @@ import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.DurationFitStatus
 import com.nexo.transvideo.core.model.PipelinePhase
 import com.nexo.transvideo.core.model.PipelineProgress
+import com.nexo.transvideo.core.model.ProgressLogItem
 import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
@@ -237,6 +238,12 @@ class DefaultDubbingRepository(
             val audioDir = File(workDir, "audio").apply { mkdirs() }
             val cachedAsrPcm = File(audioDir, "asr_16k_mono.pcm")
             val cachedOrigWav = File(audioDir, "original_mix.wav")
+            val phase1StartedAtMs = System.currentTimeMillis()
+            val liveLogs = ArrayDeque<ProgressLogItem>()
+            fun pushPhase1Log(item: ProgressLogItem) {
+                liveLogs.addFirst(item)
+                while (liveLogs.size > 6) liveLogs.removeLast()
+            }
 
             // Step 1: Extract audio (reuse valid checkpointed audio only if PCM length matches video duration)
             val asrPcmPath: String
@@ -246,9 +253,19 @@ class DefaultDubbingRepository(
                 isCachedAsrPcmPlausible(cachedAsrPcm.length(), current.durationMs)
             if (canReuseCachedAudio) {
                 asrPcmPath = cachedAsrPcm.absolutePath
+                pushPhase1Log(ProgressLogItem("Tách âm thanh", "Dùng lại PCM 16kHz đã lưu", "Cache"))
                 updateProgress(
                     projectId,
-                    PipelineProgress(PipelinePhase.EXTRACT_AUDIO, 1, 1, 1f, "Checkpoint", "Đã dùng lại âm thanh gốc đã tách."),
+                    PipelineProgress(
+                        phase = PipelinePhase.EXTRACT_AUDIO,
+                        completedItems = 1,
+                        totalItems = 1,
+                        fraction = 1f,
+                        backendLabel = "Checkpoint",
+                        message = "Đã dùng lại âm thanh gốc đã tách.",
+                        recentLogs = liveLogs.toList(),
+                        startedAtEpochMs = phase1StartedAtMs,
+                    ),
                 )
             } else {
                 // Wipe stale PCM/ASR checkpoints so corrupted extraction never poisons a retry.
@@ -257,12 +274,34 @@ class DefaultDubbingRepository(
                 storage.clearPhase1Checkpoints(projectId)
                 updateProgress(
                     projectId,
-                    PipelineProgress(PipelinePhase.EXTRACT_AUDIO, 0, 1, 0f, "MediaCodec", "Đang tách âm thanh gốc..."),
+                    PipelineProgress(
+                        phase = PipelinePhase.EXTRACT_AUDIO,
+                        completedItems = 0,
+                        totalItems = 1,
+                        fraction = 0f,
+                        backendLabel = "MediaCodec",
+                        message = "Đang tách âm thanh gốc...",
+                        currentSourceSnippet = current.title,
+                        currentTargetSnippet = "Giải mã luồng âm thanh 16kHz mono & dựng sóng âm...",
+                        recentLogs = liveLogs.toList(),
+                        startedAtEpochMs = phase1StartedAtMs,
+                    ),
                 )
                 val extracted = mediaProcessor.extractAudio(current.sourceUriString, audioDir.absolutePath) { frac ->
                     updateProgress(
                         projectId,
-                        PipelineProgress(PipelinePhase.EXTRACT_AUDIO, 0, 1, frac, "MediaCodec", "Đang tách âm thanh gốc..."),
+                        PipelineProgress(
+                            phase = PipelinePhase.EXTRACT_AUDIO,
+                            completedItems = 0,
+                            totalItems = 1,
+                            fraction = frac,
+                            backendLabel = "MediaCodec",
+                            message = "Đang tách âm thanh gốc...",
+                            currentSourceSnippet = current.title,
+                            currentTargetSnippet = "Đang đọc mẫu âm thanh (${(frac * 100f).toInt()}%)...",
+                            recentLogs = liveLogs.toList(),
+                            startedAtEpochMs = phase1StartedAtMs,
+                        ),
                     )
                 }.getOrElse { err ->
                     return@withContext failOrCancel(projectId, current, err)
@@ -271,6 +310,7 @@ class DefaultDubbingRepository(
                 storage.saveWaveform(projectId, extracted.waveformPeaks)
                 waveformFlow(projectId).value = extracted.waveformPeaks
                 asrPcmPath = extracted.asrPcm16kMonoPath
+                pushPhase1Log(ProgressLogItem("Tách âm thanh", "Đã dựng ${extracted.waveformPeaks.size} mốc sóng âm", "OK"))
             }
             if (isCancelled(projectId)) return@withContext markCancelled(projectId, current)
 
@@ -282,12 +322,16 @@ class DefaultDubbingRepository(
                     updateProgress(
                         projectId,
                         PipelineProgress(
-                            PipelinePhase.VOCAL_SEPARATION,
-                            0,
-                            1,
-                            0.1f,
-                            "ONNX Stem",
-                            "Đang tách giọng khỏi nhạc nền...",
+                            phase = PipelinePhase.VOCAL_SEPARATION,
+                            completedItems = 0,
+                            totalItems = 1,
+                            fraction = 0.1f,
+                            backendLabel = "ONNX Stem",
+                            message = "Đang tách giọng khỏi nhạc nền...",
+                            currentSourceSnippet = "Âm thanh gốc (${current.durationMs / 1000}s)",
+                            currentTargetSnippet = "Tách riêng kênh thoại & nhạc nền...",
+                            recentLogs = liveLogs.toList(),
+                            startedAtEpochMs = phase1StartedAtMs,
                         ),
                     )
                     val sepRes = vocalSeparator.separateStems(
@@ -319,15 +363,19 @@ class DefaultDubbingRepository(
                     cp.segments.isNotEmpty()
             }
             val asrSegments = if (existingAsrCheckpoint != null) {
+                pushPhase1Log(ProgressLogItem("Nhận dạng ASR", "Khôi phục ${existingAsrCheckpoint.segments.size} đoạn thoại", "Cache"))
                 updateProgress(
                     projectId,
                     PipelineProgress(
-                        PipelinePhase.VAD_ASR,
-                        1,
-                        1,
-                        1f,
-                        "Checkpoint",
-                        "Đã khôi phục ${existingAsrCheckpoint.segments.size} câu thoại đã nhận dạng.",
+                        phase = PipelinePhase.VAD_ASR,
+                        completedItems = 1,
+                        totalItems = 1,
+                        fraction = 1f,
+                        backendLabel = "Checkpoint",
+                        message = "Đã khôi phục ${existingAsrCheckpoint.segments.size} câu thoại đã nhận dạng.",
+                        currentSourceSnippet = existingAsrCheckpoint.segments.firstOrNull()?.text.orEmpty(),
+                        recentLogs = liveLogs.toList(),
+                        startedAtEpochMs = phase1StartedAtMs,
                     ),
                 )
                 existingAsrCheckpoint.segments.map {
@@ -336,7 +384,18 @@ class DefaultDubbingRepository(
             } else {
                 updateProgress(
                     projectId,
-                    PipelineProgress(PipelinePhase.VAD_ASR, 0, 1, 0.25f, "Sherpa-ONNX (${threads}T)", "Đang tách thoại & nhận dạng giọng nói..."),
+                    PipelineProgress(
+                        phase = PipelinePhase.VAD_ASR,
+                        completedItems = 0,
+                        totalItems = 1,
+                        fraction = 0.25f,
+                        backendLabel = "Sherpa-ONNX (${threads}T)",
+                        message = "Đang tách thoại & nhận dạng giọng nói...",
+                        currentSourceSnippet = "Silero VAD → ${models.asrModelKind}",
+                        currentTargetSnippet = "Đang quét ${current.durationMs / 1000}s lời thoại nguồn...",
+                        recentLogs = liveLogs.toList(),
+                        startedAtEpochMs = phase1StartedAtMs,
+                    ),
                 )
                 val rawDetected = vadAsrEngine.transcribe(
                     VadAsrRequest(
@@ -356,6 +415,13 @@ class DefaultDubbingRepository(
                     rawDetected.map { TimedSpeechCue(it.startMs, it.endMs, it.text) }
                 ).map { RecognizedSpeechSegment(it.startMs, it.endMs, it.text) }
                     .ifEmpty { rawDetected }
+                pushPhase1Log(
+                    ProgressLogItem(
+                        title = "Tách thoại xong (${detected.size} câu)",
+                        detail = detected.firstOrNull()?.text.orEmpty(),
+                        badge = "ASR",
+                    )
+                )
                 if (detected.isNotEmpty() && !isDeleted(projectId)) {
                     storage.saveAsrCheckpoint(
                         projectId,
@@ -447,16 +513,22 @@ class DefaultDubbingRepository(
             updateProgress(
                 projectId,
                 PipelineProgress(
-                    PipelinePhase.TRANSLATE,
-                    translatedByIndex.size,
-                    totalLines,
-                    if (totalLines > 0) translatedByIndex.size.toFloat() / totalLines.toFloat() else 1f,
-                    backendLabel,
-                    if (translatedByIndex.isEmpty()) {
+                    phase = PipelinePhase.TRANSLATE,
+                    completedItems = translatedByIndex.size,
+                    totalItems = totalLines,
+                    fraction = if (totalLines > 0) translatedByIndex.size.toFloat() / totalLines.toFloat() else 1f,
+                    backendLabel = backendLabel,
+                    message = if (translatedByIndex.isEmpty()) {
                         "Đang dịch $totalLines câu sang tiếng Việt..."
                     } else {
                         "Đang tiếp tục dịch ${translatedByIndex.size} / $totalLines câu..."
                     },
+                    currentSourceSnippet = pendingIndices.firstOrNull()?.let { idx ->
+                        "#${idx + 1}: ${refinedAsrSegments[idx].text}"
+                    }.orEmpty(),
+                    currentTargetSnippet = "Đang chuẩn bị ngữ cảnh & từ điển...",
+                    recentLogs = liveLogs.toList(),
+                    startedAtEpochMs = phase1StartedAtMs,
                 ),
             )
 
@@ -506,6 +578,13 @@ class DefaultDubbingRepository(
                     val cachedLine = trContentCache[cacheKey]
                     if (cachedLine != null && cachedLine.isNotBlank()) {
                         translatedByIndex[segIdx] = cachedLine
+                        pushPhase1Log(
+                            ProgressLogItem(
+                                title = "#${segIdx + 1}: ${seg.text}",
+                                detail = cachedLine,
+                                badge = "Cache",
+                            )
+                        )
                     } else {
                         toTranslate.add(Triple(segIdx, seg.text, ctx))
                         keyBySegIdx[segIdx] = cacheKey
@@ -514,6 +593,28 @@ class DefaultDubbingRepository(
 
                 if (toTranslate.isNotEmpty()) {
                     val batchDoneBefore = translatedByIndex.size
+                    val firstSegIdx = toTranslate.first().first
+                    val lastSegIdx = toTranslate.last().first
+                    val activeRangeLabel = if (firstSegIdx == lastSegIdx) {
+                        "#${firstSegIdx + 1}"
+                    } else {
+                        "#${firstSegIdx + 1}–#${lastSegIdx + 1}"
+                    }
+                    updateProgress(
+                        projectId,
+                        PipelineProgress(
+                            phase = PipelinePhase.TRANSLATE,
+                            completedItems = batchDoneBefore,
+                            totalItems = totalLines,
+                            fraction = if (totalLines > 0) batchDoneBefore.toFloat() / totalLines.toFloat() else 1f,
+                            backendLabel = backendLabel,
+                            message = "Đang dịch câu $activeRangeLabel / $totalLines...",
+                            currentSourceSnippet = "[#${firstSegIdx + 1}] ${toTranslate.first().second}",
+                            currentTargetSnippet = "AI đang suy luận cụm ${toTranslate.size} câu...",
+                            recentLogs = liveLogs.toList(),
+                            startedAtEpochMs = phase1StartedAtMs,
+                        ),
+                    )
                     val batchTranslated = translationEngine.translateBatch(
                         TranslationBatchRequest(
                             modelPath = models.translationModelPath,
@@ -526,15 +627,21 @@ class DefaultDubbingRepository(
                         )
                     ) { doneInBatch, _ ->
                         val overallDone = (batchDoneBefore + doneInBatch).coerceAtMost(totalLines)
+                        val activeIdx = toTranslate.getOrNull(doneInBatch.coerceAtMost(toTranslate.lastIndex))?.first ?: lastSegIdx
+                        val activeSrc = refinedAsrSegments.getOrNull(activeIdx)?.text.orEmpty()
                         updateProgress(
                             projectId,
                             PipelineProgress(
-                                PipelinePhase.TRANSLATE,
-                                overallDone,
-                                totalLines,
-                                if (totalLines > 0) overallDone.toFloat() / totalLines.toFloat() else 1f,
-                                backendLabel,
-                                "Đang dịch $overallDone / $totalLines câu...",
+                                phase = PipelinePhase.TRANSLATE,
+                                completedItems = overallDone,
+                                totalItems = totalLines,
+                                fraction = if (totalLines > 0) overallDone.toFloat() / totalLines.toFloat() else 1f,
+                                backendLabel = backendLabel,
+                                message = "Đang dịch $overallDone / $totalLines câu...",
+                                currentSourceSnippet = "[#${activeIdx + 1}] $activeSrc",
+                                currentTargetSnippet = "Hoàn thành $overallDone / $totalLines câu",
+                                recentLogs = liveLogs.toList(),
+                                startedAtEpochMs = phase1StartedAtMs,
                             ),
                         )
                     }.getOrElse { err ->
@@ -550,6 +657,14 @@ class DefaultDubbingRepository(
                             sourceLanguage = current.sourceLanguage,
                             targetLanguage = current.targetLanguage,
                         )
+                        pushPhase1Log(
+                            ProgressLogItem(
+                                title = "#${segIdx + 1}: $srcText",
+                                detail = out,
+                                badge = if (report.needsReview) "Cần rà" else "✓",
+                                isWarning = report.needsReview,
+                            )
+                        )
                         if (!report.needsReview) {
                             keyBySegIdx[segIdx]?.let { key ->
                                 trContentCache[key] = out
@@ -557,6 +672,23 @@ class DefaultDubbingRepository(
                             }
                         }
                     }
+                    val lastTranslatedIdx = toTranslate.last().first
+                    val lastTranslatedOut = translatedByIndex[lastTranslatedIdx].orEmpty()
+                    updateProgress(
+                        projectId,
+                        PipelineProgress(
+                            phase = PipelinePhase.TRANSLATE,
+                            completedItems = translatedByIndex.size,
+                            totalItems = totalLines,
+                            fraction = if (totalLines > 0) translatedByIndex.size.toFloat() / totalLines.toFloat() else 1f,
+                            backendLabel = backendLabel,
+                            message = "Đã dịch ${translatedByIndex.size} / $totalLines câu...",
+                            currentSourceSnippet = "[#${lastTranslatedIdx + 1}] ${toTranslate.last().second}",
+                            currentTargetSnippet = lastTranslatedOut,
+                            recentLogs = liveLogs.toList(),
+                            startedAtEpochMs = phase1StartedAtMs,
+                        ),
+                    )
                 }
                 if (!isDeleted(projectId)) {
                     storage.saveTranslationCheckpoint(
@@ -864,6 +996,12 @@ class DefaultDubbingRepository(
 
             val ttsDir = File(workDir, "tts").apply { mkdirs() }
             val updatedSegments = current.segments.toMutableList()
+            val phase2StartedAtMs = System.currentTimeMillis()
+            val phase2Logs = ArrayDeque<ProgressLogItem>()
+            fun pushPhase2Log(item: ProgressLogItem) {
+                phase2Logs.addFirst(item)
+                while (phase2Logs.size > 6) phase2Logs.removeLast()
+            }
 
             // Priority 3: Optional concise LLM pass for OVERFLOW segments before TTS synthesis.
             val overflowEntries = updatedSegments.mapIndexedNotNull { idx, seg ->
@@ -889,12 +1027,16 @@ class DefaultDubbingRepository(
                     updateProgress(
                         projectId,
                         PipelineProgress(
-                            PipelinePhase.TTS_SYNTHESIS,
-                            0,
-                            updatedSegments.count { !it.isMuted && it.translatedText.isNotBlank() }.coerceAtLeast(1),
-                            0f,
-                            "Tối ưu câu dài",
-                            "Đang rút gọn ${overflowEntries.size} câu bị tràn thời lượng...",
+                            phase = PipelinePhase.TTS_SYNTHESIS,
+                            completedItems = 0,
+                            totalItems = updatedSegments.count { !it.isMuted && it.translatedText.isNotBlank() }.coerceAtLeast(1),
+                            fraction = 0f,
+                            backendLabel = "Tối ưu câu dài",
+                            message = "Đang rút gọn ${overflowEntries.size} câu bị tràn thời lượng...",
+                            currentSourceSnippet = overflowEntries.first().second.translatedText,
+                            currentTargetSnippet = "Dịch cô đọng ${overflowEntries.size} câu để đọc tự nhiên hơn...",
+                            recentLogs = phase2Logs.toList(),
+                            startedAtEpochMs = phase2StartedAtMs,
                         ),
                     )
                     val shortenedList = translationEngine.translateBatch(
@@ -916,6 +1058,13 @@ class DefaultDubbingRepository(
                                 updatedSegments[segIdx] = seg.copy(
                                     translatedText = candidate,
                                     synthesizedAudioPath = null,
+                                )
+                                pushPhase2Log(
+                                    ProgressLogItem(
+                                        title = "Rút gọn #${seg.index + 1}",
+                                        detail = candidate,
+                                        badge = "Ngắn hơn",
+                                    )
                                 )
                                 acceptedCount++
                             }
@@ -952,12 +1101,16 @@ class DefaultDubbingRepository(
                 updateProgress(
                     projectId,
                     PipelineProgress(
-                        PipelinePhase.TTS_SYNTHESIS,
-                        activeIdx,
-                        activeSegments.size,
-                        activeIdx.toFloat() / activeSegments.size.coerceAtLeast(1),
-                        ttsPaths.engineKind.displayName,
-                        "Đang tổng hợp giọng Việt ${activeIdx + 1}/${activeSegments.size}...",
+                        phase = PipelinePhase.TTS_SYNTHESIS,
+                        completedItems = activeIdx,
+                        totalItems = activeSegments.size,
+                        fraction = activeIdx.toFloat() / activeSegments.size.coerceAtLeast(1),
+                        backendLabel = ttsPaths.engineKind.displayName,
+                        message = "Đang tổng hợp giọng Việt ${activeIdx + 1}/${activeSegments.size}...",
+                        currentSourceSnippet = "#${seg.index + 1} • ${seg.speakerLabel} (${seg.sourceText})",
+                        currentTargetSnippet = seg.translatedText,
+                        recentLogs = phase2Logs.toList(),
+                        startedAtEpochMs = phase2StartedAtMs,
                     ),
                 )
 
@@ -1055,6 +1208,18 @@ class DefaultDubbingRepository(
                 if (origIdx >= 0) {
                     updatedSegments[origIdx] = updatedSegments[origIdx].copy(synthesizedAudioPath = finalClipPath)
                 }
+                val speedTag = when {
+                    cachedDurationMs != null && abs(placement.timeStretchSpeed - 1.0f) <= 0.03f -> "Cache"
+                    abs(placement.timeStretchSpeed - 1.0f) > 0.03f -> String.format(Locale.US, "%.2fx", placement.timeStretchSpeed)
+                    else -> "1.0x"
+                }
+                pushPhase2Log(
+                    ProgressLogItem(
+                        title = "#${seg.index + 1} • ${seg.speakerLabel}",
+                        detail = seg.translatedText,
+                        badge = speedTag,
+                    )
+                )
             }
 
             // Refresh estimated durations & fit badges with the average calibrated speaking rate
@@ -1082,12 +1247,16 @@ class DefaultDubbingRepository(
             updateProgress(
                 projectId,
                 PipelineProgress(
-                    PipelinePhase.AUDIO_MIX_REMUX,
-                    0,
-                    2,
-                    0.25f,
-                    "AudioMixer",
-                    if (isStemMix) "Đang trộn giọng lồng lên nhạc nền đã tách..." else "Đang trộn âm thanh & auto-ducking...",
+                    phase = PipelinePhase.AUDIO_MIX_REMUX,
+                    completedItems = 0,
+                    totalItems = 2,
+                    fraction = 0.25f,
+                    backendLabel = "AudioMixer",
+                    message = if (isStemMix) "Đang trộn giọng lồng lên nhạc nền đã tách..." else "Đang trộn âm thanh & auto-ducking...",
+                    currentSourceSnippet = "Ghép ${placements.size} đoạn lồng tiếng",
+                    currentTargetSnippet = "Cân bằng âm lượng & mượt đoạn nối...",
+                    recentLogs = phase2Logs.toList(),
+                    startedAtEpochMs = phase2StartedAtMs,
                 ),
             )
             mediaProcessor.mixDubbedTrack(
@@ -1101,22 +1270,38 @@ class DefaultDubbingRepository(
                 updateProgress(
                     projectId,
                     PipelineProgress(
-                        PipelinePhase.AUDIO_MIX_REMUX,
-                        0,
-                        2,
-                        mixFrac * 0.5f,
-                        "AudioMixer",
-                        "Đang trộn âm thanh...",
+                        phase = PipelinePhase.AUDIO_MIX_REMUX,
+                        completedItems = 0,
+                        totalItems = 2,
+                        fraction = mixFrac * 0.5f,
+                        backendLabel = "AudioMixer",
+                        message = "Đang trộn âm thanh...",
+                        currentSourceSnippet = "Mix ${placements.size} câu lồng tiếng",
+                        currentTargetSnippet = "Đang xử lý âm thanh (${(mixFrac * 100f).toInt()}%)...",
+                        recentLogs = phase2Logs.toList(),
+                        startedAtEpochMs = phase2StartedAtMs,
                     ),
                 )
             }.getOrElse { err ->
                 return@withContext failOrCancel(projectId, current, err)
             }
 
+            pushPhase2Log(ProgressLogItem("Trộn âm thanh", "Hoàn tất mix ${placements.size} câu lồng tiếng", "OK"))
             val outputMp4 = File(workDir, "NexoTransV_${current.id}.mp4")
             updateProgress(
                 projectId,
-                PipelineProgress(PipelinePhase.AUDIO_MIX_REMUX, 1, 2, 0.65f, "Fast Remux", "Đang đóng gói video (giữ nguyên video track)..."),
+                PipelineProgress(
+                    phase = PipelinePhase.AUDIO_MIX_REMUX,
+                    completedItems = 1,
+                    totalItems = 2,
+                    fraction = 0.65f,
+                    backendLabel = "Fast Remux",
+                    message = "Đang đóng gói video (giữ nguyên video track)...",
+                    currentSourceSnippet = current.title,
+                    currentTargetSnippet = "Đang ghép luồng video + âm thanh mới vào MP4...",
+                    recentLogs = phase2Logs.toList(),
+                    startedAtEpochMs = phase2StartedAtMs,
+                ),
             )
             mediaProcessor.remuxVideoWithAudio(
                 videoUriString = current.sourceUriString,
@@ -1126,12 +1311,16 @@ class DefaultDubbingRepository(
                 updateProgress(
                     projectId,
                     PipelineProgress(
-                        PipelinePhase.AUDIO_MIX_REMUX,
-                        1,
-                        2,
-                        0.5f + remuxFrac * 0.5f,
-                        "Fast Remux",
-                        "Đang xuất video...",
+                        phase = PipelinePhase.AUDIO_MIX_REMUX,
+                        completedItems = 1,
+                        totalItems = 2,
+                        fraction = 0.5f + remuxFrac * 0.5f,
+                        backendLabel = "Fast Remux",
+                        message = "Đang xuất video...",
+                        currentSourceSnippet = current.title,
+                        currentTargetSnippet = "Đóng gói MP4 (${(remuxFrac * 100f).toInt()}%)...",
+                        recentLogs = phase2Logs.toList(),
+                        startedAtEpochMs = phase2StartedAtMs,
                     ),
                 )
             }.getOrElse { err ->

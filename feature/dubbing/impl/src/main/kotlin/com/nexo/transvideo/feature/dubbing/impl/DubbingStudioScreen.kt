@@ -71,7 +71,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -111,6 +113,7 @@ fun DubbingStudioScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var askedNotificationThisSession by remember { mutableStateOf(false) }
     var pendingPipelineEvent by remember { mutableStateOf<DubbingStudioUiEvent?>(null) }
 
@@ -286,6 +289,9 @@ fun DubbingStudioScreen(
                     shareLocalFile(context, effect.path, effect.mimeType, context.getString(effect.chooserTitleResId))
                 }
                 DubbingStudioEffect.OpenModelsManager -> onOpenModelsManager()
+                DubbingStudioEffect.TriggerHaptic -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
             }
         }
     }
@@ -324,6 +330,16 @@ fun DubbingStudioScreen(
                         onShareVideo = { viewModel.onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
                         onShareSrt = { viewModel.onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
                     )
+
+                    if (state.completionSummary != null && state.progress == null) {
+                        CompletionSummaryBanner(
+                            summary = state.completionSummary!!,
+                            onJumpToReview = { viewModel.onEvent(DubbingStudioUiEvent.JumpToFirstReviewSegment) },
+                            onPreviewNow = { viewModel.onEvent(DubbingStudioUiEvent.PreviewDubbedNow) },
+                            onSaveGallery = { viewModel.onEvent(DubbingStudioUiEvent.ExportToGallery) },
+                            onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.DismissCompletionSummary) },
+                        )
+                    }
 
                     Row(
                         modifier = Modifier
@@ -378,16 +394,28 @@ fun DubbingStudioScreen(
                 }
 
                 state.progress?.let { progress ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ProcessingOverlay(
+                    if (state.isProgressMinimized) {
+                        DockedProcessingBanner(
                             progress = progress,
+                            onExpand = { viewModel.onEvent(DubbingStudioUiEvent.ToggleProgressMinimized) },
                             onCancel = { viewModel.onEvent(DubbingStudioUiEvent.CancelPipeline) },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.58f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ProcessingOverlay(
+                                progress = progress,
+                                onMinimize = { viewModel.onEvent(DubbingStudioUiEvent.ToggleProgressMinimized) },
+                                onCancel = { viewModel.onEvent(DubbingStudioUiEvent.CancelPipeline) },
+                            )
+                        }
                     }
                 }
 

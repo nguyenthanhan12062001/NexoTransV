@@ -10,6 +10,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.PipelinePhase
+import com.nexo.transvideo.core.model.PipelineProgress
+import com.nexo.transvideo.core.model.ProgressLogItem
 import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
@@ -105,5 +108,106 @@ class DubbingStudioRobolectricTest {
             "Trí tuệ nhân tạo",
             dubbingRepo.projects.value.first().glossary.firstOrNull()?.targetTerm,
         )
+    }
+
+    @Test
+    fun `live processing overlay shows active sentence, minimizes to banner, and reveals completion summary`() {
+        val reviewProject = DubbingProject(
+            id = "p_live",
+            title = "Live_Progress_Clip",
+            sourceUriString = "",
+            sourceLanguage = SourceLanguage.CHINESE,
+            durationMs = 20_000L,
+            stage = ProjectStage.REVIEW_READY,
+            segments = listOf(
+                DubSegment(
+                    id = "seg_0",
+                    index = 0,
+                    startMs = 500L,
+                    endMs = 3_000L,
+                    sourceText = "大家好",
+                    translatedText = "Chào mọi người",
+                    speakerLabel = "SPK_0",
+                ),
+                DubSegment(
+                    id = "seg_1",
+                    index = 1,
+                    startMs = 3_500L,
+                    endMs = 6_000L,
+                    sourceText = "今天天气很好",
+                    translatedText = "Hôm nay thời tiết rất đẹp nhé bạn",
+                    speakerLabel = "SPK_1",
+                    needsReview = true,
+                    qualityNote = "Hơi dài",
+                ),
+            ),
+        )
+        val dubbingRepo = FakeDubbingRepository(listOf(reviewProject))
+        val modelRepo = FakeModelCatalogRepository(ready = true)
+        val vm = DubbingStudioViewModel("p_live", dubbingRepo, modelRepo)
+
+        composeRule.setContent {
+            MaterialTheme {
+                DubbingStudioScreen(
+                    viewModel = vm,
+                    onBack = {},
+                    onOpenModelsManager = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Emit active translation progress with current sentence + live feed log
+        dubbingRepo.setProgress(
+            PipelineProgress(
+                phase = PipelinePhase.TRANSLATE,
+                completedItems = 3,
+                totalItems = 10,
+                fraction = 0.65f,
+                backendLabel = "Vulkan + CPU",
+                message = "Đang dịch AI câu 4–10 / 10...",
+                currentSourceSnippet = "你吃饭了吗？",
+                currentTargetSnippet = "Bạn ăn cơm chưa?",
+                recentLogs = listOf(
+                    ProgressLogItem(
+                        title = "Câu #3 • 00:08",
+                        detail = "Chúng ta bắt đầu ngay thôi",
+                        badge = "✓",
+                    ),
+                ),
+                startedAtEpochMs = System.currentTimeMillis() - 5_000L,
+            )
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("processing_overlay").assertIsDisplayed()
+        composeRule.onNodeWithText("AI Translate").assertIsDisplayed()
+        composeRule.onNodeWithText("65%").assertIsDisplayed()
+        composeRule.onNodeWithText("你吃饭了吗？").assertIsDisplayed()
+        composeRule.onNodeWithText("Bạn ăn cơm chưa?").assertIsDisplayed()
+        composeRule.onNodeWithText("Câu #3 • 00:08").assertIsDisplayed()
+
+        // Minimize to docked banner so timeline remains visible
+        composeRule.onNodeWithTag("minimize_processing_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("processing_overlay").assertDoesNotExist()
+        composeRule.onNodeWithTag("docked_processing_banner").assertIsDisplayed()
+
+        // Expand back
+        composeRule.onNodeWithTag("expand_processing_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("processing_overlay").assertIsDisplayed()
+
+        // Finish progress and trigger Phase 1 analyze completion summary
+        dubbingRepo.setProgress(null)
+        vm.onEvent(DubbingStudioUiEvent.StartPhase1Analyze)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("completion_summary_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary_jump_review_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("completion_summary_banner").assertDoesNotExist()
+        assertEquals("seg_1", vm.uiState.value.selectedSegmentId)
     }
 }

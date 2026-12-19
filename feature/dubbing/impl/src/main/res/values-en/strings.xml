@@ -181,4 +181,31 @@
     <string name="dubbing_err_export">Audio mixing or MP4 export failed.</string>
     <string name="dubbing_err_storage">Device storage read/write error.</string>
     <string name="dubbing_err_cancelled">Task cancelled.</string>
+
+    <!-- Live Processing & Completion Summary -->
+    <string name="dubbing_step_p1_extract">Audio</string>
+    <string name="dubbing_step_p1_asr">Speech</string>
+    <string name="dubbing_step_p1_translate">AI Translate</string>
+    <string name="dubbing_step_p1_done">Ready</string>
+    <string name="dubbing_step_p2_prepare">Prepare</string>
+    <string name="dubbing_step_p2_tts">VI Voice</string>
+    <string name="dubbing_step_p2_align">Timing</string>
+    <string name="dubbing_step_p2_mux">Export MP4</string>
+    <string name="dubbing_progress_current_line">Current active sentence</string>
+    <string name="dubbing_progress_live_feed">Live processing feed</string>
+    <string name="dubbing_progress_waiting_feed">Initializing offline engine, sentence-by-sentence logs will appear here...</string>
+    <string name="dubbing_progress_elapsed">Elapsed: %1$s</string>
+    <string name="dubbing_progress_eta">Est. left: %1$s</string>
+    <string name="dubbing_progress_minimize">Minimize</string>
+    <string name="dubbing_progress_minimize_cd">Minimize progress card to inspect timeline</string>
+    <string name="dubbing_progress_expand_cd">Expand progress card</string>
+    <string name="dubbing_progress_done_count">%1$d / %2$d</string>
+    <string name="dubbing_summary_phase1_title">Analysis &amp; translation complete</string>
+    <string name="dubbing_summary_phase1_stats">%1$d lines • %2$d speakers • %3$d to review</string>
+    <string name="dubbing_summary_jump_review">Go to review line</string>
+    <string name="dubbing_summary_phase2_title">Dubbing &amp; MP4 export complete</string>
+    <string name="dubbing_summary_phase2_stats">%1$d dubbed • %2$d fit timing • %3$d sped up</string>
+    <string name="dubbing_summary_preview_now">Preview now</string>
+    <string name="dubbing_summary_save_gallery">Save to Gallery</string>
+    <string name="dubbing_summary_dismiss_cd">Dismiss summary</string>
 </resources>
