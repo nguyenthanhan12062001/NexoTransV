@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "workflowVersion": "1.0.7",
+  "workflowVersion": "1.0.8",
   "tagPrefix": "workflow-v",
   "changeType": "patch",
   "description": "Independent lifecycle manifest for NexoTransV GitHub Actions workflows and CI/CD automation.",
@@ -81,6 +81,13 @@
       "changeType": "patch",
       "date": "2026-12-18",
       "summary": "Add actions/cache for ~/.cache/nexo-cmake-deps in _reusable-android-build.yml paired with retry/timeout CMake dependency caching."
+    },
+    {
+      "workflowVersion": "1.0.8",
+      "tag": "workflow-v1.0.8",
+      "changeType": "patch",
+      "date": "2026-12-19",
+      "summary": "Cache ~/.m2/repository/org/robolectric and pre-fetch android-all-instrumented-16-robolectric-13921718-i7 with SHA-512 verification and curl retries via .github/scripts/prefetch_robolectric.sh in ci.yml, release-beta.yml, and release-stable.yml."
     }
   ]
 }

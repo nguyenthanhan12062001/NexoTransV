@@ -38,6 +38,17 @@ jobs:
       - name: Strict Git version validation (Beta)
         run: ./gradlew validateVersionManifest -PreleaseChannel=beta -PallowPendingTag=true --no-daemon
 
+      - name: Cache Robolectric runtime artifacts
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-m2-${{ hashFiles('gradle/libs.versions.toml') }}-16-13921718-i7
+          restore-keys: |
+            robolectric-m2-
+
+      - name: Pre-fetch Robolectric Android SDK 36 runtime JAR
+        run: bash .github/scripts/prefetch_robolectric.sh
+
       - name: Run unit & Robolectric tests
         run: ./gradlew testDebugUnitTest --no-daemon
 
