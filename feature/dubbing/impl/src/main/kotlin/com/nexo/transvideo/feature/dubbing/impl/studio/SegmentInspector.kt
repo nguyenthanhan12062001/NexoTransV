@@ -1,5 +1,6 @@
 package com.nexo.transvideo.feature.dubbing.impl.studio
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,16 +26,25 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MergeType
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -68,12 +78,11 @@ import androidx.compose.ui.unit.sp
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.DurationFitStatus
-import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.speech.TtsVoiceCatalog
 import com.nexo.transvideo.core.ui.components.FitMeter
 import com.nexo.transvideo.core.ui.components.NexoCard
 import com.nexo.transvideo.core.ui.components.NexoChip
 import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
-import com.nexo.transvideo.core.ui.components.NexoTonalButton
 import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.core.ui.theme.NexoTheme
 import com.nexo.transvideo.core.ui.theme.computeFitPercent
@@ -114,13 +123,6 @@ internal fun SegmentInspector(
                     onAnalyze = onAnalyze,
                 )
             }
-            state.isSpeedPanelOpen -> {
-                SpeedInspectorPanel(
-                    segment = state.activePlayheadSegment,
-                    maxSpeedCap = project.audioConfig.maxSpeedCap,
-                    onSetSpeed = onSetSegmentSpeed,
-                )
-            }
             state.inspectorTab == InspectorTab.ALL_SEGMENTS -> {
                 AllSegmentsList(
                     segments = project.segments,
@@ -143,6 +145,7 @@ internal fun SegmentInspector(
                         onOpenEditSheet = { onOpenEditSheet(active) },
                         onSaveInlineEdit = { newText -> onSaveInlineEdit(active, newText) },
                         onUpdateSpeaker = { label -> onUpdateSpeaker(active, label) },
+                        onSetSpeed = { speed -> onSetSegmentSpeed(active, speed) },
                         onAudition = { onAudition(active) },
                         onMergeWithNext = { onMergeWithNext(active) },
                         onToggleMute = { onToggleMute(active) },
@@ -202,6 +205,7 @@ private fun SelectedSegmentDetail(
     onOpenEditSheet: () -> Unit,
     onSaveInlineEdit: (String) -> Unit,
     onUpdateSpeaker: (String) -> Unit,
+    onSetSpeed: (Float?) -> Unit,
     onAudition: () -> Unit,
     onMergeWithNext: () -> Unit,
     onToggleMute: () -> Unit,
@@ -213,6 +217,12 @@ private fun SelectedSegmentDetail(
     var draftText by remember(segment.id) { mutableStateOf(segment.translatedText) }
     var isFocused by remember(segment.id) { mutableStateOf(false) }
     var speakerMenuOpen by remember { mutableStateOf(false) }
+    var speedExpanded by remember(segment.id) { mutableStateOf(false) }
+    val safeMaxSpeed = project.audioConfig.maxSpeedCap.coerceIn(1.0f, 1.55f)
+    var sliderSpeed by remember(segment.id, segment.speedOverride, safeMaxSpeed) {
+        mutableFloatStateOf((segment.speedOverride ?: 1.0f).coerceIn(0.8f, safeMaxSpeed))
+    }
+
     val commitTracker = remember(segment.id) { InlineCommitTracker(segment.translatedText.trim()) }
     val latestDraft by rememberUpdatedState(draftText)
     val latestOnSave by rememberUpdatedState(onSaveInlineEdit)
@@ -255,12 +265,12 @@ private fun SelectedSegmentDetail(
             else segment.speakerLabel
         }
     val effectiveEngine = activeProfile?.ttsEngineKind ?: project.audioConfig.ttsEngineKind
+    val effectivePackId = activeProfile?.ttsPackId ?: project.audioConfig.ttsPackId
     val effectiveVoiceId = activeProfile?.speakerId ?: project.audioConfig.speakerId
-    val voiceLabel = stringResource(
-        if (effectiveEngine == TtsEngineKind.VIENEU_TURBO) R.string.dubbing_inspector_voice_vieneu
-        else R.string.dubbing_inspector_voice_piper,
-        effectiveVoiceId,
-    )
+    val effectiveVoiceKey = activeProfile?.voiceKey ?: project.audioConfig.voiceKey
+    val voiceLabel = remember(effectiveEngine, effectivePackId, effectiveVoiceId, effectiveVoiceKey) {
+        TtsVoiceCatalog.resolveDisplayLabel(effectiveEngine, effectivePackId, effectiveVoiceId, effectiveVoiceKey)
+    }
 
     Column(
         modifier = Modifier
@@ -272,7 +282,7 @@ private fun SelectedSegmentDetail(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 7.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
         ) {
             // Header row: line title + status chip
             Row(
@@ -314,7 +324,7 @@ private fun SelectedSegmentDetail(
                 )
             }
 
-            // Inline editable translation box + expand button to full edit sheet
+            // Inline editable translation box + expand button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -495,158 +505,143 @@ private fun SelectedSegmentDetail(
                     )
                 }
             }
+
+            // Inline expandable speed override
+            AnimatedVisibility(visible = speedExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(NexoShapes.Control)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dubbing_speed_value, sliderSpeed),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        TextButton(
+                            onClick = {
+                                sliderSpeed = 1.0f
+                                onSetSpeed(null)
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("segment_speed_auto_button"),
+                        ) {
+                            Text(stringResource(R.string.dubbing_speed_auto), fontSize = 11.sp)
+                        }
+                    }
+                    Slider(
+                        value = sliderSpeed,
+                        onValueChange = { sliderSpeed = it },
+                        valueRange = 0.8f..safeMaxSpeed,
+                        onValueChangeFinished = { onSetSpeed(sliderSpeed) },
+                        modifier = Modifier.testTag("segment_speed_slider"),
+                    )
+                }
+            }
         }
 
-        // Bottom 3 equal 48dp action buttons
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            NexoPrimaryFillButton(
-                onClick = onAudition,
-                loading = isAuditioning,
-                enabled = !isAuditioning && segment.translatedText.isNotBlank(),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("inspector_audition_button"),
-            ) {
-                Text(
-                    text = stringResource(R.string.dubbing_dialog_audition),
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
 
-            if (canMergeWithNext) {
-                NexoTonalButton(
-                    onClick = onMergeWithNext,
-                    shape = NexoShapes.Control,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("inspector_merge_button"),
+        // Compact icon action bar (48dp min touch targets, low visual footprint)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onAudition,
+                    enabled = !isAuditioning && segment.translatedText.isNotBlank(),
+                    modifier = Modifier.testTag("inspector_audition_button"),
                 ) {
-                    Text(
-                        text = stringResource(R.string.dubbing_dialog_merge),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    if (isAuditioning) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = stringResource(R.string.dubbing_dialog_audition),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                if (canMergeWithNext) {
+                    IconButton(
+                        onClick = onMergeWithNext,
+                        modifier = Modifier.testTag("inspector_merge_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.MergeType,
+                            contentDescription = stringResource(R.string.dubbing_dialog_merge),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onToggleMute,
+                    modifier = Modifier.testTag("inspector_mute_button"),
+                ) {
+                    Icon(
+                        imageVector = if (segment.isMuted) Icons.AutoMirrored.Filled.VolumeOff
+                        else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = stringResource(
+                            if (segment.isMuted) R.string.dubbing_inspector_unmute
+                            else R.string.dubbing_inspector_mute
+                        ),
+                        tint = if (segment.isMuted) palette.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }
 
-            NexoTonalButton(
-                onClick = onToggleMute,
-                shape = NexoShapes.Control,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+            // Compact inline speed toggle button
+            Surface(
+                shape = NexoShapes.Pill,
+                color = if (speedExpanded || segment.speedOverride != null) palette.activeChip.container
+                else MaterialTheme.colorScheme.surfaceContainerHighest,
                 modifier = Modifier
-                    .weight(1f)
-                    .testTag("inspector_mute_button"),
+                    .minimumInteractiveComponentSize()
+                    .clip(NexoShapes.Pill)
+                    .clickable { speedExpanded = !speedExpanded }
+                    .testTag("studio_speed_tool_button"),
             ) {
-                Text(
-                    text = stringResource(
-                        if (segment.isMuted) R.string.dubbing_inspector_unmute
-                        else R.string.dubbing_inspector_mute
-                    ),
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Speed,
+                        contentDescription = null,
+                        tint = if (speedExpanded || segment.speedOverride != null) palette.activeChip.content
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = segment.speedOverride?.let { String.format(java.util.Locale.US, "%.2f×", it) }
+                            ?: stringResource(R.string.dubbing_speed_auto),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                        color = if (speedExpanded || segment.speedOverride != null) palette.activeChip.content
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun SpeedInspectorPanel(
-    segment: DubSegment?,
-    maxSpeedCap: Float,
-    onSetSpeed: (DubSegment, Float?) -> Unit,
-) {
-    if (segment == null) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = stringResource(R.string.dubbing_speed_empty),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-    val safeMax = maxSpeedCap.coerceIn(1.0f, 1.55f)
-    var sliderVal by remember(segment.id, segment.speedOverride, safeMax) {
-        mutableFloatStateOf((segment.speedOverride ?: 1.0f).coerceIn(0.8f, safeMax))
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.dubbing_speed_title, segment.index + 1),
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = stringResource(R.string.dubbing_speed_value, sliderVal),
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Slider(
-            value = sliderVal,
-            onValueChange = { sliderVal = it },
-            valueRange = 0.8f..safeMax,
-            onValueChangeFinished = { onSetSpeed(segment, sliderVal) },
-            modifier = Modifier.testTag("segment_speed_slider"),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            NexoTonalButton(
-                onClick = {
-                    sliderVal = 1.0f
-                    onSetSpeed(segment, null)
-                },
-                shape = NexoShapes.Control,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("segment_speed_auto_button"),
-            ) {
-                Text(stringResource(R.string.dubbing_speed_auto), fontSize = 12.sp)
-            }
-            NexoPrimaryFillButton(
-                onClick = { onSetSpeed(segment, sliderVal) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("segment_speed_apply_button"),
-            ) {
-                Text(stringResource(R.string.dubbing_apply), fontSize = 12.sp)
-            }
-        }
-        Text(
-            text = stringResource(R.string.dubbing_speed_note),
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -658,62 +653,103 @@ private fun AllSegmentsList(
     onSelectSegment: (DubSegment) -> Unit,
 ) {
     val palette = NexoTheme.colors
-    LazyColumn(
+    var reviewOnly by remember { mutableStateOf(false) }
+    val reviewCount = remember(segments) { segments.count { it.needsReview } }
+    val displayed = remember(segments, reviewOnly) {
+        if (reviewOnly) segments.filter { it.needsReview } else segments
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .fillMaxHeight()
-            .testTag("inspector_all_list"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .fillMaxHeight(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items(segments, key = { it.id }) { seg ->
-            val visual = resolveSegmentVisualStyle(seg, palette)
-            val isActive = seg.id == selectedSegmentId || playheadMs in seg.startMs..seg.endMs
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (isActive) MaterialTheme.colorScheme.surfaceContainerHigh
-                        else MaterialTheme.colorScheme.surfaceContainer
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = !reviewOnly,
+                onClick = { reviewOnly = false },
+                label = {
+                    Text(
+                        stringResource(R.string.dubbing_filter_all, segments.size),
+                        style = MaterialTheme.typography.labelSmall,
                     )
-                    .clickable { onSelectSegment(seg) }
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
+                },
+                modifier = Modifier.testTag("inspector_filter_all"),
+            )
+            FilterChip(
+                selected = reviewOnly,
+                onClick = { reviewOnly = true },
+                label = {
+                    Text(
+                        stringResource(R.string.dubbing_filter_review, reviewCount),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                },
+                modifier = Modifier.testTag("inspector_filter_review"),
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .testTag("inspector_all_list"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items(displayed, key = { it.id }) { seg ->
+                val visual = resolveSegmentVisualStyle(seg, palette)
+                val isActive = seg.id == selectedSegmentId || playheadMs in seg.startMs..seg.endMs
+                Row(
                     modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(visual.clipColor),
-                )
-                Text(
-                    text = "#${seg.index + 1}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = seg.translatedText.ifBlank { seg.sourceText },
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (seg.needsReview) {
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (isActive) MaterialTheme.colorScheme.surfaceContainerHigh
+                            else MaterialTheme.colorScheme.surfaceContainer
+                        )
+                        .clickable { onSelectSegment(seg) }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
-                            .background(palette.tight),
+                            .background(visual.clipColor),
+                    )
+                    Text(
+                        text = "#${seg.index + 1}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = seg.translatedText.ifBlank { seg.sourceText },
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (seg.needsReview) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(palette.tight),
+                        )
+                    }
+                    Text(
+                        text = String.format(java.util.Locale.US, "%.1fs", seg.durationMs / 1000f),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(
-                    text = String.format(java.util.Locale.US, "%.1fs", seg.durationMs / 1000f),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }

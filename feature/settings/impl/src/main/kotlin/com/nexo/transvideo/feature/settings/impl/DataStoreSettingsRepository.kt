@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.nexo.transvideo.core.common.DispatcherProvider
@@ -84,6 +85,20 @@ class DataStoreSettingsRepository(
         dataStore.edit { prefs -> prefs[KEY_TTS_ENGINE] = engine.name }
     }
 
+    override suspend fun setDefaultTtsSelection(
+        engine: TtsEngineKind,
+        packId: String?,
+        speakerId: Int,
+        voiceKey: String?,
+    ) {
+        dataStore.edit { prefs ->
+            prefs[KEY_TTS_ENGINE] = engine.name
+            if (packId.isNullOrBlank()) prefs.remove(KEY_TTS_PACK_ID) else prefs[KEY_TTS_PACK_ID] = packId
+            prefs[KEY_TTS_SPEAKER_ID] = speakerId
+            if (voiceKey.isNullOrBlank()) prefs.remove(KEY_TTS_VOICE_KEY) else prefs[KEY_TTS_VOICE_KEY] = voiceKey
+        }
+    }
+
     override suspend fun setUseGpuIfAvailable(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[KEY_USE_GPU] = enabled }
     }
@@ -94,6 +109,10 @@ class DataStoreSettingsRepository(
 
     override suspend fun setExportSrt(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[KEY_EXPORT_SRT] = enabled }
+    }
+
+    override suspend fun setExportSrtBilingual(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_EXPORT_SRT_BILINGUAL] = enabled }
     }
 
     override suspend fun setMaxSpeedCap(speedCap: Float) {
@@ -146,9 +165,13 @@ class DataStoreSettingsRepository(
             defaultSourceLanguage = lang,
             defaultAudioConfig = defaults.copy(
                 ttsEngineKind = tts,
+                ttsPackId = this[KEY_TTS_PACK_ID],
+                speakerId = this[KEY_TTS_SPEAKER_ID] ?: defaults.speakerId,
+                voiceKey = this[KEY_TTS_VOICE_KEY],
                 useGpuIfAvailable = this[KEY_USE_GPU] ?: defaults.useGpuIfAvailable,
                 autoDucking = this[KEY_AUTO_DUCKING] ?: defaults.autoDucking,
                 exportSrt = this[KEY_EXPORT_SRT] ?: defaults.exportSrt,
+                exportSrtBilingual = this[KEY_EXPORT_SRT_BILINGUAL] ?: defaults.exportSrtBilingual,
                 maxSpeedCap = this[KEY_MAX_SPEED_CAP] ?: defaults.maxSpeedCap,
             ),
         )
@@ -159,9 +182,13 @@ class DataStoreSettingsRepository(
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language_mode")
         private val KEY_SOURCE_LANG = stringPreferencesKey("default_source_language")
         private val KEY_TTS_ENGINE = stringPreferencesKey("default_tts_engine")
+        private val KEY_TTS_PACK_ID = stringPreferencesKey("default_tts_pack_id")
+        private val KEY_TTS_SPEAKER_ID = intPreferencesKey("default_tts_speaker_id")
+        private val KEY_TTS_VOICE_KEY = stringPreferencesKey("default_tts_voice_key")
         private val KEY_USE_GPU = booleanPreferencesKey("default_use_gpu")
         private val KEY_AUTO_DUCKING = booleanPreferencesKey("default_auto_ducking")
         private val KEY_EXPORT_SRT = booleanPreferencesKey("default_export_srt")
+        private val KEY_EXPORT_SRT_BILINGUAL = booleanPreferencesKey("default_export_srt_bilingual")
         private val KEY_MAX_SPEED_CAP = floatPreferencesKey("default_max_speed_cap")
     }
 }

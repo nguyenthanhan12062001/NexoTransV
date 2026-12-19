@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.nexo.transvideo.core.model.ModelReadiness
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.feature.settings.api.AppAboutInfo
@@ -43,16 +44,32 @@ class SettingsScreenRobolectricTest {
             ),
         )
         var navigatedBack = false
+        var openedModels = false
 
         composeRule.setContent {
             MaterialTheme {
                 SettingsScreen(
                     viewModel = vm,
                     onBack = { navigatedBack = true },
+                    modelReadiness = ModelReadiness(
+                        vadReady = true,
+                        asrReady = true,
+                        translationReady = false,
+                        ttsReady = true,
+                    ),
+                    onManageModels = { openedModels = true },
                 )
             }
         }
         composeRule.waitForIdle()
+
+        // Models Hub button moved from Home to Settings
+        composeRule.onNodeWithTag("settings_manage_models_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedModels)
 
         // Switch theme modes: Light -> Dark -> System
         composeRule.onNodeWithTag("theme_mode_light").performScrollTo().performClick()
@@ -70,6 +87,15 @@ class SettingsScreenRobolectricTest {
         // Verify About card displays author Nguyen Thanh An & app description
         composeRule.onNodeWithTag("settings_about_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Tác giả: Nguyen Thanh An").assertIsDisplayed()
+
+        // Verify default source language and bilingual SRT switch
+        composeRule.onNodeWithTag("settings_lang_en").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(SourceLanguage.ENGLISH, repo.settings.value.defaultSourceLanguage)
+
+        composeRule.onNodeWithTag("settings_switch_srt_bilingual").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(repo.settings.value.defaultAudioConfig.exportSrtBilingual)
 
         // Verify default TTS preference switch
         composeRule.onNodeWithTag("settings_tts_vieneu_turbo").performScrollTo().performClick()
@@ -114,6 +140,10 @@ class SettingsScreenRobolectricTest {
 
         override suspend fun setExportSrt(enabled: Boolean) {
             settings.update { it.copy(defaultAudioConfig = it.defaultAudioConfig.copy(exportSrt = enabled)) }
+        }
+
+        override suspend fun setExportSrtBilingual(enabled: Boolean) {
+            settings.update { it.copy(defaultAudioConfig = it.defaultAudioConfig.copy(exportSrtBilingual = enabled)) }
         }
 
         override suspend fun setMaxSpeedCap(speedCap: Float) {

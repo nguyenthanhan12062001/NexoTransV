@@ -62,4 +62,11 @@
     <string name="settings_src_ja">Tiếng Nhật</string>
     <string name="settings_src_ko">Tiếng Hàn</string>
     <string name="settings_src_th">Tiếng Thái</string>
+
+    <string name="settings_models_title">Kho mô hình AI ngoại tuyến</string>
+    <string name="settings_models_ready">Đã sẵn sàng đầy đủ (VAD, ASR, LLM, TTS)</string>
+    <string name="settings_models_missing">Còn thiếu: %1$s</string>
+    <string name="settings_models_manage">Quản lý &amp; tải mô hình</string>
+    <string name="settings_srt_bilingual_title">Phụ đề .SRT song ngữ mặc định</string>
+    <string name="settings_srt_bilingual_subtitle">Kèm cả lời thoại gốc phía trên bản dịch Tiếng Việt.</string>
 </resources>

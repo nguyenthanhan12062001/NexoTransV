@@ -275,4 +275,72 @@
     <string name="dubbing_audio_group_voice">Voice</string>
     <string name="dubbing_audio_group_mix">Mixing</string>
     <string name="dubbing_audio_group_export">Export</string>
+
+    <!-- Studio Redesign, Voice Picker, Dictionaries, OCR & SRT Export -->
+    <string name="dubbing_rail_collapse_cd">Collapse tool rail</string>
+    <string name="dubbing_rail_expand_cd">Expand tool rail</string>
+    <string name="dubbing_rail_voice_dict">Voices</string>
+    <string name="dubbing_rail_audio_ai">Audio</string>
+    <string name="dubbing_rail_sub_export">Export</string>
+
+    <string name="dubbing_filter_all">All (%1$d)</string>
+    <string name="dubbing_filter_review">Review (%1$d)</string>
+    <string name="dubbing_speed_chip_auto">Speed: Auto</string>
+    <string name="dubbing_speed_chip_value">Speed: %1$.2f×</string>
+
+    <string name="dubbing_voice_picker_title">Choose Voice</string>
+    <string name="dubbing_voice_search_hint">Search name or ID...</string>
+    <string name="dubbing_voice_filter_all">All</string>
+    <string name="dubbing_voice_filter_male">Male</string>
+    <string name="dubbing_voice_filter_female">Female</string>
+    <string name="dubbing_voice_region_north">North</string>
+    <string name="dubbing_voice_region_central">Central</string>
+    <string name="dubbing_voice_region_south">South</string>
+    <string name="dubbing_voice_more_banner">Download more models to unlock VIVOS (65 voices) &amp; VieNeu (25 voices).</string>
+    <string name="dubbing_voice_manage_models">Model Hub</string>
+    <string name="dubbing_voice_none_installed">No Vietnamese TTS voice model installed yet.</string>
+    <string name="dubbing_voice_empty_filter">No matching voices found.</string>
+    <string name="dubbing_voice_default_section">Project default voice</string>
+
+    <string name="dubbing_vd_title">Voices &amp; Dictionaries</string>
+    <string name="dubbing_vd_tab_default">Default</string>
+    <string name="dubbing_vd_tab_speakers">Speakers</string>
+    <string name="dubbing_vd_tab_glossary">Glossary</string>
+    <string name="dubbing_vd_tab_pron">TTS Dict</string>
+
+    <string name="dubbing_dict_import">Import JSON</string>
+    <string name="dubbing_dict_export">Export JSON</string>
+    <string name="dubbing_dict_import_mode_title">Choose import mode</string>
+    <string name="dubbing_dict_import_mode_desc">Detected %1$d %2$s entries. Merge with or replace existing entries?</string>
+    <string name="dubbing_dict_type_pron">TTS pronunciation</string>
+    <string name="dubbing_dict_type_glossary">translation glossary</string>
+    <string name="dubbing_dict_merge">Merge</string>
+    <string name="dubbing_dict_replace">Replace</string>
+    <string name="dubbing_dict_pron_section">TTS pronunciation dictionary (applied before speech)</string>
+    <string name="dubbing_dict_pron_empty">No pronunciation rules yet. Import JSON or add abbreviations (e.g. API → ay pee eye).</string>
+    <string name="dubbing_dict_pron_source">Source word (e.g. AI, API)</string>
+    <string name="dubbing_dict_pron_replacement">Spoken replacement</string>
+    <string name="dubbing_dict_pron_case">Case sensitive</string>
+    <string name="dubbing_msg_dict_imported">Imported %1$d dictionary entries.</string>
+    <string name="dubbing_msg_dict_exported">Dictionary JSON exported.</string>
+    <string name="dubbing_msg_dict_err">Invalid dictionary JSON file.</string>
+    <string name="dubbing_msg_pron_saved">TTS pronunciation dictionary saved.</string>
+
+    <string name="dubbing_audio_ai_title">Audio &amp; AI Options</string>
+    <string name="dubbing_audio_group_ai">AI &amp; Detection</string>
+    <string name="dubbing_audio_ocr_title">Hardcoded subtitle OCR</string>
+    <string name="dubbing_audio_ocr_ready">Uses installed PaddleOCR v4 model</string>
+    <string name="dubbing_audio_ocr_missing">Model ocr-paddle-v4-zh not installed</string>
+    <string name="dubbing_audio_ocr_download">Get PaddleOCR</string>
+
+    <string name="dubbing_sub_export_title">Subtitles &amp; Export</string>
+    <string name="dubbing_sub_lane_toggle">Show subtitle lane on timeline</string>
+    <string name="dubbing_sub_srt_bilingual">Export bilingual subtitles (Source + VI)</string>
+    <string name="dubbing_sub_burnin_note">Hardcoded subtitle burn-in onto video frames is planned for a future release (see beta.md).</string>
+    <string name="dubbing_export_save_video">Save Video to Gallery</string>
+    <string name="dubbing_export_save_srt">Export .SRT Only</string>
+    <string name="dubbing_export_share_video">Share Video</string>
+    <string name="dubbing_export_share_srt">Share .SRT</string>
+    <string name="dubbing_msg_srt_exported">Saved subtitle: %1$s</string>
+    <string name="dubbing_msg_srt_export_err">Failed to export .SRT subtitle.</string>
 </resources>

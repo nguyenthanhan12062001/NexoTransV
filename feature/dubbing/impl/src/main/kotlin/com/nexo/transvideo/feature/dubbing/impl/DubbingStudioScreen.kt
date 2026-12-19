@@ -17,16 +17,23 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,12 +41,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -58,6 +67,8 @@ import com.nexo.transvideo.feature.dubbing.impl.studio.StudioToolRail
 import com.nexo.transvideo.feature.dubbing.impl.studio.StudioTopBar
 import com.nexo.transvideo.feature.dubbing.impl.studio.TransportBar
 import com.nexo.transvideo.feature.dubbing.impl.studio.VideoPreviewPane
+import com.nexo.transvideo.feature.dubbing.impl.studio.sheets.SubtitlesExportSheet
+import com.nexo.transvideo.feature.dubbing.impl.studio.sheets.VoicesAndDictSheet
 import com.nexo.transvideo.feature.dubbing.impl.studio.timeline.MultiTrackTimeline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -76,6 +87,7 @@ fun DubbingStudioScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val uiScope = rememberCoroutineScope()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var askedNotificationThisSession by remember { mutableStateOf(false) }
@@ -260,6 +272,20 @@ fun DubbingStudioScreen(
                 is DubbingStudioEffect.ShareFile -> {
                     shareLocalFile(context, effect.path, effect.mimeType, context.getString(effect.chooserTitleResId))
                 }
+                is DubbingStudioEffect.ShareGeneratedSrt -> {
+                    val outFile = withContext(Dispatchers.IO) {
+                        val dir = File(context.cacheDir, "shared_subtitles").apply { mkdirs() }
+                        val target = File(dir, effect.fileName)
+                        target.writeText(effect.content, Charsets.UTF_8)
+                        target
+                    }
+                    shareLocalFile(
+                        context = context,
+                        path = outFile.absolutePath,
+                        mimeType = "application/x-subrip",
+                        chooserTitle = context.getString(R.string.dubbing_msg_share_srt_title),
+                    )
+                }
                 DubbingStudioEffect.OpenModelsManager -> onOpenModelsManager()
                 DubbingStudioEffect.TriggerHaptic -> {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -277,7 +303,7 @@ fun DubbingStudioScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+                .windowInsetsPadding(WindowInsets.displayCutout),
         ) {
             if (project == null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -293,14 +319,15 @@ fun DubbingStudioScreen(
                 Row(modifier = Modifier.fillMaxSize()) {
                     StudioToolRail(
                         inspectorTab = state.inspectorTab,
-                        isSpeedPanelOpen = state.isSpeedPanelOpen,
-                        isSubtitleLaneVisible = state.isSubtitleLaneVisible,
-                        isSpeakerSheetOpen = state.isSpeakerGlossaryOpen,
-                        isAudioSheetOpen = state.isAudioSettingsOpen,
+                        activeSheet = state.activeSheet,
+                        isCollapsed = state.isRailCollapsed,
                         enabled = state.progress == null,
+                        onToggleCollapse = {
+                            viewModel.onEvent(DubbingStudioUiEvent.ToggleRailCollapsed)
+                        },
                         onToggleDialogueTab = {
-                            if (state.isSpeedPanelOpen) {
-                                viewModel.onEvent(DubbingStudioUiEvent.SetSpeedPanelOpen(false))
+                            if (state.activeSheet != null) {
+                                viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(null))
                             } else {
                                 val next = if (state.inspectorTab == InspectorTab.SELECTED_DETAIL) {
                                     InspectorTab.ALL_SEGMENTS
@@ -310,18 +337,8 @@ fun DubbingStudioScreen(
                                 viewModel.onEvent(DubbingStudioUiEvent.SelectInspectorTab(next))
                             }
                         },
-                        onOpenSpeakersGlossary = {
-                            viewModel.onEvent(DubbingStudioUiEvent.SetSpeakerGlossaryOpen(true))
-                        },
-                        onOpenAudioSettings = {
-                            viewModel.onEvent(DubbingStudioUiEvent.SetAudioSettingsOpen(true))
-                        },
-                        onToggleSubtitleLane = {
-                            userToggledSubtitleLane = true
-                            viewModel.onEvent(DubbingStudioUiEvent.ToggleSubtitleLane)
-                        },
-                        onToggleSpeedPanel = {
-                            viewModel.onEvent(DubbingStudioUiEvent.SetSpeedPanelOpen(!state.isSpeedPanelOpen))
+                        onOpenSheet = { tab ->
+                            viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(tab))
                         },
                     )
 
@@ -461,6 +478,30 @@ fun DubbingStudioScreen(
                     }
                 }
 
+                if (state.isRailCollapsed) {
+                    Surface(
+                        shape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 2.dp,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(top = 56.dp),
+                    ) {
+                        IconButton(
+                            onClick = { viewModel.onEvent(DubbingStudioUiEvent.ToggleRailCollapsed) },
+                            modifier = Modifier.testTag("studio_rail_toggle_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = stringResource(R.string.dubbing_rail_expand_cd),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+
                 // Floating Completion Summary Banner below top bar (never shifts layout)
                 state.completionSummary?.let { summary ->
                     if (state.progress == null) {
@@ -472,7 +513,11 @@ fun DubbingStudioScreen(
                             onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.DismissCompletionSummary) },
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .padding(top = 52.dp, start = 64.dp, end = 12.dp),
+                                .padding(
+                                    top = 52.dp,
+                                    start = if (state.isRailCollapsed) 12.dp else 66.dp,
+                                    end = 12.dp,
+                                ),
                         )
                     }
                 }
@@ -517,19 +562,73 @@ fun DubbingStudioScreen(
                 if (state.isAudioSettingsOpen) {
                     AudioSettingsDialog(
                         initialConfig = project.audioConfig,
-                        onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.SetAudioSettingsOpen(false)) },
+                        ocrModelInstalled = state.ocrModelInstalled,
+                        onOpenModelsManager = onOpenModelsManager,
+                        onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
                         onSave = { cfg -> viewModel.onEvent(DubbingStudioUiEvent.UpdateAudioConfig(cfg)) },
                     )
                 }
 
                 if (state.isSpeakerGlossaryOpen) {
-                    SpeakerAndGlossaryDialog(
+                    VoicesAndDictSheet(
+                        audioConfig = project.audioConfig,
+                        installedTtsPackIds = state.installedTtsPackIds,
                         knownSpeakerLabels = project.segments.map { it.speakerLabel }.distinct(),
                         initialProfiles = project.speakerProfiles,
                         initialGlossary = project.glossary,
-                        onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.SetSpeakerGlossaryOpen(false)) },
-                        onSaveSpeakerProfile = { profile -> viewModel.onEvent(DubbingStudioUiEvent.SaveSpeakerProfile(profile)) },
-                        onSaveGlossary = { entries -> viewModel.onEvent(DubbingStudioUiEvent.SaveGlossary(entries)) },
+                        initialPronunciationDict = state.pronunciationDict,
+                        onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
+                        onSelectDefaultVoice = { packId, engineKind, speakerId, voiceKey ->
+                            viewModel.onEvent(
+                                DubbingStudioUiEvent.SelectDefaultVoice(
+                                    packId = packId,
+                                    engineKind = engineKind,
+                                    speakerId = speakerId,
+                                    voiceKey = voiceKey,
+                                )
+                            )
+                        },
+                        onSaveSpeakerProfile = { profile ->
+                            viewModel.onEvent(DubbingStudioUiEvent.SaveSpeakerProfile(profile))
+                        },
+                        onSaveGlossary = { entries ->
+                            viewModel.onEvent(DubbingStudioUiEvent.SaveGlossary(entries))
+                        },
+                        onSavePronunciationDict = { entries ->
+                            viewModel.onEvent(DubbingStudioUiEvent.SavePronunciationDict(entries))
+                        },
+                        onImportDictionaryJson = { rawJson, merge ->
+                            viewModel.onEvent(DubbingStudioUiEvent.ImportDictionaryJson(rawJson, merge))
+                        },
+                        onManageModels = onOpenModelsManager,
+                        onShowMessage = { resId ->
+                            uiScope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(context.getString(resId))
+                            }
+                        },
+                    )
+                }
+
+                if (state.isSubtitlesExportOpen) {
+                    SubtitlesExportSheet(
+                        audioConfig = project.audioConfig,
+                        isSubtitleLaneVisible = state.isSubtitleLaneVisible,
+                        hasOutputVideo = !project.outputVideoPath.isNullOrBlank() &&
+                            File(project.outputVideoPath!!).exists(),
+                        hasSegments = project.segments.isNotEmpty(),
+                        onToggleSubtitleLane = {
+                            userToggledSubtitleLane = true
+                            viewModel.onEvent(DubbingStudioUiEvent.ToggleSubtitleLane)
+                        },
+                        onUpdateAudioConfig = { cfg ->
+                            viewModel.onEvent(DubbingStudioUiEvent.UpdateAudioConfig(cfg, closeSheet = false))
+                        },
+                        onSaveGallery = { viewModel.onEvent(DubbingStudioUiEvent.ExportToGallery) },
+                        onExportSrtOnly = { viewModel.onEvent(DubbingStudioUiEvent.ExportSrtToDevice()) },
+                        onShareVideo = { viewModel.onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
+                        onShareSrt = { viewModel.onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
+                        onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
                     )
                 }
             }

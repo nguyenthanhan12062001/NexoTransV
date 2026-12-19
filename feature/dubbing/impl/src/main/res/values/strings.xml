@@ -275,4 +275,72 @@
     <string name="dubbing_audio_group_voice">Giọng đọc</string>
     <string name="dubbing_audio_group_mix">Trộn âm</string>
     <string name="dubbing_audio_group_export">Xuất</string>
+
+    <!-- Studio Redesign, Voice Picker, Dictionaries, OCR & SRT Export -->
+    <string name="dubbing_rail_collapse_cd">Thu gọn thanh công cụ</string>
+    <string name="dubbing_rail_expand_cd">Mở thanh công cụ</string>
+    <string name="dubbing_rail_voice_dict">Giọng &amp; Từ</string>
+    <string name="dubbing_rail_audio_ai">Âm &amp; AI</string>
+    <string name="dubbing_rail_sub_export">Phụ đề</string>
+
+    <string name="dubbing_filter_all">Tất cả (%1$d)</string>
+    <string name="dubbing_filter_review">Cần rà (%1$d)</string>
+    <string name="dubbing_speed_chip_auto">Tốc độ: Tự động</string>
+    <string name="dubbing_speed_chip_value">Tốc độ: %1$.2f×</string>
+
+    <string name="dubbing_voice_picker_title">Chọn giọng đọc</string>
+    <string name="dubbing_voice_search_hint">Tìm theo tên hoặc số ID...</string>
+    <string name="dubbing_voice_filter_all">Tất cả</string>
+    <string name="dubbing_voice_filter_male">Nam</string>
+    <string name="dubbing_voice_filter_female">Nữ</string>
+    <string name="dubbing_voice_region_north">Bắc</string>
+    <string name="dubbing_voice_region_central">Trung</string>
+    <string name="dubbing_voice_region_south">Nam</string>
+    <string name="dubbing_voice_more_banner">Tải thêm mô hình để mở khóa VIVOS (65 giọng) &amp; VieNeu (25 giọng).</string>
+    <string name="dubbing_voice_manage_models">Kho mô hình</string>
+    <string name="dubbing_voice_none_installed">Chưa tải mô hình giọng đọc Việt nào.</string>
+    <string name="dubbing_voice_empty_filter">Không tìm thấy giọng phù hợp.</string>
+    <string name="dubbing_voice_default_section">Giọng mặc định dự án</string>
+
+    <string name="dubbing_vd_title">Giọng đọc &amp; Từ điển</string>
+    <string name="dubbing_vd_tab_default">Mặc định</string>
+    <string name="dubbing_vd_tab_speakers">Nhân vật</string>
+    <string name="dubbing_vd_tab_glossary">Dịch</string>
+    <string name="dubbing_vd_tab_pron">Phát âm</string>
+
+    <string name="dubbing_dict_import">Nhập JSON</string>
+    <string name="dubbing_dict_export">Xuất JSON</string>
+    <string name="dubbing_dict_import_mode_title">Chọn cách nhập từ điển</string>
+    <string name="dubbing_dict_import_mode_desc">Phát hiện %1$d mục %2$s. Bạn muốn gộp hay thay thế danh sách hiện tại?</string>
+    <string name="dubbing_dict_type_pron">phát âm TTS</string>
+    <string name="dubbing_dict_type_glossary">dịch thuật</string>
+    <string name="dubbing_dict_merge">Gộp</string>
+    <string name="dubbing_dict_replace">Thay thế</string>
+    <string name="dubbing_dict_pron_section">Từ điển phát âm TTS (áp dụng trước khi đọc)</string>
+    <string name="dubbing_dict_pron_empty">Chưa có quy tắc phát âm nào. Nhập JSON hoặc thêm từ viết tắt (VD: API → ây pi ai).</string>
+    <string name="dubbing_dict_pron_source">Từ gốc (VD: AI, TPHCM)</string>
+    <string name="dubbing_dict_pron_replacement">Cách đọc TTS</string>
+    <string name="dubbing_dict_pron_case">Phân biệt hoa/thường</string>
+    <string name="dubbing_msg_dict_imported">Đã nhập %1$d mục từ điển.</string>
+    <string name="dubbing_msg_dict_exported">Đã xuất tệp từ điển JSON.</string>
+    <string name="dubbing_msg_dict_err">Tệp JSON từ điển không hợp lệ.</string>
+    <string name="dubbing_msg_pron_saved">Đã lưu từ điển phát âm TTS.</string>
+
+    <string name="dubbing_audio_ai_title">Âm thanh &amp; Tùy chọn AI</string>
+    <string name="dubbing_audio_group_ai">AI &amp; Nhận diện</string>
+    <string name="dubbing_audio_ocr_title">Nhận diện phụ đề cứng (OCR)</string>
+    <string name="dubbing_audio_ocr_ready">Dùng mô hình PaddleOCR v4 đã tải</string>
+    <string name="dubbing_audio_ocr_missing">Chưa tải mô hình ocr-paddle-v4-zh</string>
+    <string name="dubbing_audio_ocr_download">Tải PaddleOCR</string>
+
+    <string name="dubbing_sub_export_title">Phụ đề &amp; Xuất bản</string>
+    <string name="dubbing_sub_lane_toggle">Hiện dòng phụ đề trên Timeline</string>
+    <string name="dubbing_sub_srt_bilingual">Xuất phụ đề song ngữ (Gốc + Việt)</string>
+    <string name="dubbing_sub_burnin_note">Đốt phụ đề cứng trực tiếp lên video đang được lên kế hoạch cho bản sau (xem beta.md).</string>
+    <string name="dubbing_export_save_video">Lưu Video vào Thư viện</string>
+    <string name="dubbing_export_save_srt">Xuất riêng tệp .SRT</string>
+    <string name="dubbing_export_share_video">Chia sẻ Video</string>
+    <string name="dubbing_export_share_srt">Chia sẻ .SRT</string>
+    <string name="dubbing_msg_srt_exported">Đã lưu phụ đề: %1$s</string>
+    <string name="dubbing_msg_srt_export_err">Không thể xuất tệp phụ đề .SRT.</string>
 </resources>

@@ -22,16 +22,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
@@ -47,6 +49,9 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -81,6 +86,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nexo.transvideo.core.model.ModelReadiness
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.ui.components.NexoBrandLogoBadge
@@ -99,6 +105,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    modelReadiness: ModelReadiness? = null,
+    onManageModels: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -148,9 +156,10 @@ fun SettingsScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(WindowInsets.displayCutout),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -445,6 +454,53 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     SettingsSectionCard(
+                        icon = Icons.Default.Download,
+                        title = stringResource(R.string.settings_models_title),
+                        cardTag = "settings_models_card",
+                    ) {
+                        val missingNames = remember(modelReadiness) {
+                            modelReadiness?.let { missingModelNames(it) }.orEmpty()
+                        }
+                        val allReady = modelReadiness?.isAllReady == true
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (modelReadiness != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(if (allReady) palette.fits else palette.tight),
+                                )
+                            }
+                            Text(
+                                text = when {
+                                    modelReadiness == null -> stringResource(R.string.settings_models_manage)
+                                    allReady -> stringResource(R.string.settings_models_ready)
+                                    else -> stringResource(R.string.settings_models_missing, missingNames.joinToString(", "))
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        NexoTonalButton(
+                            onClick = onManageModels,
+                            shape = NexoShapes.Control,
+                            containerColor = palette.primaryFill,
+                            contentColor = palette.onPrimaryFill,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_manage_models_button"),
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(stringResource(R.string.settings_models_manage))
+                        }
+                    }
+
+                    SettingsSectionCard(
                         icon = Icons.Default.Tune,
                         title = stringResource(R.string.settings_defaults_title),
                     ) {
@@ -546,6 +602,14 @@ fun SettingsScreen(
                             checked = audioCfg.exportSrt,
                             onCheckedChange = { viewModel.onEvent(SettingsUiEvent.SetExportSrt(it)) },
                             testTag = "settings_switch_srt",
+                        )
+
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_srt_bilingual_title),
+                            subtitle = stringResource(R.string.settings_srt_bilingual_subtitle),
+                            checked = audioCfg.exportSrtBilingual,
+                            onCheckedChange = { viewModel.onEvent(SettingsUiEvent.SetExportSrtBilingual(it)) },
+                            testTag = "settings_switch_srt_bilingual",
                         )
                     }
                 }
@@ -682,6 +746,13 @@ private fun openBatterySettings(context: Context) {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(direct) }
         .onFailure { runCatching { context.startActivity(fallback) } }
+}
+
+private fun missingModelNames(readiness: ModelReadiness): List<String> = buildList {
+    if (!readiness.vadReady) add("VAD")
+    if (!readiness.asrReady) add("ASR")
+    if (!readiness.translationReady) add("LLM")
+    if (!readiness.ttsReady) add("TTS")
 }
 
 private fun formatBytesMb(bytes: Long): String {

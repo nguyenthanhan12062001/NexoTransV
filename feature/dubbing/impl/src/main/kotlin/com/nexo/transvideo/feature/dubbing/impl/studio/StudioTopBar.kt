@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Subtitles
@@ -27,7 +29,6 @@ import androidx.compose.ui.unit.sp
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.ui.components.NexoGradientButton
-import com.nexo.transvideo.core.ui.components.NexoTonalButton
 import com.nexo.transvideo.core.ui.components.NexoTopBar
 import com.nexo.transvideo.feature.dubbing.impl.R
 import java.util.Locale
@@ -44,7 +45,7 @@ internal fun StudioTopBar(
     onShareSrt: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var shareMenuOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     val reviewCount = remember(project.segments) { project.segments.count { it.needsReview } }
     val subtitle = if (reviewCount > 0) {
         stringResource(
@@ -79,79 +80,88 @@ internal fun StudioTopBar(
             }
         },
         actions = {
-            if (!project.outputVideoPath.isNullOrBlank()) {
+            if (project.segments.isNotEmpty()) {
                 Box {
-                    NexoTonalButton(
-                        onClick = { shareMenuOpen = true },
+                    IconButton(
+                        onClick = { menuOpen = true },
                         enabled = !isBusy,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier.testTag("studio_share_menu_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Share,
+                            imageVector = Icons.Default.MoreVert,
                             contentDescription = stringResource(R.string.dubbing_share_menu_cd),
-                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                     DropdownMenu(
-                        expanded = shareMenuOpen,
-                        onDismissRequest = { shareMenuOpen = false },
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
                     ) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.dubbing_save_gallery_cd)) },
+                            text = { Text(stringResource(R.string.dubbing_retranslate)) },
                             leadingIcon = {
-                                Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             },
                             onClick = {
-                                shareMenuOpen = false
-                                onSaveGallery()
+                                menuOpen = false
+                                onAnalyze()
                             },
-                            modifier = Modifier.testTag("studio_save_gallery_button"),
+                            modifier = Modifier.testTag("studio_analyze_button"),
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.dubbing_share_video_cd)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
-                                shareMenuOpen = false
-                                onShareVideo()
-                            },
-                            modifier = Modifier.testTag("studio_share_video_button"),
-                        )
-                        if (!project.outputSrtPath.isNullOrBlank()) {
+                        if (!project.outputVideoPath.isNullOrBlank()) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.dubbing_share_srt_cd)) },
+                                text = { Text(stringResource(R.string.dubbing_save_gallery_cd)) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                 },
                                 onClick = {
-                                    shareMenuOpen = false
-                                    onShareSrt()
+                                    menuOpen = false
+                                    onSaveGallery()
                                 },
-                                modifier = Modifier.testTag("studio_share_srt_button"),
+                                modifier = Modifier.testTag("studio_save_gallery_button"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.dubbing_share_video_cd)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onShareVideo()
+                                },
+                                modifier = Modifier.testTag("studio_share_video_button"),
                             )
                         }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.dubbing_share_srt_cd)) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onShareSrt()
+                            },
+                            modifier = Modifier.testTag("studio_share_srt_button"),
+                        )
                     }
                 }
             }
 
-            NexoTonalButton(
-                onClick = onAnalyze,
-                enabled = !isBusy,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.testTag("studio_analyze_button"),
-            ) {
-                Text(
-                    text = stringResource(
-                        if (project.segments.isEmpty()) R.string.dubbing_analyze else R.string.dubbing_retranslate
-                    ),
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                    maxLines = 1,
-                )
-            }
-
-            if (project.segments.isNotEmpty()) {
+            if (project.segments.isEmpty()) {
+                NexoGradientButton(
+                    onClick = onAnalyze,
+                    enabled = !isBusy,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("studio_analyze_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.dubbing_analyze),
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        maxLines = 1,
+                    )
+                }
+            } else {
                 NexoGradientButton(
                     onClick = onDubAndExport,
                     enabled = !isBusy,

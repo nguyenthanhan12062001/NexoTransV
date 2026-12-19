@@ -69,6 +69,11 @@ class AppContainer(context: Context) {
     )
 
     private val pipelineNotifier: PipelineLifecycleNotifier = AndroidPipelineLifecycleNotifier(appContext)
+    private val ocrGateway = PaddleOcrSubtitleGateway(
+        context = appContext,
+        modelCatalog = modelCatalogRepository,
+        dispatchers = dispatchers,
+    )
 
     val dubbingRepository: DubbingRepository = DefaultDubbingRepository(
         context = appContext,
@@ -83,5 +88,6 @@ class AppContainer(context: Context) {
         pipelineNotifier = pipelineNotifier,
         backgroundScope = applicationScope,
         settingsRepository = settingsRepository,
+        ocrGateway = ocrGateway,
     )
 }

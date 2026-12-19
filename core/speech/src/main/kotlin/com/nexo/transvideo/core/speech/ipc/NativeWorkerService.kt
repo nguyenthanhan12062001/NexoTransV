@@ -149,6 +149,7 @@ class NativeWorkerService : Service() {
                                 speed = payload.speed,
                                 noiseScale = payload.noiseScale,
                                 speakerId = payload.speakerId,
+                                voiceKey = payload.voiceKey,
                                 referenceAudioPath = payload.referenceAudioPath,
                                 numThreads = payload.numThreads,
                                 useGpu = payload.useGpu,

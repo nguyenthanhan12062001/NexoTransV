@@ -9,23 +9,18 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -35,7 +30,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -49,7 +43,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,8 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -72,30 +63,25 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nexo.transvideo.core.model.ModelReadiness
-import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.ui.components.NexoBrandLogoBadge
 import com.nexo.transvideo.core.ui.components.NexoCard
 import com.nexo.transvideo.core.ui.components.NexoGradientButton
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
 import com.nexo.transvideo.core.ui.theme.NexoShapes
-import com.nexo.transvideo.core.ui.theme.NexoTheme
 import com.nexo.transvideo.feature.dubbing.impl.home.PermissionCard
 import com.nexo.transvideo.feature.dubbing.impl.home.ProjectCard
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DubbingHomeScreen(
     viewModel: DubbingHomeViewModel,
     onOpenStudio: (String) -> Unit,
-    onManageModels: () -> Unit,
+    onManageModels: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    val palette = NexoTheme.colors
 
     fun handlePickedUri(uri: Uri?) {
         if (uri == null) return
@@ -157,9 +143,10 @@ fun DubbingHomeScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(WindowInsets.displayCutout),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
     ) { innerPadding ->
         Row(
             modifier = Modifier
@@ -263,129 +250,6 @@ fun DubbingHomeScreen(
                         ),
                         maxLines = 1,
                     )
-                }
-
-                // Source language selector card
-                NexoCard(
-                    contentPadding = PaddingValues(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(R.string.dubbing_home_source_lang_short),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        SourceLanguage.entries.forEach { lang ->
-                            val selected = lang.isReadyForMvp && state.selectedSourceLanguage == lang
-                            val shortName = stringResource(lang.toShortLabelRes())
-                            val label = if (lang.isReadyForMvp) {
-                                shortName
-                            } else {
-                                stringResource(R.string.dubbing_lang_soon_dot, shortName)
-                            }
-                            Surface(
-                                shape = NexoShapes.Pill,
-                                color = if (selected) {
-                                    palette.primaryFill
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .alpha(if (lang.isReadyForMvp) 1f else 0.72f)
-                                    .clip(NexoShapes.Pill)
-                                    .clickable { viewModel.onEvent(DubbingHomeUiEvent.SelectSourceLanguage(lang)) }
-                                    .testTag("lang_chip_${lang.code}"),
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    ),
-                                    color = if (selected) {
-                                        palette.onPrimaryFill
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Models readiness card
-                val readiness = state.readiness
-                val missingNames = remember(readiness) { missingModelNames(readiness) }
-                NexoCard(
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(if (readiness.isAllReady) palette.fits else palette.tight),
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp),
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (readiness.isAllReady) R.string.dubbing_models_ready_title
-                                    else R.string.dubbing_models_missing
-                                ),
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (readiness.isAllReady) {
-                                    stringResource(R.string.dubbing_models_ready_desc)
-                                } else {
-                                    stringResource(R.string.dubbing_models_missing_desc, missingNames.joinToString(", "))
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        NexoTonalButton(
-                            onClick = onManageModels,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("manage_models_button"),
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (readiness.isAllReady) R.string.dubbing_models_manage_short
-                                    else R.string.dubbing_models_download_short
-                                ),
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                                maxLines = 1,
-                            )
-                        }
-                    }
                 }
             }
 
@@ -498,22 +362,6 @@ fun DubbingHomeScreen(
             }
         }
     }
-}
-
-private fun SourceLanguage.toShortLabelRes(): Int = when (this) {
-    SourceLanguage.CHINESE -> R.string.dubbing_src_zh
-    SourceLanguage.CANTONESE -> R.string.dubbing_src_yue
-    SourceLanguage.ENGLISH -> R.string.dubbing_src_en
-    SourceLanguage.JAPANESE -> R.string.dubbing_src_ja
-    SourceLanguage.KOREAN -> R.string.dubbing_src_ko
-    SourceLanguage.THAI -> R.string.dubbing_src_th
-}
-
-private fun missingModelNames(readiness: ModelReadiness): List<String> = buildList {
-    if (!readiness.vadReady) add("VAD")
-    if (!readiness.asrReady) add("ASR")
-    if (!readiness.translationReady) add("LLM")
-    if (!readiness.ttsReady) add("TTS")
 }
 
 private fun queryDisplayName(context: Context, uri: Uri): String? =

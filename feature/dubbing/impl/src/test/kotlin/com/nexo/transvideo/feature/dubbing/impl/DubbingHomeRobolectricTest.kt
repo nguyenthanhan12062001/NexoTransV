@@ -16,6 +16,7 @@ import com.nexo.transvideo.core.model.ModelPack
 import com.nexo.transvideo.core.model.ModelReadiness
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.ProjectStage
+import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import com.nexo.transvideo.core.model.TtsEngineKind
@@ -42,7 +43,7 @@ class DubbingHomeRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `home renders drafts, switches source language, and navigates to studio`() {
+    fun `home renders drafts, settings button, and navigates to studio`() {
         val sample = DubbingProject(
             id = "proj_1",
             title = "Demo_China_Clip",
@@ -58,36 +59,37 @@ class DubbingHomeRobolectricTest {
         val modelRepo = FakeModelCatalogRepository(ready = true)
         val vm = DubbingHomeViewModel(dubbingRepo, modelRepo)
         var openedStudioId: String? = null
-        var openedModels = false
+        var openedSettings = false
 
         composeRule.setContent {
             MaterialTheme {
                 DubbingHomeScreen(
                     viewModel = vm,
                     onOpenStudio = { openedStudioId = it },
-                    onManageModels = { openedModels = true },
+                    onOpenSettings = { openedSettings = true },
                 )
             }
         }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("brand_logo_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("create_project_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("import_saf_button").assertIsDisplayed()
         composeRule.onNodeWithTag("project_card_proj_1").assertIsDisplayed()
-        composeRule.onNodeWithTag("manage_models_button")
-            .performScrollTo()
+
+        // Source language & model readiness moved out of Home into Settings
+        composeRule.onNodeWithTag("manage_models_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("lang_chip_en").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("home_settings_button")
             .assertIsDisplayed()
             .performClick()
         composeRule.waitForIdle()
-        assertEquals(true, openedModels)
+        assertEquals(true, openedSettings)
 
         composeRule.onNodeWithTag("project_card_proj_1").performClick()
         composeRule.waitForIdle()
         assertEquals("proj_1", openedStudioId)
-
-        composeRule.onNodeWithTag("lang_chip_en").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("EN đang ở khung mở rộng cho bản cập nhật sau.")
-            .assertIsDisplayed()
 
         composeRule.onNodeWithTag("battery_optimization_button")
             .performScrollTo()
@@ -99,6 +101,7 @@ internal class FakeDubbingRepository(
     initialProjects: List<DubbingProject> = emptyList(),
 ) : DubbingRepository {
     override val projects = MutableStateFlow(initialProjects)
+    override val pronunciationDict = MutableStateFlow<List<PronunciationDictEntry>>(emptyList())
     private val progress = MutableStateFlow<PipelineProgress?>(null)
     private val waveform = MutableStateFlow(List(120) { 0.4f })
 
@@ -212,6 +215,18 @@ internal class FakeDubbingRepository(
         }
         return Result.success(updatedProj!!)
     }
+
+    override suspend fun updatePronunciationDict(
+        entries: List<PronunciationDictEntry>,
+    ): Result<List<PronunciationDictEntry>> {
+        pronunciationDict.value = entries
+        return Result.success(entries)
+    }
+
+    override suspend fun exportSrtToDevice(
+        projectId: String,
+        bilingual: Boolean?,
+    ): Result<String> = Result.success("Movies/NexoTransV/$projectId.srt")
 
     override fun cancelActivePipeline(projectId: String) = Unit
 }

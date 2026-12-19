@@ -25,8 +25,8 @@ class NexoTransVAppRobolectricTest {
 
     @Test
     fun `app launches into home screen and navigates to model manager and settings`() {
-        assertEquals("2.0.3", BuildConfig.VERSION_NAME)
-        assertEquals(10, BuildConfig.VERSION_CODE)
+        assertEquals("2.0.4", BuildConfig.VERSION_NAME)
+        assertEquals(12, BuildConfig.VERSION_CODE)
 
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         assertNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher))
@@ -39,16 +39,18 @@ class NexoTransVAppRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("brand_logo_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("create_project_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("manage_models_button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("manage_models_button").assertDoesNotExist()
+
+        // Navigate to Settings -> Models Hub -> back to Settings
+        composeRule.onNodeWithTag("home_settings_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_manage_models_button").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("models_back_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("create_project_button").assertIsDisplayed()
 
-        // Navigate to Settings, switch theme to Light/Dark, and verify About Nguyen Thanh An
-        composeRule.onNodeWithTag("home_settings_button").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("theme_mode_light").assertIsDisplayed().performClick()
+        // Switch theme to Light and verify About Nguyen Thanh An
+        composeRule.onNodeWithTag("theme_mode_light").performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("settings_about_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Tác giả: Nguyen Thanh An").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_back_button").performClick()

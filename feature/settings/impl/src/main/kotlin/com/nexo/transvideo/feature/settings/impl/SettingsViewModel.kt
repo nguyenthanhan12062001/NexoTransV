@@ -34,6 +34,7 @@ sealed interface SettingsUiEvent {
     data class SetUseGpu(val enabled: Boolean) : SettingsUiEvent
     data class SetAutoDucking(val enabled: Boolean) : SettingsUiEvent
     data class SetExportSrt(val enabled: Boolean) : SettingsUiEvent
+    data class SetExportSrtBilingual(val enabled: Boolean) : SettingsUiEvent
     data class SetMaxSpeedCap(val speedCap: Float) : SettingsUiEvent
     data object RefreshCacheSize : SettingsUiEvent
     data object ClearCache : SettingsUiEvent
@@ -100,6 +101,9 @@ class SettingsViewModel(
             }
             is SettingsUiEvent.SetExportSrt -> viewModelScope.launch {
                 settingsRepository.setExportSrt(event.enabled)
+            }
+            is SettingsUiEvent.SetExportSrtBilingual -> viewModelScope.launch {
+                settingsRepository.setExportSrtBilingual(event.enabled)
             }
             is SettingsUiEvent.SetMaxSpeedCap -> viewModelScope.launch {
                 settingsRepository.setMaxSpeedCap(event.speedCap)

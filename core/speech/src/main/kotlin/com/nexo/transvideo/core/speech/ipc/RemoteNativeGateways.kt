@@ -135,6 +135,7 @@ class RemoteTtsEngine(
                 speed = request.speed,
                 noiseScale = request.noiseScale,
                 speakerId = request.speakerId,
+                voiceKey = request.voiceKey,
                 referenceAudioPath = request.referenceAudioPath,
                 numThreads = request.numThreads,
                 useGpu = request.useGpu,

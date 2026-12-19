@@ -62,4 +62,11 @@
     <string name="settings_src_ja">Japanese</string>
     <string name="settings_src_ko">Korean</string>
     <string name="settings_src_th">Thai</string>
+
+    <string name="settings_models_title">Offline AI Model Hub</string>
+    <string name="settings_models_ready">All core models ready (VAD, ASR, LLM, TTS)</string>
+    <string name="settings_models_missing">Missing: %1$s</string>
+    <string name="settings_models_manage">Manage &amp; download models</string>
+    <string name="settings_srt_bilingual_title">Bilingual .SRT subtitles by default</string>
+    <string name="settings_srt_bilingual_subtitle">Include original text above Vietnamese translation.</string>
 </resources>

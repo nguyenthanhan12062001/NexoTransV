@@ -84,6 +84,7 @@ data class WorkerTtsPayload(
     val speed: Float,
     val noiseScale: Float,
     val speakerId: Int,
+    val voiceKey: String = "",
     val referenceAudioPath: String,
     val numThreads: Int,
     val useGpu: Boolean,

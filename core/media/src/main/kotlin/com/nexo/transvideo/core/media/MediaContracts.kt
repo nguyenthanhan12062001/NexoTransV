@@ -59,6 +59,11 @@ interface MediaProcessor {
         displayName: String,
     ): Result<String>
 
+    suspend fun exportSrtToGallery(
+        srtPath: String,
+        displayName: String,
+    ): Result<String> = Result.failure(UnsupportedOperationException("SRT export not implemented"))
+
     suspend fun extractThumbnail(
         videoUriString: String,
         timeMs: Long,

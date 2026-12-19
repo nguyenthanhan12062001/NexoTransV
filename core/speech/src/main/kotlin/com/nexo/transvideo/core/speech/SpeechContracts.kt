@@ -39,9 +39,16 @@ data class TtsSynthesizeRequest(
     val speed: Float = 1.0f,
     val noiseScale: Float = 0.667f,
     val speakerId: Int = 0,
+    val voiceKey: String = "",
     val referenceAudioPath: String = "",
     val numThreads: Int = 4,
     val useGpu: Boolean = true,
+)
+
+data class OcrModelPaths(
+    val detModelPath: String,
+    val recModelPath: String,
+    val keysPath: String,
 )
 
 data class TtsSynthesisResult(

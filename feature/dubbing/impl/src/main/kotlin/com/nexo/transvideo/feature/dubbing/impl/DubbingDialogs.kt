@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.common.AnchorTimeAligner
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
-import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.ui.components.NexoCard
 import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
@@ -266,19 +265,20 @@ fun SegmentEditDialog(
 @Composable
 fun AudioSettingsDialog(
     initialConfig: DubbingAudioConfig,
+    ocrModelInstalled: Boolean = false,
+    onOpenModelsManager: () -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (DubbingAudioConfig) -> Unit,
 ) {
-    var ttsEngine by remember(initialConfig) { mutableStateOf(initialConfig.ttsEngineKind) }
     var dubVol by remember(initialConfig) { mutableFloatStateOf(initialConfig.dubVolume) }
     var origVol by remember(initialConfig) { mutableFloatStateOf(initialConfig.originalVolume) }
     var maxSpeed by remember(initialConfig) { mutableFloatStateOf(initialConfig.maxSpeedCap) }
     var autoDuck by remember(initialConfig) { mutableStateOf(initialConfig.autoDucking) }
     var useGpu by remember(initialConfig) { mutableStateOf(initialConfig.useGpuIfAvailable) }
-    var exportSrt by remember(initialConfig) { mutableStateOf(initialConfig.exportSrt) }
+    var useOcr by remember(initialConfig) { mutableStateOf(initialConfig.enableHardcodedSubtitleOcr) }
 
     StudioRightSheet(
-        title = stringResource(R.string.dubbing_audio_title),
+        title = stringResource(R.string.dubbing_audio_ai_title),
         sheetTestTag = "audio_settings_dialog",
         onDismiss = onDismiss,
         footer = {
@@ -290,13 +290,12 @@ fun AudioSettingsDialog(
                 onClick = {
                     onSave(
                         initialConfig.copy(
-                            ttsEngineKind = ttsEngine,
                             dubVolume = dubVol,
                             originalVolume = origVol,
                             autoDucking = autoDuck,
                             maxSpeedCap = maxSpeed,
                             useGpuIfAvailable = useGpu,
-                            exportSrt = exportSrt,
+                            enableHardcodedSubtitleOcr = useOcr,
                         )
                     )
                 },
@@ -306,28 +305,6 @@ fun AudioSettingsDialog(
             }
         },
     ) {
-        Text(
-            text = stringResource(R.string.dubbing_audio_group_voice),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.primary,
-        )
-        TtsEngineKind.entries.forEach { kind ->
-            FilterChip(
-                selected = ttsEngine == kind,
-                onClick = { ttsEngine = kind },
-                label = {
-                    Text(
-                        stringResource(kind.toDubbingLabelRes()),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("tts_engine_${kind.name.lowercase()}"),
-            )
-        }
-        SheetToggleRow(stringResource(R.string.dubbing_audio_gpu), useGpu) { useGpu = it }
-
         Text(
             text = stringResource(R.string.dubbing_audio_group_mix),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -351,14 +328,60 @@ fun AudioSettingsDialog(
         )
         Slider(value = maxSpeed, onValueChange = { maxSpeed = it }, valueRange = 1.0f..1.55f)
 
-        SheetToggleRow(stringResource(R.string.dubbing_audio_ducking), autoDuck) { autoDuck = it }
+        SheetToggleRow(
+            label = stringResource(R.string.dubbing_audio_ducking),
+            checked = autoDuck,
+            onCheckedChange = { autoDuck = it },
+            testTag = "audio_ducking_switch",
+        )
 
         Text(
-            text = stringResource(R.string.dubbing_audio_group_export),
+            text = stringResource(R.string.dubbing_audio_group_ai),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.primary,
         )
-        SheetToggleRow(stringResource(R.string.dubbing_audio_srt), exportSrt) { exportSrt = it }
+        SheetToggleRow(
+            label = stringResource(R.string.dubbing_audio_gpu),
+            checked = useGpu,
+            onCheckedChange = { useGpu = it },
+            testTag = "audio_gpu_switch",
+        )
+
+        NexoCard(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentPadding = PaddingValues(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            SheetToggleRow(
+                label = stringResource(R.string.dubbing_audio_ocr_title),
+                checked = useOcr,
+                onCheckedChange = { useOcr = it },
+                testTag = "audio_ocr_switch",
+            )
+            Text(
+                text = stringResource(
+                    if (ocrModelInstalled) R.string.dubbing_audio_ocr_ready
+                    else R.string.dubbing_audio_ocr_missing
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (ocrModelInstalled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!ocrModelInstalled) {
+                NexoTonalButton(
+                    onClick = onOpenModelsManager,
+                    shape = NexoShapes.Control,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("audio_ocr_download_button"),
+                ) {
+                    Text(
+                        stringResource(R.string.dubbing_audio_ocr_download),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -367,6 +390,7 @@ private fun SheetToggleRow(
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    testTag: String? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -379,7 +403,11 @@ private fun SheetToggleRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f).padding(end = 8.dp),
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
+        )
     }
 }
 

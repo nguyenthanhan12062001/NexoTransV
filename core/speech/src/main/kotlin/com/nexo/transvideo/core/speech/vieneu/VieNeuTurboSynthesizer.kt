@@ -36,7 +36,10 @@ class VieNeuTurboSynthesizer {
             throw IllegalArgumentException("Nội dung văn bản trống hoặc không có ký tự đọc được.")
         }
 
-        val voice = engine.resolvePresetVoice(presetKey = null, speakerIdFallback = request.speakerId)
+        val voice = engine.resolvePresetVoice(
+            presetKey = request.voiceKey.ifBlank { null },
+            speakerIdFallback = request.speakerId,
+        )
         val dialect = voice.dialect
         val temperature = noiseScaleToTurboTemperature(request.noiseScale)
         val sampleRate = engine.sampleRate

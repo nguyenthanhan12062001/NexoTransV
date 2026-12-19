@@ -112,26 +112,60 @@ class DubbingStudioRobolectricTest {
         )
         composeRule.onNodeWithText("Xin chào các bạn nhé").assertIsDisplayed()
 
-        // Open audio settings and switch TTS engine to VieNeu-TTS Turbo
+        // Verify compact icon action bar buttons are displayed
+        composeRule.onNodeWithTag("inspector_audition_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("inspector_mute_button").assertIsDisplayed()
+
+        // Collapse and re-expand left tool rail
+        composeRule.onNodeWithTag("studio_rail_toggle_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("studio_audio_settings_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("studio_rail_toggle_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("studio_audio_settings_button").assertIsDisplayed()
+
+        // Open audio & AI settings and toggle hardcoded subtitle OCR
         composeRule.onNodeWithTag("studio_audio_settings_button").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tts_engine_vieneu_turbo").performScrollTo().performClick()
+        composeRule.onNodeWithTag("audio_ocr_switch").performScrollTo().performClick()
         composeRule.onNodeWithTag("audio_settings_save_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
+        assertEquals(true, dubbingRepo.projects.value.first().audioConfig.enableHardcodedSubtitleOcr)
 
+        // Open unified Voices & Dictionaries sheet
+        composeRule.onNodeWithTag("studio_speakers_glossary_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("speaker_glossary_dialog").assertIsDisplayed()
+
+        // Default voice tab: switch TTS engine fallback chip to VieNeu-TTS Turbo
+        composeRule.onNodeWithTag("vd_tab_default").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("default_voice_fallback_vieneu_turbo").performScrollTo().performClick()
+        composeRule.waitForIdle()
         assertEquals(
             TtsEngineKind.VIENEU_TURBO,
             dubbingRepo.projects.value.first().audioConfig.ttsEngineKind,
         )
 
-        // Open Speaker & Glossary dialog, add speaker & glossary entry, save
-        composeRule.onNodeWithTag("studio_speakers_glossary_button").performClick()
+        // Speakers tab
+        composeRule.onNodeWithTag("vd_tab_speakers").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("speaker_glossary_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("sg_add_speaker_button").performScrollTo().performClick()
+
+        // Glossary tab
+        composeRule.onNodeWithTag("vd_tab_glossary").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("sg_glossary_source_input").performScrollTo().performTextReplacement("AI")
         composeRule.onNodeWithTag("sg_glossary_target_input").performScrollTo().performTextReplacement("Trí tuệ nhân tạo")
         composeRule.onNodeWithTag("sg_add_term_button").performScrollTo().performClick()
+
+        // Pronunciation dictionary tab
+        composeRule.onNodeWithTag("vd_tab_pron").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pron_source_input").performScrollTo().performTextReplacement("API")
+        composeRule.onNodeWithTag("pron_replacement_input").performScrollTo().performTextReplacement("ây pi ai")
+        composeRule.onNodeWithTag("pron_add_button").performScrollTo().performClick()
+
         composeRule.onNodeWithTag("sg_save_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
@@ -139,6 +173,20 @@ class DubbingStudioRobolectricTest {
             "Trí tuệ nhân tạo",
             dubbingRepo.projects.value.first().glossary.firstOrNull()?.targetTerm,
         )
+        assertEquals(
+            "ây pi ai",
+            dubbingRepo.pronunciationDict.value.firstOrNull()?.replacement,
+        )
+
+        // Open Subtitles & Export sheet and toggle bilingual SRT + export standalone SRT
+        composeRule.onNodeWithTag("studio_subtitle_export_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("subtitles_export_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("export_srt_bilingual_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, dubbingRepo.projects.value.first().audioConfig.exportSrtBilingual)
+        composeRule.onNodeWithTag("export_srt_now_button").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
     }
 
     @Test

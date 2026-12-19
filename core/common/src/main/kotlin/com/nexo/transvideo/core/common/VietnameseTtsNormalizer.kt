@@ -1,7 +1,10 @@
 package com.nexo.transvideo.core.common
 
+import com.nexo.transvideo.core.model.PronunciationDictEntry
+
 /**
  * Normalizes Vietnamese subtitle text before TTS synthesis (B1 + B2):
+ * - Applies custom user pronunciation dictionary rules (longest-match first, Unicode boundaries).
  * - Expands common abbreviations, currency symbols, percentages, units, and integer/decimal numbers.
  * - Tidies punctuation spacing so Piper/VieNeu preserve natural spoken pauses.
  */
@@ -30,7 +33,10 @@ object VietnameseTtsNormalizer {
     private val spaceBeforePunctRegex = Regex("""\s+([,.;:!?])""")
     private val ellipsisRegex = Regex("""\.{3,}|…""")
 
-    fun normalize(raw: String): String {
+    fun normalize(
+        raw: String,
+        pronunciationRules: List<PronunciationDictEntry> = emptyList(),
+    ): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return ""
 
@@ -41,6 +47,21 @@ object VietnameseTtsNormalizer {
             .replace("–", ", ")
             .replace("—", ", ")
             .replace(ellipsisRegex, "... ")
+
+        if (pronunciationRules.isNotEmpty()) {
+            val sortedRules = pronunciationRules
+                .filter { it.source.isNotBlank() && it.replacement.isNotBlank() }
+                .sortedByDescending { it.source.trim().length }
+            for (rule in sortedRules) {
+                val src = rule.source.trim()
+                val escaped = Regex.escape(src)
+                val prefix = if (src.first().isLetterOrDigit()) """(?<![\p{L}\p{N}])""" else ""
+                val suffix = if (src.last().isLetterOrDigit()) """(?![\p{L}\p{N}])""" else ""
+                val options = if (rule.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
+                val pattern = Regex("$prefix$escaped$suffix", options)
+                text = pattern.replace(text) { rule.replacement.trim() }
+            }
+        }
 
         for ((pattern, replacement) in abbreviationRules) {
             text = pattern.replace(text, replacement)

@@ -4,9 +4,11 @@ import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.PipelineProgress
+import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
@@ -18,6 +20,8 @@ data class DubbingStudioRoute(val projectId: String)
 
 interface DubbingRepository {
     val projects: StateFlow<List<DubbingProject>>
+    val pronunciationDict: StateFlow<List<PronunciationDictEntry>>
+        get() = MutableStateFlow(emptyList())
 
     fun observeProject(projectId: String): Flow<DubbingProject?>
     fun observeProgress(projectId: String): Flow<PipelineProgress?>
@@ -68,6 +72,10 @@ interface DubbingRepository {
         glossary: List<DubbingGlossaryEntry>,
     ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
 
+    suspend fun updatePronunciationDict(
+        entries: List<PronunciationDictEntry>,
+    ): Result<List<PronunciationDictEntry>> = Result.failure(UnsupportedOperationException("Not implemented"))
+
     suspend fun mergeWithNextSegment(projectId: String, segmentId: String): Result<DubbingProject>
 
     suspend fun previewSegmentTts(projectId: String, segmentId: String): Result<String>
@@ -80,6 +88,11 @@ interface DubbingRepository {
     suspend fun runPhase2DubAndRemux(projectId: String): Result<DubbingProject>
 
     suspend fun exportToGallery(projectId: String): Result<String>
+
+    suspend fun exportSrtToDevice(
+        projectId: String,
+        bilingual: Boolean? = null,
+    ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
 
     suspend fun deleteProject(projectId: String): Result<Unit>
 

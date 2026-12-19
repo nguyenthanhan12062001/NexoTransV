@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +14,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -85,10 +95,18 @@ internal fun MultiTrackTimeline(
     val totalHeight = rulerHeight + laneHeight * (if (showSubtitleLane) 4 else 3)
 
     val bgColor = MaterialTheme.colorScheme.surfaceContainerLow
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant
+    val dividerColor = MaterialTheme.colorScheme.outline.copy(alpha = if (palette.isDark) 0.42f else 0.50f)
     val tickTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val subClipColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    val subTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val videoAccent = if (palette.isDark) Color(0xFF8EA0C8) else Color(0xFF475B8A)
+    val origAccent = palette.waveOriginal.copy(alpha = 1f)
+    val dubAccent = MaterialTheme.colorScheme.primary
+    val subAccent = palette.tight
+    val videoLaneBg = videoAccent.copy(alpha = if (palette.isDark) 0.08f else 0.07f)
+    val origLaneBg = origAccent.copy(alpha = if (palette.isDark) 0.07f else 0.07f)
+    val dubLaneBg = dubAccent.copy(alpha = if (palette.isDark) 0.09f else 0.08f)
+    val subLaneBg = subAccent.copy(alpha = if (palette.isDark) 0.08f else 0.09f)
+    val subClipColor = subAccent.copy(alpha = if (palette.isDark) 0.24f else 0.28f)
+    val subTextColor = MaterialTheme.colorScheme.onSurface
     val waveColor = palette.waveOriginal
     val playheadColor = palette.playhead
     val reviewDotColor = palette.reviewDot
@@ -144,7 +162,6 @@ internal fun MultiTrackTimeline(
             .fillMaxWidth()
             .background(bgColor),
     ) {
-        // Top hairline divider
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -157,32 +174,53 @@ internal fun MultiTrackTimeline(
                 .fillMaxWidth()
                 .height(totalHeight),
         ) {
-            // Fixed left track labels column (64dp)
+            // Fixed left track headers column (84dp) with distinct colored stripe & icon badge
             Column(
                 modifier = Modifier
-                    .width(64.dp)
+                    .width(84.dp)
                     .fillMaxHeight()
-                    .background(bgColor),
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
             ) {
-                Spacer(Modifier.height(rulerHeight))
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(rulerHeight)
+                        .background(bgColor),
+                )
                 TrackLabelCell(
+                    icon = Icons.Default.Movie,
                     label = stringResource(R.string.dubbing_timeline_track_video),
+                    accentColor = videoAccent,
+                    laneBg = videoLaneBg,
+                    dividerColor = dividerColor,
                     highlighted = false,
                     height = laneHeight,
                 )
                 TrackLabelCell(
+                    icon = Icons.Default.GraphicEq,
                     label = stringResource(R.string.dubbing_timeline_track_orig),
+                    accentColor = origAccent,
+                    laneBg = origLaneBg,
+                    dividerColor = dividerColor,
                     highlighted = false,
                     height = laneHeight,
                 )
                 TrackLabelCell(
+                    icon = Icons.Default.RecordVoiceOver,
                     label = stringResource(R.string.dubbing_timeline_track_dub),
+                    accentColor = dubAccent,
+                    laneBg = dubLaneBg,
+                    dividerColor = dividerColor,
                     highlighted = hasSelectedDub,
                     height = laneHeight,
                 )
                 if (showSubtitleLane) {
                     TrackLabelCell(
+                        icon = Icons.Default.Subtitles,
                         label = stringResource(R.string.dubbing_timeline_track_sub),
+                        accentColor = subAccent,
+                        laneBg = subLaneBg,
+                        dividerColor = dividerColor,
                         highlighted = false,
                         height = laneHeight,
                     )
@@ -253,12 +291,20 @@ internal fun MultiTrackTimeline(
                     val visRight = (playheadMs + ((size.width - centerX) / pxPerSec * 1000f)).toLong()
                         .coerceAtMost(safeDurationMs)
 
-                    // Subtle horizontal lane dividers
-                    drawLine(dividerColor, Offset(0f, videoTop), Offset(size.width, videoTop), 1f)
-                    drawLine(dividerColor, Offset(0f, waveTop), Offset(size.width, waveTop), 1f)
-                    drawLine(dividerColor, Offset(0f, dubTop), Offset(size.width, dubTop), 1f)
+                    // Distinct tinted lane backgrounds for clear track hierarchy
+                    drawRect(videoLaneBg, Offset(0f, videoTop), Size(size.width, lanePx))
+                    drawRect(origLaneBg, Offset(0f, waveTop), Size(size.width, lanePx))
+                    drawRect(dubLaneBg, Offset(0f, dubTop), Size(size.width, lanePx))
                     if (showSubtitleLane) {
-                        drawLine(dividerColor, Offset(0f, subTop), Offset(size.width, subTop), 1f)
+                        drawRect(subLaneBg, Offset(0f, subTop), Size(size.width, lanePx))
+                    }
+
+                    // Stronger horizontal lane dividers
+                    drawLine(dividerColor, Offset(0f, videoTop), Offset(size.width, videoTop), 1.5f)
+                    drawLine(dividerColor, Offset(0f, waveTop), Offset(size.width, waveTop), 1.5f)
+                    drawLine(dividerColor, Offset(0f, dubTop), Offset(size.width, dubTop), 1.5f)
+                    if (showSubtitleLane) {
+                        drawLine(dividerColor, Offset(0f, subTop), Offset(size.width, subTop), 1.5f)
                     }
 
                     // 1. Time Ruler
@@ -454,26 +500,57 @@ internal fun MultiTrackTimeline(
 
 @Composable
 private fun TrackLabelCell(
+    icon: ImageVector,
     label: String,
+    accentColor: Color,
+    laneBg: Color,
+    dividerColor: Color,
     highlighted: Boolean,
     height: Dp,
 ) {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(height),
-        contentAlignment = Alignment.CenterStart,
+            .height(height)
+            .background(laneBg),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(dividerColor),
         )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(accentColor.copy(alpha = if (highlighted) 1f else 0.78f)),
+            )
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = if (highlighted) FontWeight.Bold else FontWeight.SemiBold,
+                ),
+                color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

@@ -3,25 +3,49 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.3",
-    "versionCode": 10,
+    "versionName": "2.0.4",
+    "versionCode": 12,
     "status": "draft",
-    "releasedAt": "2026-12-18",
-    "tag": "v2.0.3",
+    "releasedAt": "2026-12-19",
+    "tag": "v2.0.4",
     "commitSha": "",
-    "releaseNotes": "v2.0.3: rich live pipeline progress studio (4-step phase stepper, animated equalizer, live sentence preview, auto-scrolling per-sentence feed, elapsed/ETA timer, minimize-to-dock banner, post-completion summary banner with quick actions & haptic feedback, and live foreground notification snippets)."
+    "releaseNotes": "v2.0.4: full 3-model TTS voice picker (Vais1000, VIVOS 65, VieNeu 25), JSON dictionary import/export (pronunciation & glossary), PaddleOCR v4 hardcoded subtitle OCR integration, companion/standalone .SRT export (mono/bilingual), collapsible Studio rail & redesigned Home/Settings/Timeline, and true landscape immersive fullscreen."
   },
   "beta": {
-    "versionName": "2.1.0-beta.4",
-    "versionCode": 11,
-    "baseStableVersionCode": 10,
+    "versionName": "2.1.0-beta.5",
+    "versionCode": 13,
+    "baseStableVersionCode": 12,
     "status": "draft",
-    "releasedAt": "2026-12-18",
-    "tag": "beta-v2.1.0-beta.4",
+    "releasedAt": "2026-12-19",
+    "tag": "beta-v2.1.0-beta.5",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.4 built on v2.0.3 with live sentence-by-sentence progress UI, docked progress mode, and completion summary actions."
+    "releaseNotes": "Beta v2.1.0-beta.5 aligned with v2.0.4 studio redesign, 3-model voice picker, JSON dictionaries, PaddleOCR v4, and .SRT export."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.4",
+      "versionCode": 12,
+      "date": "2026-12-19",
+      "tag": "v2.0.4",
+      "notes": [
+        "Added DictionaryJsonCodec and JSON import/export (merge or replace) matching nexotts_pronunciation_dict.json for TTS pronunciation rules (applied pre-TTS with Unicode boundaries & caseSensitive) and translation glossary.",
+        "Integrated offline PaddleOCR PP-OCRv4 (PaddleOcrOnnxEngine + PaddleOcrSubtitleGateway) wired in AppContainer with toggle in Audio & AI settings; deferred subtitle burn-in documented in beta.md.",
+        "Added companion and standalone .SRT export (monolingual/bilingual) to Movies/NexoTransV/ and fresh .SRT sharing without re-rendering video.",
+        "Added TtsVoiceCatalog and searchable/filterable VoicePickerSection exposing all voices across Vais1000 (1), VIVOS (65), and VieNeu-TTS v3 Turbo (25), keeping sha256 skipped for VieNeu packs.",
+        "Redesigned Studio/Home/Settings/Timeline: collapsible StudioToolRail, unified VoicesAndDictSheet & SubtitlesExportSheet, compact Audition/Merge/Mute icon actions, clearer track lane hierarchy, Source Language & Models Hub moved to Settings, and immersive landscape fullscreen (displayCutout)."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.5",
+      "versionCode": 13,
+      "date": "2026-12-19",
+      "tag": "beta-v2.1.0-beta.5",
+      "notes": [
+        "Aligned beta channel with v2.0.4 studio redesign, 3-model voice picker, JSON dictionaries, PaddleOCR v4, .SRT export, and immersive fullscreen."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.3",

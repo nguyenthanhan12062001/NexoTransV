@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,7 +44,7 @@ import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.feature.dubbing.impl.R
 
 /**
- * Right-docked 360dp side sheet suitable for low-height landscape editing screens.
+ * Right-docked side sheet suitable for low-height landscape editing screens.
  * Keeps sticky bottom action footer visible while content scrolls cleanly.
  */
 @Composable
@@ -78,8 +81,10 @@ internal fun StudioRightSheet(
                 shadowElevation = 12.dp,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .width(360.dp)
+                    .widthIn(min = 320.dp, max = 396.dp)
+                    .fillMaxWidth(0.55f)
                     .fillMaxHeight()
+                    .windowInsetsPadding(WindowInsets.displayCutout)
                     .testTag(sheetTestTag),
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {

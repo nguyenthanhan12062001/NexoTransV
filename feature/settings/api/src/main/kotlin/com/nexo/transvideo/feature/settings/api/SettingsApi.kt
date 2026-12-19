@@ -48,9 +48,16 @@ interface SettingsRepository {
     suspend fun setAppLanguageMode(mode: AppLanguageMode) = Unit
     suspend fun setDefaultSourceLanguage(language: SourceLanguage)
     suspend fun setDefaultTtsEngine(engine: TtsEngineKind)
+    suspend fun setDefaultTtsSelection(
+        engine: TtsEngineKind,
+        packId: String?,
+        speakerId: Int,
+        voiceKey: String?,
+    ) = setDefaultTtsEngine(engine)
     suspend fun setUseGpuIfAvailable(enabled: Boolean)
     suspend fun setAutoDucking(enabled: Boolean)
     suspend fun setExportSrt(enabled: Boolean)
+    suspend fun setExportSrtBilingual(enabled: Boolean) = Unit
     suspend fun setMaxSpeedCap(speedCap: Float)
     suspend fun resetDefaults()
 

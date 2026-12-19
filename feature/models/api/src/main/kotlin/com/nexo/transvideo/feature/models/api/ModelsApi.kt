@@ -34,6 +34,13 @@ interface ModelCatalogRepository {
 
     suspend fun resolvePhase1Models(sourceLanguage: SourceLanguage): Result<ResolvedPhase1Models>
     suspend fun resolveTtsModels(preferredKind: TtsEngineKind): Result<TtsModelPaths>
+    suspend fun resolveTtsModels(
+        preferredKind: TtsEngineKind,
+        preferredPackId: String?,
+    ): Result<TtsModelPaths> = resolveTtsModels(preferredKind)
+
+    suspend fun resolveOcrModels(): Result<com.nexo.transvideo.core.speech.OcrModelPaths> =
+        Result.failure(IllegalStateException("Chưa cài model OCR phụ đề cứng (PaddleOCR v4)."))
 
     suspend fun resolveVocalSeparatorModel(): Result<String> =
         Result.failure(IllegalStateException("Chưa cài model tách giọng/nhạc nền ONNX."))

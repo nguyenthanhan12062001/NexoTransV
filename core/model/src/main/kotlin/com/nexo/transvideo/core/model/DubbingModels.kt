@@ -21,6 +21,8 @@ data class SpeakerVoiceProfile(
     val displayName: String,
     val speakerId: Int = 0,
     val ttsEngineKind: TtsEngineKind? = null,
+    val ttsPackId: String? = null,
+    val voiceKey: String? = null,
     val referenceAudioPath: String? = null,
     val pronounPair: String = "",
 )
@@ -29,6 +31,14 @@ data class SpeakerVoiceProfile(
 data class DubbingGlossaryEntry(
     val sourceTerm: String,
     val targetTerm: String,
+)
+
+@Serializable
+data class PronunciationDictEntry(
+    val id: String,
+    val source: String,
+    val replacement: String,
+    val caseSensitive: Boolean = false,
 )
 
 @Serializable
@@ -55,12 +65,15 @@ data class DubSegment(
 @Serializable
 data class DubbingAudioConfig(
     val ttsEngineKind: TtsEngineKind = TtsEngineKind.PIPER,
+    val ttsPackId: String? = null,
     val speakerId: Int = 0,
+    val voiceKey: String? = null,
     val dubVolume: Float = 1.0f,
     val originalVolume: Float = 0.15f,
     val autoDucking: Boolean = true,
     val maxSpeedCap: Float = 1.35f,
     val exportSrt: Boolean = true,
+    val exportSrtBilingual: Boolean = false,
     val useGpuIfAvailable: Boolean = true,
     val enableVocalSeparation: Boolean = false,
     val enableMultiSpeakerDiarization: Boolean = false,

@@ -13,6 +13,7 @@ import com.nexo.transvideo.core.model.ModelReadiness
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.speech.HardwareProbeGateway
+import com.nexo.transvideo.core.speech.OcrModelPaths
 import com.nexo.transvideo.core.speech.TtsModelPaths
 import com.nexo.transvideo.feature.models.api.ModelCatalogRepository
 import com.nexo.transvideo.feature.models.api.ResolvedPhase1Models
@@ -521,10 +522,26 @@ class DefaultModelCatalogRepository(
         }
 
     override suspend fun resolveTtsModels(preferredKind: TtsEngineKind): Result<TtsModelPaths> =
+        resolveTtsModels(preferredKind, preferredPackId = null)
+
+    override suspend fun resolveTtsModels(
+        preferredKind: TtsEngineKind,
+        preferredPackId: String?,
+    ): Result<TtsModelPaths> =
         withContext(dispatchers.io) {
             refreshState()
             val packs = _modelPacks.value
-            val selected = when (preferredKind) {
+            val normalizedPackId = preferredPackId?.trim()?.takeIf { it.isNotEmpty() }
+            val explicit = if (normalizedPackId != null) {
+                packs.firstOrNull {
+                    it.id == normalizedPackId &&
+                        it.category == ModelCategory.TTS &&
+                        it.installState == ModelInstallState.INSTALLED
+                }
+            } else {
+                null
+            }
+            val selected = explicit ?: when (preferredKind) {
                 TtsEngineKind.VIENEU_TURBO -> packs.firstOrNull {
                     it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX && it.installState == ModelInstallState.INSTALLED
                 } ?: packs.firstOrNull {
@@ -641,6 +658,35 @@ class DefaultModelCatalogRepository(
                         lexiconFile = lexiconFile?.absolutePath.orEmpty(),
                         espeakDataDir = espeakDir?.absolutePath.orEmpty(),
                     )
+                )
+            }
+        }
+
+    override suspend fun resolveOcrModels(): Result<OcrModelPaths> =
+        withContext(dispatchers.io) {
+            refreshState()
+            val pack = _modelPacks.value.firstOrNull {
+                it.id == ModelCatalogDefaults.PACK_OCR_PADDLE_V4 && it.installState == ModelInstallState.INSTALLED
+            } ?: _modelPacks.value.firstOrNull {
+                it.category == ModelCategory.OCR && it.installState == ModelInstallState.INSTALLED
+            } ?: return@withContext Result.failure(
+                IllegalStateException("Chưa cài model OCR phụ đề cứng (PaddleOCR v4).")
+            )
+            val dir = File(modelsRootDir, pack.id)
+            val det = File(dir, "ch_PP-OCRv4_det_infer.onnx")
+            val rec = File(dir, "ch_PP-OCRv4_rec_infer.onnx")
+            val keys = File(dir, "ppocr_keys_v1.txt")
+            if (det.isFile && rec.isFile && keys.isFile) {
+                Result.success(
+                    OcrModelPaths(
+                        detModelPath = det.absolutePath,
+                        recModelPath = rec.absolutePath,
+                        keysPath = keys.absolutePath,
+                    )
+                )
+            } else {
+                Result.failure(
+                    IllegalStateException("Thiếu file model PaddleOCR v4 (det/rec/keys).")
                 )
             }
         }
