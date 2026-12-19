@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 enum class TtsEngineKind(val nativeId: Int, val displayName: String) {
     PIPER(nativeId = 0, displayName = "Piper VITS (Nhanh & Nhẹ)"),
     VIENEU_TURBO(nativeId = 2, displayName = "VieNeu-TTS Turbo 48kHz (Tự nhiên)"),
+    VIENEU_NANO(nativeId = 3, displayName = "VieNeu-TTS v3 Nano 24kHz (Nhẹ/Clone)"),
 }
 
 @Serializable
@@ -45,6 +46,7 @@ data class SpeakerVoiceProfile(
  * - Piper VITS: [noiseScale] (expressiveness), [noiseScaleW] (rhythm/duration variance)
  * - VieNeu-TTS v3 Turbo ONNX: [temperature], [topK], [topP], [repetitionPenalty], [useRefCodes]
  * - VieNeu-TTS Turbo GGUF: [temperature], [topK], [topP]
+ * - VieNeu-TTS v3 Nano (Flow-Matching): [nanoSteps], [nanoCfg], [nanoSway]
  */
 @Serializable
 data class VoiceTuningParams(
@@ -57,6 +59,9 @@ data class VoiceTuningParams(
     val topP: Float = 0.95f,
     val repetitionPenalty: Float = 1.2f,
     val useRefCodes: Boolean = true,
+    val nanoSteps: Int = 16,
+    val nanoCfg: Float = 3.0f,
+    val nanoSway: Float = 0.0f,
 )
 
 @Serializable
@@ -110,13 +115,21 @@ data class DubbingAudioConfig(
     val enableVocalSeparation: Boolean = false,
     val enableMultiSpeakerDiarization: Boolean = false,
     val enableHardcodedSubtitleOcr: Boolean = false,
+    val autoTranslateAfterExtract: Boolean = true,
     val voiceTuning: VoiceTuningParams = VoiceTuningParams(),
 )
+
+@Serializable
+enum class SubtitleLane {
+    ORIGINAL,
+    IMPORTED,
+}
 
 @Serializable
 enum class ProjectStage {
     CREATED,
     ANALYZING,
+    SUBTITLES_READY,
     REVIEW_READY,
     DUBBING,
     COMPLETED,
@@ -170,6 +183,7 @@ data class DubbingProject(
     val stage: ProjectStage = ProjectStage.CREATED,
     val audioConfig: DubbingAudioConfig = DubbingAudioConfig(),
     val segments: List<DubSegment> = emptyList(),
+    val importedSegments: List<DubSegment> = emptyList(),
     val outputVideoPath: String? = null,
     val outputSrtPath: String? = null,
     val lastError: String? = null,

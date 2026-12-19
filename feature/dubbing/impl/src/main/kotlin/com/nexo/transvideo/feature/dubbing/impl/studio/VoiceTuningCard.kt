@@ -2,16 +2,20 @@ package com.nexo.transvideo.feature.dubbing.impl.studio
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,9 +34,11 @@ import kotlin.math.roundToInt
  * Model-capability-aware voice settings panel:
  * - Always displays Speed & Pitch (post-DSP duration-preserving pitch shift works on all engines).
  * - Piper VITS (Vais1000 / VIVOS): Expressiveness (`noiseScale`), Rhythm variance (`noiseScaleW`).
+ * - VieNeu-TTS v3 Nano (24 kHz Flow-Matching): Steps (8/16/24), CFG (`0.0..5.0`), Sway (`-1.0..1.0`).
  * - VieNeu-TTS v3 Turbo ONNX: Temperature, Top-K, Top-P, Repetition Penalty, `useRefCodes`.
  * - VieNeu-TTS Turbo GGUF: Temperature, Top-K, Top-P.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VoiceTuningCard(
     engineKind: TtsEngineKind,
@@ -42,11 +48,13 @@ internal fun VoiceTuningCard(
     modifier: Modifier = Modifier,
 ) {
     val effectivePack = packId?.takeIf { it.isNotBlank() } ?: TtsVoiceCatalog.defaultPackForEngine(engineKind)
+    val isVieNeuNano = effectivePack == TtsVoiceCatalog.PACK_VIENEU_NANO || engineKind == TtsEngineKind.VIENEU_NANO
     val isVieNeuOnnx = effectivePack == TtsVoiceCatalog.PACK_VIENEU_ONNX
     val isVieNeuGguf = effectivePack == TtsVoiceCatalog.PACK_VIENEU_GGUF
-    val isPiper = engineKind == TtsEngineKind.PIPER && !isVieNeuOnnx && !isVieNeuGguf
+    val isPiper = engineKind == TtsEngineKind.PIPER && !isVieNeuNano && !isVieNeuOnnx && !isVieNeuGguf
 
     val badgeLabel = when {
+        isVieNeuNano -> stringResource(R.string.dubbing_vt_badge_vieneu_nano)
         isVieNeuOnnx -> stringResource(R.string.dubbing_vt_badge_vieneu_onnx)
         isVieNeuGguf -> stringResource(R.string.dubbing_vt_badge_vieneu_gguf)
         else -> stringResource(R.string.dubbing_vt_badge_piper)
@@ -128,6 +136,58 @@ internal fun VoiceTuningCard(
                         onTuningChange(tuning.copy(noiseScaleW = snapped))
                     },
                     testTag = "vt_piper_noise_scale_w_slider",
+                )
+            }
+
+            if (isVieNeuNano) {
+                Text(
+                    text = stringResource(R.string.dubbing_vt_nano_steps),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(
+                        8 to R.string.dubbing_vt_nano_steps_fast,
+                        16 to R.string.dubbing_vt_nano_steps_balanced,
+                        24 to R.string.dubbing_vt_nano_steps_high,
+                    ).forEach { (stepValue, labelRes) ->
+                        FilterChip(
+                            selected = tuning.nanoSteps == stepValue,
+                            onClick = { onTuningChange(tuning.copy(nanoSteps = stepValue)) },
+                            label = {
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("vt_nano_steps_$stepValue"),
+                        )
+                    }
+                }
+                TuningSliderRow(
+                    label = stringResource(R.string.dubbing_vt_nano_cfg, tuning.nanoCfg),
+                    value = tuning.nanoCfg,
+                    valueRange = 0.0f..5.0f,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(0.0f, 5.0f)
+                        onTuningChange(tuning.copy(nanoCfg = snapped))
+                    },
+                    testTag = "vt_nano_cfg_slider",
+                )
+                TuningSliderRow(
+                    label = stringResource(R.string.dubbing_vt_nano_sway, tuning.nanoSway),
+                    value = tuning.nanoSway,
+                    valueRange = -1.0f..1.0f,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 4f).roundToInt() / 4f).coerceIn(-1.0f, 1.0f)
+                        onTuningChange(tuning.copy(nanoSway = snapped))
+                    },
+                    testTag = "vt_nano_sway_slider",
                 )
             }
 

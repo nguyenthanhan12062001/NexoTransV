@@ -6,6 +6,7 @@ import com.nexo.transvideo.core.common.AsrSegmentRefiner
 import com.nexo.transvideo.core.common.DictionaryJsonCodec
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.common.OcrSubtitleCue
+import com.nexo.transvideo.core.common.SrtCodec
 import com.nexo.transvideo.core.common.SrtExporter
 import com.nexo.transvideo.core.common.SubtitleOcrAligner
 import com.nexo.transvideo.core.common.TimedSpeechCue
@@ -28,6 +29,7 @@ import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
+import com.nexo.transvideo.core.model.SubtitleLane
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.speech.HardwareProbeGateway
 import com.nexo.transvideo.core.speech.RecognizedSpeechSegment
@@ -274,6 +276,28 @@ class DefaultDubbingRepository(
             val initial = findProject(projectId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
 
+            // Priority rule: if user-imported subtitles exist, promote them immediately and never overwrite them.
+            if (initial.importedSegments.isNotEmpty()) {
+                val promoted = promoteImportedToPrimary(initial).copy(
+                    stage = ProjectStage.REVIEW_READY,
+                    lastError = null,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                )
+                upsertProject(promoted)
+                clearProgress(projectId)
+                if (!isDeleted(projectId)) {
+                    pipelineNotifier.onPipelineSucceeded(
+                        projectId = projectId,
+                        title = promoted.title,
+                        summary = "Đã ưu tiên ${promoted.segments.size} câu phụ đề bạn nhập. Sẵn sàng duyệt & lồng tiếng.",
+                    )
+                }
+                return@withContext Result.success(promoted)
+            }
+
+            val resumeFromExtractedSubtitles =
+                initial.stage == ProjectStage.SUBTITLES_READY && initial.segments.isNotEmpty()
+
             val models = modelCatalog.resolvePhase1Models(initial.sourceLanguage).getOrElse { err ->
                 pipelineNotifier.onPipelineFailed(projectId, initial.title, err.message ?: "Thiếu model giai đoạn 1.")
                 return@withContext Result.failure(err)
@@ -288,7 +312,11 @@ class DefaultDubbingRepository(
                 updatedAtEpochMs = System.currentTimeMillis(),
             )
             upsertProject(current)
-            pipelineNotifier.onPipelineStarted(projectId, current.title, "Đang tách thoại & dịch video")
+            pipelineNotifier.onPipelineStarted(
+                projectId,
+                current.title,
+                if (resumeFromExtractedSubtitles) "Đang dịch phụ đề đã tách" else "Đang tách thoại & dịch video",
+            )
             try {
 
             val workDir = storage.projectDir(projectId)
@@ -302,252 +330,305 @@ class DefaultDubbingRepository(
                 while (liveLogs.size > 6) liveLogs.removeLast()
             }
 
-            // Step 1: Extract audio (reuse valid checkpointed audio only if PCM length matches video duration)
-            val asrPcmPath: String
-            val canReuseCachedAudio = cachedAsrPcm.exists() &&
-                cachedOrigWav.exists() &&
-                cachedOrigWav.length() > 44L &&
-                isCachedAsrPcmPlausible(cachedAsrPcm.length(), current.durationMs)
-            if (canReuseCachedAudio) {
-                asrPcmPath = cachedAsrPcm.absolutePath
-                pushPhase1Log(ProgressLogItem("Tách âm thanh", "Dùng lại PCM 16kHz đã lưu", "Cache"))
-                updateProgress(
-                    projectId,
-                    PipelineProgress(
-                        phase = PipelinePhase.EXTRACT_AUDIO,
-                        completedItems = 1,
-                        totalItems = 1,
-                        fraction = 1f,
-                        backendLabel = "Checkpoint",
-                        message = "Đã dùng lại âm thanh gốc đã tách.",
-                        recentLogs = liveLogs.toList(),
-                        startedAtEpochMs = phase1StartedAtMs,
-                    ),
+            val refinedAsrSegments: List<RecognizedSpeechSegment>
+            val speakerLabelsByIndex = HashMap<Int, String>()
+            if (resumeFromExtractedSubtitles) {
+                pushPhase1Log(
+                    ProgressLogItem(
+                        title = "Dùng phụ đề gốc đã tách",
+                        detail = "${initial.segments.size} câu thoại",
+                        badge = "Tiếp tục",
+                    )
                 )
+                refinedAsrSegments = initial.segments.map { seg ->
+                    RecognizedSpeechSegment(
+                        startMs = seg.startMs,
+                        endMs = seg.endMs,
+                        text = seg.sourceText.ifBlank { seg.translatedText },
+                    )
+                }
+                initial.segments.forEachIndexed { idx, seg ->
+                    speakerLabelsByIndex[idx] = seg.speakerLabel
+                }
             } else {
-                // Wipe stale PCM/ASR checkpoints so corrupted extraction never poisons a retry.
-                runCatching { cachedAsrPcm.delete() }
-                runCatching { cachedOrigWav.delete() }
-                storage.clearPhase1Checkpoints(projectId)
-                updateProgress(
-                    projectId,
-                    PipelineProgress(
-                        phase = PipelinePhase.EXTRACT_AUDIO,
-                        completedItems = 0,
-                        totalItems = 1,
-                        fraction = 0f,
-                        backendLabel = "MediaCodec",
-                        message = "Đang tách âm thanh gốc...",
-                        currentSourceSnippet = current.title,
-                        currentTargetSnippet = "Giải mã luồng âm thanh 16kHz mono & dựng sóng âm...",
-                        recentLogs = liveLogs.toList(),
-                        startedAtEpochMs = phase1StartedAtMs,
-                    ),
-                )
-                val extracted = mediaProcessor.extractAudio(current.sourceUriString, audioDir.absolutePath) { frac ->
+                // Step 1: Extract audio (reuse valid checkpointed audio only if PCM length matches video duration)
+                val asrPcmPath: String
+                val canReuseCachedAudio = cachedAsrPcm.exists() &&
+                    cachedOrigWav.exists() &&
+                    cachedOrigWav.length() > 44L &&
+                    isCachedAsrPcmPlausible(cachedAsrPcm.length(), current.durationMs)
+                if (canReuseCachedAudio) {
+                    asrPcmPath = cachedAsrPcm.absolutePath
+                    pushPhase1Log(ProgressLogItem("Tách âm thanh", "Dùng lại PCM 16kHz đã lưu", "Cache"))
+                    updateProgress(
+                        projectId,
+                        PipelineProgress(
+                            phase = PipelinePhase.EXTRACT_AUDIO,
+                            completedItems = 1,
+                            totalItems = 1,
+                            fraction = 1f,
+                            backendLabel = "Checkpoint",
+                            message = "Đã dùng lại âm thanh gốc đã tách.",
+                            recentLogs = liveLogs.toList(),
+                            startedAtEpochMs = phase1StartedAtMs,
+                        ),
+                    )
+                } else {
+                    // Wipe stale PCM/ASR checkpoints so corrupted extraction never poisons a retry.
+                    runCatching { cachedAsrPcm.delete() }
+                    runCatching { cachedOrigWav.delete() }
+                    storage.clearPhase1Checkpoints(projectId)
                     updateProgress(
                         projectId,
                         PipelineProgress(
                             phase = PipelinePhase.EXTRACT_AUDIO,
                             completedItems = 0,
                             totalItems = 1,
-                            fraction = frac,
+                            fraction = 0f,
                             backendLabel = "MediaCodec",
                             message = "Đang tách âm thanh gốc...",
                             currentSourceSnippet = current.title,
-                            currentTargetSnippet = "Đang đọc mẫu âm thanh (${(frac * 100f).toInt()}%)...",
+                            currentTargetSnippet = "Giải mã luồng âm thanh 16kHz mono & dựng sóng âm...",
                             recentLogs = liveLogs.toList(),
                             startedAtEpochMs = phase1StartedAtMs,
                         ),
                     )
-                }.getOrElse { err ->
-                    return@withContext failOrCancel(projectId, current, err)
+                    val extracted = mediaProcessor.extractAudio(current.sourceUriString, audioDir.absolutePath) { frac ->
+                        updateProgress(
+                            projectId,
+                            PipelineProgress(
+                                phase = PipelinePhase.EXTRACT_AUDIO,
+                                completedItems = 0,
+                                totalItems = 1,
+                                fraction = frac,
+                                backendLabel = "MediaCodec",
+                                message = "Đang tách âm thanh gốc...",
+                                currentSourceSnippet = current.title,
+                                currentTargetSnippet = "Đang đọc mẫu âm thanh (${(frac * 100f).toInt()}%)...",
+                                recentLogs = liveLogs.toList(),
+                                startedAtEpochMs = phase1StartedAtMs,
+                            ),
+                        )
+                    }.getOrElse { err ->
+                        return@withContext failOrCancel(projectId, current, err)
+                    }
+
+                    storage.saveWaveform(projectId, extracted.waveformPeaks)
+                    waveformFlow(projectId).value = extracted.waveformPeaks
+                    asrPcmPath = extracted.asrPcm16kMonoPath
+                    pushPhase1Log(ProgressLogItem("Tách âm thanh", "Đã dựng ${extracted.waveformPeaks.size} mốc sóng âm", "OK"))
                 }
+                if (isCancelled(projectId)) return@withContext markCancelled(projectId, current)
 
-                storage.saveWaveform(projectId, extracted.waveformPeaks)
-                waveformFlow(projectId).value = extracted.waveformPeaks
-                asrPcmPath = extracted.asrPcm16kMonoPath
-                pushPhase1Log(ProgressLogItem("Tách âm thanh", "Đã dựng ${extracted.waveformPeaks.size} mốc sóng âm", "OK"))
-            }
-            if (isCancelled(projectId)) return@withContext markCancelled(projectId, current)
+                // Step 1b: Optional vocal/accompaniment stem separation (ONNX MDX-Net / Demucs)
+                if (current.audioConfig.enableVocalSeparation && vocalSeparator != null) {
+                    val sepModelPath = modelCatalog.resolveVocalSeparatorModel().getOrNull()
+                    if (!sepModelPath.isNullOrBlank()) {
+                        val stemsDir = File(workDir, "stems").apply { mkdirs() }
+                        updateProgress(
+                            projectId,
+                            PipelineProgress(
+                                phase = PipelinePhase.VOCAL_SEPARATION,
+                                completedItems = 0,
+                                totalItems = 1,
+                                fraction = 0.1f,
+                                backendLabel = "ONNX Stem",
+                                message = "Đang tách giọng khỏi nhạc nền...",
+                                currentSourceSnippet = "Âm thanh gốc (${current.durationMs / 1000}s)",
+                                currentTargetSnippet = "Tách riêng kênh thoại & nhạc nền...",
+                                recentLogs = liveLogs.toList(),
+                                startedAtEpochMs = phase1StartedAtMs,
+                            ),
+                        )
+                        val sepRes = vocalSeparator.separateStems(
+                            modelPath = sepModelPath,
+                            inputWavPath = cachedOrigWav.absolutePath,
+                            outputDir = stemsDir.absolutePath,
+                            numThreads = threads,
+                        ).getOrNull()
+                        if (sepRes != null && File(sepRes.accompanimentWavPath).exists()) {
+                            current = current.copy(
+                                vocalsStemPath = sepRes.vocalsWavPath,
+                                accompanimentStemPath = sepRes.accompanimentWavPath,
+                                updatedAtEpochMs = System.currentTimeMillis(),
+                            )
+                            upsertProject(current)
+                        }
+                    }
+                }
+                if (isCancelled(projectId)) return@withContext markCancelled(projectId, current)
 
-            // Step 1b: Optional vocal/accompaniment stem separation (ONNX MDX-Net / Demucs)
-            if (current.audioConfig.enableVocalSeparation && vocalSeparator != null) {
-                val sepModelPath = modelCatalog.resolveVocalSeparatorModel().getOrNull()
-                if (!sepModelPath.isNullOrBlank()) {
-                    val stemsDir = File(workDir, "stems").apply { mkdirs() }
+                // Step 2: VAD + ASR (reuse checkpoint only if schema version and PCM byte length match)
+                val currentPcmBytes = File(asrPcmPath).length()
+                val existingAsrCheckpoint = storage.loadAsrCheckpoint(projectId)?.takeIf { cp ->
+                    cp.schemaVersion >= ASR_CHECKPOINT_SCHEMA_VERSION &&
+                        cp.pcmBytes == currentPcmBytes &&
+                        cp.sourceUriString == current.sourceUriString &&
+                        cp.durationMs == current.durationMs &&
+                        cp.sourceLanguageCode == current.sourceLanguage.code &&
+                        cp.segments.isNotEmpty()
+                }
+                val asrSegments = if (existingAsrCheckpoint != null) {
+                    pushPhase1Log(ProgressLogItem("Nhận dạng ASR", "Khôi phục ${existingAsrCheckpoint.segments.size} đoạn thoại", "Cache"))
                     updateProgress(
                         projectId,
                         PipelineProgress(
-                            phase = PipelinePhase.VOCAL_SEPARATION,
-                            completedItems = 0,
+                            phase = PipelinePhase.VAD_ASR,
+                            completedItems = 1,
                             totalItems = 1,
-                            fraction = 0.1f,
-                            backendLabel = "ONNX Stem",
-                            message = "Đang tách giọng khỏi nhạc nền...",
-                            currentSourceSnippet = "Âm thanh gốc (${current.durationMs / 1000}s)",
-                            currentTargetSnippet = "Tách riêng kênh thoại & nhạc nền...",
+                            fraction = 1f,
+                            backendLabel = "Checkpoint",
+                            message = "Đã khôi phục ${existingAsrCheckpoint.segments.size} câu thoại đã nhận dạng.",
+                            currentSourceSnippet = existingAsrCheckpoint.segments.firstOrNull()?.text.orEmpty(),
                             recentLogs = liveLogs.toList(),
                             startedAtEpochMs = phase1StartedAtMs,
                         ),
                     )
-                    val sepRes = vocalSeparator.separateStems(
-                        modelPath = sepModelPath,
-                        inputWavPath = cachedOrigWav.absolutePath,
-                        outputDir = stemsDir.absolutePath,
-                        numThreads = threads,
-                    ).getOrNull()
-                    if (sepRes != null && File(sepRes.accompanimentWavPath).exists()) {
-                        current = current.copy(
-                            vocalsStemPath = sepRes.vocalsWavPath,
-                            accompanimentStemPath = sepRes.accompanimentWavPath,
-                            updatedAtEpochMs = System.currentTimeMillis(),
-                        )
-                        upsertProject(current)
+                    existingAsrCheckpoint.segments.map {
+                        RecognizedSpeechSegment(it.startMs, it.endMs, it.text)
                     }
-                }
-            }
-            if (isCancelled(projectId)) return@withContext markCancelled(projectId, current)
-
-            // Step 2: VAD + ASR (reuse checkpoint only if schema version and PCM byte length match)
-            val currentPcmBytes = File(asrPcmPath).length()
-            val existingAsrCheckpoint = storage.loadAsrCheckpoint(projectId)?.takeIf { cp ->
-                cp.schemaVersion >= ASR_CHECKPOINT_SCHEMA_VERSION &&
-                    cp.pcmBytes == currentPcmBytes &&
-                    cp.sourceUriString == current.sourceUriString &&
-                    cp.durationMs == current.durationMs &&
-                    cp.sourceLanguageCode == current.sourceLanguage.code &&
-                    cp.segments.isNotEmpty()
-            }
-            val asrSegments = if (existingAsrCheckpoint != null) {
-                pushPhase1Log(ProgressLogItem("Nhận dạng ASR", "Khôi phục ${existingAsrCheckpoint.segments.size} đoạn thoại", "Cache"))
-                updateProgress(
-                    projectId,
-                    PipelineProgress(
-                        phase = PipelinePhase.VAD_ASR,
-                        completedItems = 1,
-                        totalItems = 1,
-                        fraction = 1f,
-                        backendLabel = "Checkpoint",
-                        message = "Đã khôi phục ${existingAsrCheckpoint.segments.size} câu thoại đã nhận dạng.",
-                        currentSourceSnippet = existingAsrCheckpoint.segments.firstOrNull()?.text.orEmpty(),
-                        recentLogs = liveLogs.toList(),
-                        startedAtEpochMs = phase1StartedAtMs,
-                    ),
-                )
-                existingAsrCheckpoint.segments.map {
-                    RecognizedSpeechSegment(it.startMs, it.endMs, it.text)
-                }
-            } else {
-                updateProgress(
-                    projectId,
-                    PipelineProgress(
-                        phase = PipelinePhase.VAD_ASR,
-                        completedItems = 0,
-                        totalItems = 1,
-                        fraction = 0.25f,
-                        backendLabel = "Sherpa-ONNX (${threads}T)",
-                        message = "Đang tách thoại & nhận dạng giọng nói...",
-                        currentSourceSnippet = "Silero VAD → ${models.asrModelKind}",
-                        currentTargetSnippet = "Đang quét ${current.durationMs / 1000}s lời thoại nguồn...",
-                        recentLogs = liveLogs.toList(),
-                        startedAtEpochMs = phase1StartedAtMs,
-                    ),
-                )
-                val rawDetected = vadAsrEngine.transcribe(
-                    VadAsrRequest(
-                        vadModelPath = models.vadModelPath,
-                        asrModelPath = models.asrModelPath,
-                        tokensPath = models.asrTokensPath,
-                        modelKind = models.asrModelKind,
-                        sourceLanguage = current.sourceLanguage,
-                        pcm16MonoPath = asrPcmPath,
-                        sampleRate = 16_000,
-                        numThreads = threads,
-                    )
-                ).getOrElse { err ->
-                    return@withContext failOrCancel(projectId, current, err)
-                }
-                val detected = AsrSegmentRefiner.refine(
-                    rawDetected.map { TimedSpeechCue(it.startMs, it.endMs, it.text) }
-                ).map { RecognizedSpeechSegment(it.startMs, it.endMs, it.text) }
-                    .ifEmpty { rawDetected }
-                pushPhase1Log(
-                    ProgressLogItem(
-                        title = "Tách thoại xong (${detected.size} câu)",
-                        detail = detected.firstOrNull()?.text.orEmpty(),
-                        badge = "ASR",
-                    )
-                )
-                if (detected.isNotEmpty() && !isDeleted(projectId)) {
-                    storage.saveAsrCheckpoint(
+                } else {
+                    updateProgress(
                         projectId,
-                        AsrCheckpointData(
-                            sourceUriString = current.sourceUriString,
-                            durationMs = current.durationMs,
-                            sourceLanguageCode = current.sourceLanguage.code,
-                            segments = detected.map { AsrCheckpointSegment(it.startMs, it.endMs, it.text) },
-                            schemaVersion = ASR_CHECKPOINT_SCHEMA_VERSION,
-                            pcmBytes = currentPcmBytes,
+                        PipelineProgress(
+                            phase = PipelinePhase.VAD_ASR,
+                            completedItems = 0,
+                            totalItems = 1,
+                            fraction = 0.25f,
+                            backendLabel = "Sherpa-ONNX (${threads}T)",
+                            message = "Đang tách thoại & nhận dạng giọng nói...",
+                            currentSourceSnippet = "Silero VAD → ${models.asrModelKind}",
+                            currentTargetSnippet = "Đang quét ${current.durationMs / 1000}s lời thoại nguồn...",
+                            recentLogs = liveLogs.toList(),
+                            startedAtEpochMs = phase1StartedAtMs,
                         ),
                     )
-                }
-                detected
-            }
-
-            if (isCancelled(projectId)) return@withContext markCancelled(projectId, current)
-            if (asrSegments.isEmpty()) {
-                return@withContext failOrCancel(
-                    projectId,
-                    current,
-                    IllegalStateException("Không phát hiện được đoạn hội thoại nào trong video."),
-                )
-            }
-
-            // Step 2b: Optional hardcoded subtitle OCR reconciliation
-            val refinedAsrSegments = if (
-                current.audioConfig.enableHardcodedSubtitleOcr &&
-                ocrGateway?.isAvailable == true
-            ) {
-                val ocrCues = ocrGateway.extractSubtitleCues(
-                    videoUriString = current.sourceUriString,
-                    durationMs = current.durationMs,
-                ).getOrNull().orEmpty()
-                if (ocrCues.isNotEmpty()) {
-                    SubtitleOcrAligner.alignAsrWithOcr(
-                        asrCues = asrSegments.map { TimedSpeechCue(it.startMs, it.endMs, it.text) },
-                        ocrCues = ocrCues.map { OcrSubtitleCue(it.startMs, it.endMs, it.text, it.confidence) },
+                    val rawDetected = vadAsrEngine.transcribe(
+                        VadAsrRequest(
+                            vadModelPath = models.vadModelPath,
+                            asrModelPath = models.asrModelPath,
+                            tokensPath = models.asrTokensPath,
+                            modelKind = models.asrModelKind,
+                            sourceLanguage = current.sourceLanguage,
+                            pcm16MonoPath = asrPcmPath,
+                            sampleRate = 16_000,
+                            numThreads = threads,
+                        )
+                    ).getOrElse { err ->
+                        return@withContext failOrCancel(projectId, current, err)
+                    }
+                    val detected = AsrSegmentRefiner.refine(
+                        rawDetected.map { TimedSpeechCue(it.startMs, it.endMs, it.text) }
                     ).map { RecognizedSpeechSegment(it.startMs, it.endMs, it.text) }
-                } else asrSegments
-            } else {
-                asrSegments
-            }
+                        .ifEmpty { rawDetected }
+                    pushPhase1Log(
+                        ProgressLogItem(
+                            title = "Tách thoại xong (${detected.size} câu)",
+                            detail = detected.firstOrNull()?.text.orEmpty(),
+                            badge = "ASR",
+                        )
+                    )
+                    if (detected.isNotEmpty() && !isDeleted(projectId)) {
+                        storage.saveAsrCheckpoint(
+                            projectId,
+                            AsrCheckpointData(
+                                sourceUriString = current.sourceUriString,
+                                durationMs = current.durationMs,
+                                sourceLanguageCode = current.sourceLanguage.code,
+                                segments = detected.map { AsrCheckpointSegment(it.startMs, it.endMs, it.text) },
+                                schemaVersion = ASR_CHECKPOINT_SCHEMA_VERSION,
+                                pcmBytes = currentPcmBytes,
+                            ),
+                        )
+                    }
+                    detected
+                }
 
-            // Step 2c: Optional multi-speaker diarization
-            val speakerLabelsByIndex = HashMap<Int, String>(refinedAsrSegments.size)
-            if (current.audioConfig.enableMultiSpeakerDiarization && diarizationGateway != null) {
-                val diarModels = modelCatalog.resolveDiarizationModels().getOrNull()
-                if (diarModels != null) {
-                    val turns = diarizationGateway.diarize(
-                        segmentationModelPath = diarModels.first,
-                        embeddingModelPath = diarModels.second,
-                        pcm16MonoPath = asrPcmPath,
-                        sampleRate = 16_000,
-                        numThreads = threads,
+                if (isCancelled(projectId)) return@withContext markCancelled(projectId, current)
+                if (asrSegments.isEmpty()) {
+                    return@withContext failOrCancel(
+                        projectId,
+                        current,
+                        IllegalStateException("Không phát hiện được đoạn hội thoại nào trong video."),
+                    )
+                }
+
+                // Step 2b: Optional hardcoded subtitle OCR reconciliation
+                refinedAsrSegments = if (
+                    current.audioConfig.enableHardcodedSubtitleOcr &&
+                    ocrGateway?.isAvailable == true
+                ) {
+                    val ocrCues = ocrGateway.extractSubtitleCues(
+                        videoUriString = current.sourceUriString,
+                        durationMs = current.durationMs,
                     ).getOrNull().orEmpty()
-                    if (turns.isNotEmpty()) {
-                        refinedAsrSegments.forEachIndexed { idx, seg ->
-                            val bestTurn = turns.maxByOrNull { turn ->
-                                (minOf(seg.endMs, turn.endMs) - maxOf(seg.startMs, turn.startMs)).coerceAtLeast(0L)
-                            }
-                            if (bestTurn != null) {
-                                val overlap = (minOf(seg.endMs, bestTurn.endMs) - maxOf(seg.startMs, bestTurn.startMs))
-                                if (overlap > 0L) {
-                                    speakerLabelsByIndex[idx] = bestTurn.speakerLabel
+                    if (ocrCues.isNotEmpty()) {
+                        SubtitleOcrAligner.alignAsrWithOcr(
+                            asrCues = asrSegments.map { TimedSpeechCue(it.startMs, it.endMs, it.text) },
+                            ocrCues = ocrCues.map { OcrSubtitleCue(it.startMs, it.endMs, it.text, it.confidence) },
+                        ).map { RecognizedSpeechSegment(it.startMs, it.endMs, it.text) }
+                    } else asrSegments
+                } else {
+                    asrSegments
+                }
+
+                // Step 2c: Optional multi-speaker diarization
+                if (current.audioConfig.enableMultiSpeakerDiarization && diarizationGateway != null) {
+                    val diarModels = modelCatalog.resolveDiarizationModels().getOrNull()
+                    if (diarModels != null) {
+                        val turns = diarizationGateway.diarize(
+                            segmentationModelPath = diarModels.first,
+                            embeddingModelPath = diarModels.second,
+                            pcm16MonoPath = asrPcmPath,
+                            sampleRate = 16_000,
+                            numThreads = threads,
+                        ).getOrNull().orEmpty()
+                        if (turns.isNotEmpty()) {
+                            refinedAsrSegments.forEachIndexed { idx, seg ->
+                                val bestTurn = turns.maxByOrNull { turn ->
+                                    (minOf(seg.endMs, turn.endMs) - maxOf(seg.startMs, turn.startMs)).coerceAtLeast(0L)
+                                }
+                                if (bestTurn != null) {
+                                    val overlap = (minOf(seg.endMs, bestTurn.endMs) - maxOf(seg.startMs, bestTurn.startMs))
+                                    if (overlap > 0L) {
+                                        speakerLabelsByIndex[idx] = bestTurn.speakerLabel
+                                    }
                                 }
                             }
                         }
                     }
+                }
+
+                // Pause gate: let the user inspect/export/import subtitles before translation.
+                if (!current.audioConfig.autoTranslateAfterExtract) {
+                    val extractedSegments = refinedAsrSegments.mapIndexed { idx, asr ->
+                        DubSegment(
+                            id = "${projectId}_seg_$idx",
+                            index = idx,
+                            startMs = asr.startMs,
+                            endMs = asr.endMs,
+                            sourceText = asr.text,
+                            translatedText = "",
+                            speakerLabel = speakerLabelsByIndex[idx] ?: "SPK_0",
+                            needsReview = false,
+                        )
+                    }
+                    current = current.copy(
+                        stage = ProjectStage.SUBTITLES_READY,
+                        segments = extractedSegments,
+                        lastError = null,
+                        updatedAtEpochMs = System.currentTimeMillis(),
+                    )
+                    upsertProject(current)
+                    clearProgress(projectId)
+                    if (!isDeleted(projectId)) {
+                        pipelineNotifier.onPipelineSucceeded(
+                            projectId = projectId,
+                            title = current.title,
+                            summary = "Đã lấy ${extractedSegments.size} câu phụ đề gốc. Hãy xuất/nhập hoặc bấm Tiếp tục để dịch.",
+                        )
+                    }
+                    return@withContext Result.success(current)
                 }
             }
 
@@ -1161,7 +1242,7 @@ class DefaultDubbingRepository(
     ): String {
         val clean = rawText.trim()
         if (clean.isEmpty()) return ""
-        val prepared = if (engineKind == TtsEngineKind.VIENEU_TURBO) {
+        val prepared = if (engineKind == TtsEngineKind.VIENEU_TURBO || engineKind == TtsEngineKind.VIENEU_NANO) {
             VietnameseTtsNormalizer.applyPronunciationRulesOnly(clean, dictRules)
         } else {
             VietnameseTtsNormalizer.normalize(clean, dictRules)
@@ -1219,6 +1300,9 @@ class DefaultDubbingRepository(
                 topP = tuning.topP,
                 repetitionPenalty = tuning.repetitionPenalty,
                 useRefCodes = tuning.useRefCodes,
+                nanoSteps = tuning.nanoSteps,
+                nanoCfg = tuning.nanoCfg,
+                nanoSway = tuning.nanoSway,
                 speakerId = speakerId,
                 voiceKey = voiceKey,
                 referenceAudioPath = referenceAudioPath,
@@ -1280,7 +1364,8 @@ class DefaultDubbingRepository(
             val threads = hw?.recommendedThreads ?: 4
             val useGpu = (hw?.gpuSupported == true) && initial.audioConfig.useGpuIfAvailable
 
-            var current = initial.copy(
+            val prepared = promoteImportedToPrimary(initial)
+            var current = prepared.copy(
                 stage = ProjectStage.DUBBING,
                 lastError = null,
                 updatedAtEpochMs = System.currentTimeMillis(),
@@ -1525,6 +1610,9 @@ class DefaultDubbingRepository(
                             topP = tuning.topP,
                             repetitionPenalty = tuning.repetitionPenalty,
                             useRefCodes = tuning.useRefCodes,
+                            nanoSteps = tuning.nanoSteps,
+                            nanoCfg = tuning.nanoCfg,
+                            nanoSway = tuning.nanoSway,
                             speakerId = effectiveSpeakerId,
                             voiceKey = effectiveVoiceKey,
                             referenceAudioPath = effectiveReferenceAudio,
@@ -1765,16 +1853,130 @@ class DefaultDubbingRepository(
     ): Result<String> = withContext(dispatchers.io) {
         val proj = findProject(projectId)
             ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
-        if (proj.segments.isEmpty()) {
+        val segmentsToExport = proj.segments.ifEmpty { proj.importedSegments }
+        if (segmentsToExport.isEmpty()) {
             return@withContext Result.failure(IllegalStateException("Dự án chưa có câu phụ đề để xuất."))
         }
         val includeBilingual = bilingual ?: proj.audioConfig.exportSrtBilingual
         val srtFile = File(storage.projectDir(projectId), "NexoTransV_${proj.id}.srt")
         srtFile.parentFile?.mkdirs()
         runCatching {
-            srtFile.writeText(SrtExporter.toSrt(proj.segments, includeBilingual), Charsets.UTF_8)
+            srtFile.writeText(SrtExporter.toSrt(segmentsToExport, includeBilingual), Charsets.UTF_8)
         }.getOrElse { return@withContext Result.failure(it) }
         mediaProcessor.exportSrtToGallery(srtFile.absolutePath, "${proj.title}_vi")
+    }
+
+    override suspend fun exportSourceSrtToDevice(
+        projectId: String,
+    ): Result<String> = withContext(dispatchers.io) {
+        val proj = findProject(projectId)
+            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+        val sourceSegments = proj.segments
+        if (sourceSegments.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("Dự án chưa có phụ đề gốc để xuất."))
+        }
+        val srtContent = SrtExporter.toSourceSrt(sourceSegments)
+        if (srtContent.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Phụ đề gốc đang trống."))
+        }
+        val srtFile = File(storage.projectDir(projectId), "NexoTransV_${proj.id}_source.srt")
+        srtFile.parentFile?.mkdirs()
+        runCatching {
+            srtFile.writeText(srtContent, Charsets.UTF_8)
+        }.getOrElse { return@withContext Result.failure(it) }
+        mediaProcessor.exportSrtToGallery(srtFile.absolutePath, "${proj.title}_source")
+    }
+
+    override suspend fun importSubtitlesFromSrt(
+        projectId: String,
+        srtContent: String,
+    ): Result<DubbingProject> = mutateProjectLocked(projectId) { proj ->
+        val parsed = SrtCodec.parseSrt(srtContent, projectId = proj.id)
+        if (parsed.isEmpty()) {
+            return@mutateProjectLocked Result.failure(
+                IllegalArgumentException("Tệp SRT không chứa dòng phụ đề có mốc thời gian hợp lệ.")
+            )
+        }
+        val evaluated = AnchorTimeAligner.evaluateAll(
+            segments = parsed,
+            maxSpeedCap = proj.audioConfig.maxSpeedCap,
+            totalVideoDurationMs = proj.durationMs,
+        )
+        val nextStage = if (proj.stage == ProjectStage.CREATED) ProjectStage.SUBTITLES_READY else proj.stage
+        Result.success(
+            proj.copy(
+                stage = nextStage,
+                importedSegments = evaluated,
+                lastError = null,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    override suspend fun clearSubtitleLane(
+        projectId: String,
+        lane: SubtitleLane,
+    ): Result<DubbingProject> = mutateProjectLocked(projectId) { proj ->
+        val updated = when (lane) {
+            SubtitleLane.ORIGINAL -> proj.copy(
+                segments = emptyList(),
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
+            SubtitleLane.IMPORTED -> proj.copy(
+                importedSegments = emptyList(),
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
+        }
+        Result.success(updated)
+    }
+
+    override suspend fun commitPrimarySubtitleLane(
+        projectId: String,
+    ): Result<DubbingProject> = mutateProjectLocked(projectId) { proj ->
+        when {
+            proj.importedSegments.isNotEmpty() -> {
+                val promoted = promoteImportedToPrimary(proj)
+                val nextStage = if (proj.stage == ProjectStage.COMPLETED) {
+                    ProjectStage.COMPLETED
+                } else {
+                    ProjectStage.REVIEW_READY
+                }
+                Result.success(
+                    promoted.copy(
+                        stage = nextStage,
+                        lastError = null,
+                        updatedAtEpochMs = System.currentTimeMillis(),
+                    )
+                )
+            }
+            proj.segments.isNotEmpty() -> {
+                val nextStage = when (proj.stage) {
+                    ProjectStage.CREATED, ProjectStage.SUBTITLES_READY -> ProjectStage.REVIEW_READY
+                    else -> proj.stage
+                }
+                Result.success(
+                    proj.copy(
+                        stage = nextStage,
+                        lastError = null,
+                        updatedAtEpochMs = System.currentTimeMillis(),
+                    )
+                )
+            }
+            else -> Result.failure(IllegalStateException("Chưa có dòng phụ đề nào để tiếp tục."))
+        }
+    }
+
+    private fun promoteImportedToPrimary(proj: DubbingProject): DubbingProject {
+        if (proj.importedSegments.isEmpty()) return proj
+        val evaluated = AnchorTimeAligner.evaluateAll(
+            segments = proj.importedSegments,
+            maxSpeedCap = proj.audioConfig.maxSpeedCap,
+            totalVideoDurationMs = proj.durationMs,
+        )
+        return proj.copy(
+            segments = evaluated,
+            importedSegments = emptyList(),
+        )
     }
 
     override suspend fun deleteProject(projectId: String): Result<Unit> =
@@ -1905,7 +2107,18 @@ class DefaultDubbingRepository(
         val roundedSpeed = String.format(Locale.US, "%.2f", nativeSpeed)
         val roundedPitch = String.format(Locale.US, "%.2f", tuning.pitchSemitones)
         val roundedNoise = String.format(Locale.US, "%.3f:%.3f", tuning.noiseScale, tuning.noiseScaleW)
-        val roundedVieNeu = String.format(Locale.US, "%.2f:%d:%.2f:%.2f:%b", tuning.temperature, tuning.topK, tuning.topP, tuning.repetitionPenalty, tuning.useRefCodes)
+        val roundedVieNeu = String.format(
+            Locale.US,
+            "%.2f:%d:%.2f:%.2f:%b|%d:%.1f:%.2f",
+            tuning.temperature,
+            tuning.topK,
+            tuning.topP,
+            tuning.repetitionPenalty,
+            tuning.useRefCodes,
+            tuning.nanoSteps,
+            tuning.nanoCfg,
+            tuning.nanoSway,
+        )
         val raw = "${engineKind.name}|$packId|$speakerId|$voiceKey|$roundedSpeed|$roundedPitch|$roundedNoise|$roundedVieNeu|$dictHash|${referenceAudioPath.trim()}|${text.trim()}"
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
         return digest.take(10).joinToString("") { "%02x".format(it) }

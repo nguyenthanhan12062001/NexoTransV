@@ -68,7 +68,7 @@ private data class VoicesJsonRoot(
 private data class VoicesJsonPreset(
   val description: String = "",
   val gender: String = "",
-  val region: String = "",
+  val region: String? = null,
   val featured: Int? = null,
   val aliases: List<String> = emptyList(),
   @SerialName("ref_seconds") val refSeconds: Float = 5.0f,
@@ -130,12 +130,78 @@ object VieNeuVoiceStore {
   const val CLONE_FILE_SUFFIX = ".nexo_voice.json"
   const val TURBO_CLONE_FILE_SUFFIX = ".nexo_turbo_voice.json"
   private const val BUNDLED_TURBO_VOICES_RESOURCE = "vieneu/voices_v3_turbo.json"
+  private const val BUNDLED_NANO_VOICES_RESOURCE = "vieneu/voices_v3_nano.json"
 
   fun loadPresets(voicesJsonFile: File): Pair<String?, Map<String, VieNeuVoiceData>> {
     if (!voicesJsonFile.isFile) return null to emptyMap()
     val parsed = json.decodeFromString<VoicesJsonRoot>(voicesJsonFile.readText(Charsets.UTF_8))
     val out = linkedMapOf<String, VieNeuVoiceData>()
-    for ((name, p) in parsed.presets) {
+    ingestNanoRoot(parsed, out)
+    return parsed.defaultVoice to out
+  }
+
+  /**
+   * Loads curated v3 Nano preset voices from [voicesJsonFile] overlaid on the bundled
+   * `voices_v3_nano.json` resource (11 presets with 192-d speaker embeddings and 50x256 style tokens).
+   */
+  fun loadNanoPresets(voicesJsonFile: File? = null): Pair<String?, Map<String, VieNeuVoiceData>> {
+    val merged = linkedMapOf<String, VieNeuVoiceData>()
+    var defaultVoice: String? = null
+
+    val stream = openBundledResource(BUNDLED_NANO_VOICES_RESOURCE)
+    stream?.use { s ->
+      val raw = s.bufferedReader(Charsets.UTF_8).readText()
+      runCatching { json.decodeFromString<VoicesJsonRoot>(raw) }.getOrNull()?.let { root ->
+        ingestNanoRoot(root, merged)
+        if (!root.defaultVoice.isNullOrBlank() && merged.containsKey(root.defaultVoice)) {
+          defaultVoice = root.defaultVoice
+        }
+      }
+    }
+
+    if (voicesJsonFile != null && voicesJsonFile.isFile && voicesJsonFile.length() > 0L) {
+      runCatching {
+        json.decodeFromString<VoicesJsonRoot>(voicesJsonFile.readText(Charsets.UTF_8))
+      }.getOrNull()?.let { root ->
+        ingestNanoRoot(root, merged)
+        if (!root.defaultVoice.isNullOrBlank() && merged.containsKey(root.defaultVoice)) {
+          defaultVoice = root.defaultVoice
+        }
+      }
+    }
+
+    if (defaultVoice == null) {
+      defaultVoice = merged.keys.firstOrNull()
+    }
+    return defaultVoice to merged
+  }
+
+  fun resolveNanoVoiceName(voices: Map<String, VieNeuVoiceData>, name: String?): String? {
+    if (name.isNullOrBlank()) return null
+    if (voices.containsKey(name)) return name
+    val trimmed = name.trim()
+    if (voices.containsKey(trimmed)) return trimmed
+    return voices.keys.firstOrNull { it.equals(trimmed, ignoreCase = true) }
+  }
+
+  /**
+   * Extracts region token from Nano descriptions like `"Nam · Bắc · Phong cách tự nhiên"`
+   * without confusing gender `"Nam"` (first token) with Southern region `"Nam"` (second token).
+   */
+  fun extractRegionFromDescription(description: String): String {
+    val parts = description.split("·").map { it.trim() }.filter { it.isNotEmpty() }
+    if (parts.size < 2) return ""
+    val candidate = parts[1].lowercase()
+    return when {
+      candidate.contains("bắc") || candidate.contains("bac") || candidate.contains("north") -> "Bắc"
+      candidate.contains("trung") || candidate.contains("central") -> "Trung"
+      candidate.contains("nam") || candidate.contains("south") -> "Nam"
+      else -> ""
+    }
+  }
+
+  private fun ingestNanoRoot(root: VoicesJsonRoot, out: MutableMap<String, VieNeuVoiceData>) {
+    for ((name, p) in root.presets) {
       if (p.speakerEmb.size != SPEAKER_EMB_DIM || p.style.size != STYLE_LEN) continue
       val flatStyle = FloatArray(STYLE_LEN * STYLE_DIM)
       var ok = true
@@ -151,17 +217,30 @@ object VieNeuVoiceStore {
         }
       }
       if (!ok) continue
+      val resolvedRegion = p.region?.takeIf { it.isNotBlank() }
+        ?: extractRegionFromDescription(p.description)
       out[name] = VieNeuVoiceData(
         name = name,
         gender = p.gender,
         description = p.description,
         speakerEmb = p.speakerEmb.toFloatArray(),
         styleTokens = flatStyle,
-        dialect = parseDialect(p.region),
+        dialect = parseDialect(resolvedRegion),
       )
     }
-    return parsed.defaultVoice to out
   }
+
+  private fun openBundledResource(resourcePath: String) =
+    VieNeuVoiceStore::class.java.classLoader
+      ?.getResourceAsStream(resourcePath)
+      ?: listOf(
+        File("src/main/resources/$resourcePath"),
+        File("core/speech/src/main/resources/$resourcePath"),
+        File("/app/applet/core/speech/src/main/resources/$resourcePath"),
+        File("src/test/resources/$resourcePath"),
+        File("core/speech/src/test/resources/$resourcePath"),
+        File(resourcePath),
+      ).firstOrNull { it.isFile }?.inputStream()
 
   /**
    * Loads curated v3 Turbo preset voices from [voicesJsonFile] overlaid on the bundled

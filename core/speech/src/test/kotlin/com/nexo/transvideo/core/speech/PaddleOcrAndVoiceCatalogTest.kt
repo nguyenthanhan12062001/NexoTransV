@@ -1,6 +1,7 @@
 package com.nexo.transvideo.core.speech
 
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.speech.vieneu.VieNeuVoiceStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,9 +56,10 @@ class PaddleOcrAndVoiceCatalogTest {
     }
 
     @Test
-    fun `TtsVoiceCatalog exposes full voice counts for all 3 TTS model families`() {
+    fun `TtsVoiceCatalog exposes full voice counts for all TTS model families`() {
         val vais = TtsVoiceCatalog.voicesForPack(TtsVoiceCatalog.PACK_PIPER_VAIS1000)
         val vivos = TtsVoiceCatalog.voicesForPack(TtsVoiceCatalog.PACK_PIPER_VIVOS)
+        val vieneuNano = TtsVoiceCatalog.voicesForPack(TtsVoiceCatalog.PACK_VIENEU_NANO)
         val vieneuOnnx = TtsVoiceCatalog.voicesForPack(TtsVoiceCatalog.PACK_VIENEU_ONNX)
         val vieneuGguf = TtsVoiceCatalog.voicesForPack(TtsVoiceCatalog.PACK_VIENEU_GGUF)
 
@@ -65,8 +67,24 @@ class PaddleOcrAndVoiceCatalogTest {
         assertEquals(65, vivos.size)
         assertEquals(0, vivos.first().speakerId)
         assertEquals(64, vivos.last().speakerId)
+        assertEquals(11, vieneuNano.size)
+        assertEquals("Minh Quân", vieneuNano.first().voiceKey)
         assertEquals(25, vieneuOnnx.size)
         assertEquals(25, vieneuGguf.size)
+
+        // Verify region parsing distinguishes male gender "Nam" from Southern region "Nam".
+        val minhQuan = vieneuNano.first { it.voiceKey == "Minh Quân" }
+        assertEquals("Nam", minhQuan.gender)
+        assertEquals("Bắc", minhQuan.region)
+        assertEquals(TtsEngineKind.VIENEU_NANO, minhQuan.engineKind)
+
+        val adam = vieneuNano.first { it.voiceKey == "Adam" }
+        assertEquals("Nam", adam.gender)
+        assertEquals("Nam", adam.region)
+
+        val aiHan = vieneuNano.first { it.voiceKey == "Ái Hân" }
+        assertEquals("Nữ", aiHan.gender)
+        assertEquals("Nam", aiHan.region)
 
         val label = TtsVoiceCatalog.resolveDisplayLabel(
             engineKind = TtsEngineKind.PIPER,
@@ -76,5 +94,30 @@ class PaddleOcrAndVoiceCatalogTest {
         )
         assertTrue(label.contains("VIVOS"))
         assertTrue(label.contains("12"))
+
+        val nanoLabel = TtsVoiceCatalog.resolveDisplayLabel(
+            engineKind = TtsEngineKind.VIENEU_NANO,
+            packId = TtsVoiceCatalog.PACK_VIENEU_NANO,
+            speakerId = 0,
+            voiceKey = "Minh Quân",
+        )
+        assertTrue(nanoLabel.contains("VieNeu Nano"))
+        assertTrue(nanoLabel.contains("Minh Quân"))
+    }
+
+    @Test
+    fun `VieNeuVoiceStore loads bundled Nano presets with valid embedding and style shapes`() {
+        val (defaultName, presets) = VieNeuVoiceStore.loadNanoPresets()
+        assertEquals("Minh Quân", defaultName)
+        assertEquals(11, presets.size)
+        presets.values.forEach { v ->
+            assertEquals("Expected 192-d speakerEmb for ${v.name}", VieNeuVoiceStore.SPEAKER_EMB_DIM, v.speakerEmb.size)
+            assertEquals(
+                "Expected 50x256 styleTokens for ${v.name}",
+                VieNeuVoiceStore.STYLE_LEN * VieNeuVoiceStore.STYLE_DIM,
+                v.styleTokens.size,
+            )
+        }
+        assertEquals("Minh Quân", VieNeuVoiceStore.resolveNanoVoiceName(presets, "  minh quân "))
     }
 }

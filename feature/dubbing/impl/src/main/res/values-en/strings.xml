@@ -136,6 +136,7 @@
 
     <!-- Source Languages & TTS -->
     <string name="dubbing_tts_piper">Piper VITS (Fast &amp; Light)</string>
+    <string name="dubbing_tts_vieneu_nano">VieNeu-TTS v3 Nano 24kHz (Light/Clone)</string>
     <string name="dubbing_tts_vieneu">VieNeu-TTS Turbo 48kHz (Natural)</string>
     <string name="dubbing_src_zh">Chinese (Mandarin)</string>
     <string name="dubbing_src_yue">Cantonese</string>
@@ -362,12 +363,40 @@
     <string name="dubbing_vt_use_ref_codes">Preserve reference voice codes</string>
     <string name="dubbing_vt_saved">Voice tuning settings saved.</string>
     <string name="dubbing_vt_badge_piper">Piper VITS</string>
+    <string name="dubbing_vt_badge_vieneu_nano">VieNeu Nano</string>
     <string name="dubbing_vt_badge_vieneu_onnx">VieNeu ONNX</string>
     <string name="dubbing_vt_badge_vieneu_gguf">VieNeu GGUF</string>
+    <string name="dubbing_vt_nano_steps">Flow-Matching steps</string>
+    <string name="dubbing_vt_nano_steps_fast">8 (Fast)</string>
+    <string name="dubbing_vt_nano_steps_balanced">16 (Balanced)</string>
+    <string name="dubbing_vt_nano_steps_high">24 (Smooth)</string>
+    <string name="dubbing_vt_nano_cfg">Guidance (CFG): %1$.1f</string>
+    <string name="dubbing_vt_nano_sway">Sway sampling: %1$+.2f</string>
     <string name="dubbing_vd_title_pron">Voices &amp; Pronunciation</string>
     <string name="dubbing_dict_pron_only_err">Only pronunciation dictionary JSON files are supported.</string>
     <string name="dubbing_voice_fav_add_cd">Add %1$s to favorites</string>
     <string name="dubbing_voice_fav_remove_cd">Remove %1$s from favorites</string>
     <string name="dubbing_voice_filter_favorites">Favorites</string>
     <string name="dubbing_voice_filter_favorites_count">Favorites (%1$d)</string>
+
+    <!-- Subtitle Pause, Export/Import SRT, Two Subtitle Lanes & CapCut Timeline -->
+    <string name="dubbing_stage_subtitles_ready">Subtitles Ready</string>
+    <string name="dubbing_timeline_track_sub_orig">Orig Sub</string>
+    <string name="dubbing_timeline_track_sub_imported">Imported</string>
+    <string name="dubbing_timeline_clear_orig_cd">Delete all original subtitles</string>
+    <string name="dubbing_timeline_clear_imported_cd">Delete all imported subtitles</string>
+    <string name="dubbing_auto_translate_toggle">Auto-translate after extracting subtitles</string>
+    <string name="dubbing_sub_export_source_short">Export src</string>
+    <string name="dubbing_sub_import_short">Import SRT</string>
+    <string name="dubbing_sub_continue_cta">Continue</string>
+    <string name="dubbing_sub_pause_hint">Paused so you can export/import subtitles or press Continue.</string>
+    <string name="dubbing_sub_priority_hint">Both lanes filled: Continue prioritizes imported subtitles.</string>
+    <string name="dubbing_msg_subtitles_ready">Extracted %1$d original subtitle lines. Export/import or press Continue.</string>
+    <string name="dubbing_msg_source_srt_exported">Exported source subtitles: %1$s</string>
+    <string name="dubbing_msg_srt_imported">Imported %1$d subtitle lines from SRT.</string>
+    <string name="dubbing_msg_srt_import_err">Could not read SRT file. Check its timestamp format.</string>
+    <string name="dubbing_msg_orig_sub_cleared">Cleared all original subtitles.</string>
+    <string name="dubbing_msg_imported_sub_cleared">Cleared all imported subtitles.</string>
+    <string name="dubbing_msg_imported_sub_prioritized">Selected %1$d imported subtitles as the primary track.</string>
+    <string name="dubbing_msg_no_sub_to_continue">No subtitles available to continue.</string>
 </resources>

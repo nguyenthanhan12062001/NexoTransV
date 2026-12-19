@@ -1,6 +1,6 @@
 # NexoTransV Codebase Map
 
-> Updated for `v2.0.6` (`versionCode = 16`) / `beta-v2.1.0-beta.7` (`versionCode = 17`) to reflect the full module tree, `:native` IPC architecture, VieNeu v3 Turbo ONNX runtime, PaddleOCR v4 integration, 3-model TTS voice picker, JSON pronunciation dictionary, redesigned Studio/Home/Settings/Timeline UI, model catalog status, and test suites.
+> Updated for `v2.0.7` (`versionCode = 18`) / `beta-v2.1.0-beta.8` (`versionCode = 19`) to reflect the full module tree, `:native` IPC architecture, VieNeu v3 Turbo & v3 Nano ONNX runtimes, Favorite Voices, PaddleOCR v4 integration, CapCut-style vertical timeline with subtitle pause & SRT export/import, JSON pronunciation dictionary, model catalog status, and test suites.
 
 ---
 
@@ -20,8 +20,8 @@
   - `onnxruntime` `v1.17.1` static lib (`arm64-v8a` / `x86_64`) for Direct-ORT Silero VAD, PaddleOCR PP-OCRv4, and VieNeu-TTS v3 Turbo / MOSS 48kHz codec decoder.
   - `llama.cpp` (rev `19cce6919992fdffd92e0ac152caaf1e2b8f254e`) with optional `GGML_VULKAN` (requires host `glslc`, Vulkan-Headers `v1.4.363`, SPIRV-Headers `vulkan-sdk-1.4.341.0`) and `GGML_CPU_KLEIDIAI` on `arm64-v8a`.
 - **App Versioning (`/version.json`):**
-  - `stable`: `2.0.6` (`versionCode = 16`, tag `v2.0.6`, draft)
-  - `beta`: `2.1.0-beta.7` (`versionCode = 17`, `baseStableVersionCode = 16`, tag `beta-v2.1.0-beta.7`, draft)
+  - `stable`: `2.0.7` (`versionCode = 18`, tag `v2.0.7`, draft)
+  - `beta`: `2.1.0-beta.8` (`versionCode = 19`, `baseStableVersionCode = 18`, tag `beta-v2.1.0-beta.8`, draft)
 - **Deferred Roadmap (`/beta.md`):** Hardcoded Vietnamese subtitle **burn-in** onto video frames (`OverlayEffect` re-encode mode).
 - **Testing (JVM-only in container):** JUnit `4.13.2`, `kotlinx-coroutines-test` `1.10.2`, Robolectric `4.16.1` (`@Config(sdk = [36])`), Compose UI Test.
 

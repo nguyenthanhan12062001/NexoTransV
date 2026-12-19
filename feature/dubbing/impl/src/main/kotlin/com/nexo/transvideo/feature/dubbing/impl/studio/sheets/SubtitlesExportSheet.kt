@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +43,8 @@ internal fun SubtitlesExportSheet(
     onUpdateAudioConfig: (DubbingAudioConfig) -> Unit,
     onSaveGallery: () -> Unit,
     onExportSrtOnly: () -> Unit,
+    onExportSourceSrt: () -> Unit = {},
+    onImportSrt: () -> Unit = {},
     onShareVideo: () -> Unit,
     onShareSrt: () -> Unit,
     onDismiss: () -> Unit,
@@ -70,6 +74,14 @@ internal fun SubtitlesExportSheet(
             testTag = "export_srt_switch",
         )
         SubExportSwitchRow(
+            label = stringResource(R.string.dubbing_auto_translate_toggle),
+            checked = audioConfig.autoTranslateAfterExtract,
+            onCheckedChange = { enabled ->
+                onUpdateAudioConfig(audioConfig.copy(autoTranslateAfterExtract = enabled))
+            },
+            testTag = "sub_auto_translate_switch",
+        )
+        SubExportSwitchRow(
             label = stringResource(R.string.dubbing_sub_srt_bilingual),
             checked = audioConfig.exportSrtBilingual,
             onCheckedChange = { enabled ->
@@ -77,6 +89,35 @@ internal fun SubtitlesExportSheet(
             },
             testTag = "export_srt_bilingual_switch",
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NexoTonalButton(
+                onClick = onExportSourceSrt,
+                enabled = hasSegments,
+                shape = NexoShapes.Control,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("export_source_srt_button"),
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(stringResource(R.string.dubbing_sub_export_source_short), maxLines = 1)
+            }
+            NexoTonalButton(
+                onClick = onImportSrt,
+                shape = NexoShapes.Control,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("import_srt_button"),
+            ) {
+                Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(stringResource(R.string.dubbing_sub_import_short), maxLines = 1)
+            }
+        }
 
         NexoCard(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

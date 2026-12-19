@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -99,6 +100,7 @@ internal fun SegmentInspector(
     project: DubbingProject,
     compact: Boolean,
     onAnalyze: () -> Unit,
+    onToggleAutoTranslate: (Boolean) -> Unit = {},
     onSelectSegment: (DubSegment) -> Unit,
     onOpenEditSheet: (DubSegment) -> Unit,
     onSaveInlineEdit: (DubSegment, String) -> Unit,
@@ -120,6 +122,8 @@ internal fun SegmentInspector(
                 EmptyInspectorState(
                     lastError = project.lastError,
                     isBusy = state.progress != null,
+                    autoTranslateAfterExtract = project.audioConfig.autoTranslateAfterExtract,
+                    onToggleAutoTranslate = onToggleAutoTranslate,
                     onAnalyze = onAnalyze,
                 )
             }
@@ -160,14 +164,17 @@ internal fun SegmentInspector(
 private fun EmptyInspectorState(
     lastError: String?,
     isBusy: Boolean,
+    autoTranslateAfterExtract: Boolean,
+    onToggleAutoTranslate: (Boolean) -> Unit,
     onAnalyze: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight()
+            .verticalScroll(rememberScrollState())
             .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (!lastError.isNullOrBlank()) {
@@ -183,6 +190,24 @@ private fun EmptyInspectorState(
                 text = stringResource(R.string.dubbing_inspector_empty_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.dubbing_auto_translate_toggle),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
+            Switch(
+                checked = autoTranslateAfterExtract,
+                onCheckedChange = onToggleAutoTranslate,
+                enabled = !isBusy,
+                modifier = Modifier.testTag("inspector_auto_translate_switch"),
             )
         }
         NexoPrimaryFillButton(

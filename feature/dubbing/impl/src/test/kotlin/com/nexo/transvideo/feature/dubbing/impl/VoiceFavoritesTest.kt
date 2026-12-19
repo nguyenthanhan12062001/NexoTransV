@@ -7,9 +7,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.model.VoiceTuningParams
 import com.nexo.transvideo.core.speech.TtsVoiceCatalog
 import com.nexo.transvideo.core.speech.TtsVoiceOption
 import com.nexo.transvideo.feature.dubbing.impl.studio.VoicePickerSection
+import com.nexo.transvideo.feature.dubbing.impl.studio.VoiceTuningCard
 import com.nexo.transvideo.feature.dubbing.impl.studio.filterAndSortVoices
 import com.nexo.transvideo.feature.settings.api.AppSettings
 import com.nexo.transvideo.feature.settings.api.SettingsRepository
@@ -121,6 +123,59 @@ class VoiceFavoritesTest {
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             favId !in settingsRepo.settings.value.favoriteVoiceIds
         }
+    }
+
+    @Test
+    fun `VoicePickerSection displays VieNeu Nano as its own voice group`() {
+        val selected = mutableListOf<TtsVoiceOption>()
+        composeRule.setContent {
+            MaterialTheme {
+                VoicePickerSection(
+                    installedPackIds = setOf(
+                        TtsVoiceCatalog.PACK_VIENEU_NANO,
+                        TtsVoiceCatalog.PACK_VIENEU_ONNX,
+                    ),
+                    selectedEngine = TtsEngineKind.VIENEU_NANO,
+                    selectedPackId = TtsVoiceCatalog.PACK_VIENEU_NANO,
+                    selectedSpeakerId = 0,
+                    selectedVoiceKey = "Minh Quân",
+                    onSelectVoice = { selected += it },
+                    onManageModels = {},
+                    testTagPrefix = "vp_nano",
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("vp_nano_pack_${TtsVoiceCatalog.PACK_VIENEU_NANO}").assertIsDisplayed()
+        composeRule.onNodeWithTag("vp_nano_pack_${TtsVoiceCatalog.PACK_VIENEU_ONNX}").assertIsDisplayed()
+        composeRule.onNodeWithTag("vp_nano_voice_Minh Quân").assertIsDisplayed()
+        composeRule.onNodeWithTag("vp_nano_voice_Ái Hân").performClick()
+        assertEquals("Ái Hân", selected.last().voiceKey)
+        assertEquals(TtsEngineKind.VIENEU_NANO, selected.last().engineKind)
+    }
+
+    @Test
+    fun `VoiceTuningCard shows Nano Flow-Matching controls only for VIENEU_NANO`() {
+        var latest = VoiceTuningParams()
+        composeRule.setContent {
+            MaterialTheme {
+                VoiceTuningCard(
+                    engineKind = TtsEngineKind.VIENEU_NANO,
+                    packId = TtsVoiceCatalog.PACK_VIENEU_NANO,
+                    tuning = latest,
+                    onTuningChange = { latest = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("vt_nano_steps_8").assertIsDisplayed().performClick()
+        assertEquals(8, latest.nanoSteps)
+        composeRule.onNodeWithTag("vt_nano_cfg_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("vt_nano_sway_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("vt_vieneu_temperature_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("vt_piper_noise_scale_slider").assertDoesNotExist()
     }
 
     private class InMemorySettingsRepository : SettingsRepository {

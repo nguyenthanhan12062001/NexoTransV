@@ -47,6 +47,7 @@
     <string name="settings_lang_coming_soon">%1$s (Sắp có)</string>
     <string name="settings_default_tts">Bộ tổng hợp giọng nói Tiếng Việt (TTS)</string>
     <string name="settings_tts_piper">Piper VITS (Nhanh &amp; Nhẹ)</string>
+    <string name="settings_tts_vieneu_nano">VieNeu-TTS v3 Nano 24kHz (Nhẹ/Clone)</string>
     <string name="settings_tts_vieneu">VieNeu-TTS Turbo 48kHz (Tự nhiên)</string>
     <string name="settings_speed_cap">Giới hạn nén tốc độ giọng nói khi câu thoại dài</string>
     <string name="settings_gpu_title">Tăng tốc phần cứng GPU / Vulkan</string>

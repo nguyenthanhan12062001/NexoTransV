@@ -2,9 +2,11 @@ package com.nexo.transvideo.feature.dubbing.impl.studio.timeline
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,15 +16,21 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,13 +69,18 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexo.transvideo.core.model.DubSegment
+import com.nexo.transvideo.core.model.SubtitleLane
 import com.nexo.transvideo.core.ui.theme.NexoTheme
 import com.nexo.transvideo.core.ui.theme.resolveSegmentVisualStyle
 import com.nexo.transvideo.feature.dubbing.impl.R
 import com.nexo.transvideo.feature.dubbing.impl.decodeBitmapFile
 import com.nexo.transvideo.feature.dubbing.impl.formatTimeCompact
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+
+private val TrackHeaderWidth = 84.dp
+private val PinnedActionWidth = 48.dp
 
 @Composable
 internal fun MultiTrackTimeline(
@@ -85,14 +98,21 @@ internal fun MultiTrackTimeline(
     onSelectSegment: (DubSegment) -> Unit,
     onZoomChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    importedSegments: List<DubSegment> = emptyList(),
+    showImportedSubtitleLane: Boolean = importedSegments.isNotEmpty(),
+    maxViewportHeight: Dp = Dp.Unspecified,
+    onClearSubtitleLane: ((SubtitleLane) -> Unit)? = null,
 ) {
     val safeDurationMs = durationMs.coerceAtLeast(1_000L)
     val palette = NexoTheme.colors
     val density = LocalDensity.current
     val textMeasurer: TextMeasurer = rememberTextMeasurer()
 
-    val rulerHeight = 18.dp
-    val totalHeight = rulerHeight + laneHeight * (if (showSubtitleLane) 4 else 3)
+    val rulerHeight = 20.dp
+    val mediaLaneHeight = maxOf(laneHeight, 36.dp)
+    val dubLaneHeight = maxOf(laneHeight, 38.dp)
+    val subLaneHeight = maxOf(laneHeight, 48.dp)
+    val showImportedRow = showSubtitleLane && (showImportedSubtitleLane || importedSegments.isNotEmpty())
 
     val bgColor = MaterialTheme.colorScheme.surfaceContainerLow
     val dividerColor = MaterialTheme.colorScheme.outline.copy(alpha = if (palette.isDark) 0.42f else 0.50f)
@@ -101,11 +121,14 @@ internal fun MultiTrackTimeline(
     val origAccent = palette.waveOriginal.copy(alpha = 1f)
     val dubAccent = MaterialTheme.colorScheme.primary
     val subAccent = palette.tight
+    val importedAccent = palette.fits
     val videoLaneBg = videoAccent.copy(alpha = if (palette.isDark) 0.08f else 0.07f)
     val origLaneBg = origAccent.copy(alpha = if (palette.isDark) 0.07f else 0.07f)
     val dubLaneBg = dubAccent.copy(alpha = if (palette.isDark) 0.09f else 0.08f)
     val subLaneBg = subAccent.copy(alpha = if (palette.isDark) 0.08f else 0.09f)
+    val importedLaneBg = importedAccent.copy(alpha = if (palette.isDark) 0.09f else 0.10f)
     val subClipColor = subAccent.copy(alpha = if (palette.isDark) 0.24f else 0.28f)
+    val importedClipColor = importedAccent.copy(alpha = if (palette.isDark) 0.26f else 0.30f)
     val subTextColor = MaterialTheme.colorScheme.onSurface
     val waveColor = palette.waveOriginal
     val playheadColor = palette.playhead
@@ -115,8 +138,10 @@ internal fun MultiTrackTimeline(
     val latestPlayheadMs by rememberUpdatedState(playheadMs)
     val latestSegments by rememberUpdatedState(segments)
     val latestOnRequestThumb by rememberUpdatedState(onRequestThumbnail)
+    val latestOnScrubTo by rememberUpdatedState(onScrubTo)
+    val latestOnSelectSegment by rememberUpdatedState(onSelectSegment)
+    val latestOnZoomChange by rememberUpdatedState(onZoomChange)
 
-    // In-memory decoded bitmap cache bounded to ~24 tiles for smooth scrolling
     val decodedThumbs = remember { mutableStateMapOf<Long, ImageBitmap>() }
     LaunchedEffect(thumbnails) {
         for ((bucketMs, path) in thumbnails) {
@@ -124,7 +149,7 @@ internal fun MultiTrackTimeline(
                 val bmp = decodeBitmapFile(path, maxSampleSize = 1)
                 if (bmp != null) {
                     if (decodedThumbs.size > 32) {
-                        val oldest = decodedThumbs.keys.minByOrNull { kotlin.math.abs(it - latestPlayheadMs) }
+                        val oldest = decodedThumbs.keys.minByOrNull { abs(it - latestPlayheadMs) }
                         if (oldest != null && oldest != bucketMs) decodedThumbs.remove(oldest)
                     }
                     decodedThumbs[bucketMs] = bmp.asImageBitmap()
@@ -133,7 +158,6 @@ internal fun MultiTrackTimeline(
         }
     }
 
-    // Request thumbnails for currently visible 2-second buckets
     val visibleLeftMs = remember(playheadMs, pxPerSec, viewportWidthPx) {
         (playheadMs - ((viewportWidthPx * 0.5f) / pxPerSec * 1000f)).toLong().coerceAtLeast(0L)
     }
@@ -150,12 +174,71 @@ internal fun MultiTrackTimeline(
         }
     }
 
-    val rulerPx = with(density) { rulerHeight.toPx() }
-    val lanePx = with(density) { laneHeight.toPx() }
     val clipPadPx = with(density) { 4.dp.toPx() }
     val clipCornerPx = with(density) { 5.dp.toPx() }
     val minHitWidthPx = with(density) { 48.dp.toPx() }
     val hasSelectedDub = selectedSegmentId != null && segments.any { it.id == selectedSegmentId }
+    val scrollState = rememberScrollState()
+
+    val horizontalScrubModifier = Modifier
+        .pointerInput(safeDurationMs, pxPerSec) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                do {
+                    val event = awaitPointerEvent()
+                    val pressedCount = event.changes.count { it.pressed }
+                    if (pressedCount >= 2) {
+                        val zoomChange = event.calculateZoom()
+                        if (abs(zoomChange - 1f) > 0.01f) {
+                            latestOnZoomChange(zoomChange)
+                        }
+                        event.changes.forEach { it.consume() }
+                    }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+        .pointerInput(safeDurationMs, pxPerSec) {
+            detectHorizontalDragGestures { change, dragAmount ->
+                change.consume()
+                val deltaMs = (-(dragAmount / pxPerSec) * 1000f).roundToLong()
+                latestOnScrubTo((latestPlayheadMs + deltaMs).coerceIn(0L, safeDurationMs))
+            }
+        }
+
+    fun Modifier.tapForPlayheadOrSegment(allowSegmentHit: Boolean): Modifier =
+        this.pointerInput(safeDurationMs, pxPerSec, allowSegmentHit) {
+            detectTapGestures { offset ->
+                val centerX = size.width * 0.5f
+                val tappedMs = (latestPlayheadMs + ((offset.x - centerX) / pxPerSec) * 1000f)
+                    .roundToLong()
+                    .coerceIn(0L, safeDurationMs)
+                val hitSegment = if (allowSegmentHit) {
+                    findTappedSegment(
+                        tapX = offset.x,
+                        centerX = centerX,
+                        playheadMs = latestPlayheadMs,
+                        pxPerSec = pxPerSec,
+                        segments = latestSegments,
+                        minHitWidthPx = minHitWidthPx,
+                    )
+                } else {
+                    null
+                }
+                if (hitSegment != null) {
+                    latestOnSelectSegment(hitSegment)
+                } else {
+                    latestOnScrubTo(tappedMs)
+                }
+            }
+        }
+
+    val scrollAreaModifier = if (maxViewportHeight != Dp.Unspecified) {
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = (maxViewportHeight - rulerHeight).coerceAtLeast(48.dp))
+    } else {
+        Modifier.fillMaxWidth()
+    }
 
     Column(
         modifier = modifier
@@ -169,121 +252,30 @@ internal fun MultiTrackTimeline(
                 .background(dividerColor),
         )
 
+        // Pinned time ruler row (never scrolls vertically)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(totalHeight),
+                .height(rulerHeight),
         ) {
-            // Fixed left track headers column (84dp) with distinct colored stripe & icon badge
-            Column(
+            Spacer(
                 modifier = Modifier
-                    .width(84.dp)
+                    .width(TrackHeaderWidth)
                     .fillMaxHeight()
                     .background(MaterialTheme.colorScheme.surfaceContainer),
-            ) {
-                Spacer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(rulerHeight)
-                        .background(bgColor),
-                )
-                TrackLabelCell(
-                    icon = Icons.Default.Movie,
-                    label = stringResource(R.string.dubbing_timeline_track_video),
-                    accentColor = videoAccent,
-                    laneBg = videoLaneBg,
-                    dividerColor = dividerColor,
-                    highlighted = false,
-                    height = laneHeight,
-                )
-                TrackLabelCell(
-                    icon = Icons.Default.GraphicEq,
-                    label = stringResource(R.string.dubbing_timeline_track_orig),
-                    accentColor = origAccent,
-                    laneBg = origLaneBg,
-                    dividerColor = dividerColor,
-                    highlighted = false,
-                    height = laneHeight,
-                )
-                TrackLabelCell(
-                    icon = Icons.Default.RecordVoiceOver,
-                    label = stringResource(R.string.dubbing_timeline_track_dub),
-                    accentColor = dubAccent,
-                    laneBg = dubLaneBg,
-                    dividerColor = dividerColor,
-                    highlighted = hasSelectedDub,
-                    height = laneHeight,
-                )
-                if (showSubtitleLane) {
-                    TrackLabelCell(
-                        icon = Icons.Default.Subtitles,
-                        label = stringResource(R.string.dubbing_timeline_track_sub),
-                        accentColor = subAccent,
-                        laneBg = subLaneBg,
-                        dividerColor = dividerColor,
-                        highlighted = false,
-                        height = laneHeight,
-                    )
-                }
-            }
-
-            // Right multi-track gesture canvas
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .clipToBounds()
-                    .pointerInput(safeDurationMs, pxPerSec) {
-                        detectTransformGestures { _, _, zoom, _ ->
-                            if (zoom != 1f) {
-                                onZoomChange(zoom)
-                            }
-                        }
-                    }
-                    .pointerInput(safeDurationMs, pxPerSec) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            val deltaMs = (-(dragAmount.x / pxPerSec) * 1000f).roundToLong()
-                            onScrubTo((latestPlayheadMs + deltaMs).coerceIn(0L, safeDurationMs))
-                        }
-                    }
-                    .pointerInput(safeDurationMs, pxPerSec, showSubtitleLane, lanePx, rulerPx) {
-                        detectTapGestures { offset ->
-                            val centerX = size.width * 0.5f
-                            val tappedMs = (latestPlayheadMs + ((offset.x - centerX) / pxPerSec) * 1000f)
-                                .roundToLong()
-                                .coerceIn(0L, safeDurationMs)
-                            val dubTop = rulerPx + lanePx * 2f
-                            val subBottom = rulerPx + lanePx * (if (showSubtitleLane) 4f else 3f)
-                            val hitSegment = if (offset.y in dubTop..subBottom) {
-                                findTappedSegment(
-                                    tapX = offset.x,
-                                    centerX = centerX,
-                                    playheadMs = latestPlayheadMs,
-                                    pxPerSec = pxPerSec,
-                                    segments = latestSegments,
-                                    minHitWidthPx = minHitWidthPx,
-                                )
-                            } else {
-                                null
-                            }
-                            if (hitSegment != null) {
-                                onSelectSegment(hitSegment)
-                            } else {
-                                onScrubTo(tappedMs)
-                            }
-                        }
-                    }
-                    .testTag("timeline_canvas"),
+                    .then(horizontalScrubModifier)
+                    .tapForPlayheadOrSegment(allowSegmentHit = false)
+                    .testTag("timeline_ruler"),
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     viewportWidthPx = size.width
                     val centerX = size.width * 0.5f
-                    val videoTop = rulerPx
-                    val waveTop = rulerPx + lanePx
-                    val dubTop = rulerPx + lanePx * 2f
-                    val subTop = rulerPx + lanePx * 3f
-
                     fun msToX(ms: Long): Float =
                         centerX + ((ms - playheadMs).toFloat() / 1000f) * pxPerSec
 
@@ -291,23 +283,6 @@ internal fun MultiTrackTimeline(
                     val visRight = (playheadMs + ((size.width - centerX) / pxPerSec * 1000f)).toLong()
                         .coerceAtMost(safeDurationMs)
 
-                    // Distinct tinted lane backgrounds for clear track hierarchy
-                    drawRect(videoLaneBg, Offset(0f, videoTop), Size(size.width, lanePx))
-                    drawRect(origLaneBg, Offset(0f, waveTop), Size(size.width, lanePx))
-                    drawRect(dubLaneBg, Offset(0f, dubTop), Size(size.width, lanePx))
-                    if (showSubtitleLane) {
-                        drawRect(subLaneBg, Offset(0f, subTop), Size(size.width, lanePx))
-                    }
-
-                    // Stronger horizontal lane dividers
-                    drawLine(dividerColor, Offset(0f, videoTop), Offset(size.width, videoTop), 1.5f)
-                    drawLine(dividerColor, Offset(0f, waveTop), Offset(size.width, waveTop), 1.5f)
-                    drawLine(dividerColor, Offset(0f, dubTop), Offset(size.width, dubTop), 1.5f)
-                    if (showSubtitleLane) {
-                        drawLine(dividerColor, Offset(0f, subTop), Offset(size.width, subTop), 1.5f)
-                    }
-
-                    // 1. Time Ruler
                     val stepMs = when {
                         pxPerSec >= 110f -> 1_000L
                         pxPerSec >= 50f -> 2_000L
@@ -323,177 +298,461 @@ internal fun MultiTrackTimeline(
                                 textMeasurer = textMeasurer,
                                 text = label,
                                 topLeft = Offset(x + 2f, 2f),
-                                style = TextStyle(
-                                    color = tickTextColor,
-                                    fontSize = 10.sp,
-                                ),
+                                style = TextStyle(color = tickTextColor, fontSize = 10.sp),
                             )
                             drawLine(
                                 color = dividerColor,
-                                start = Offset(x, rulerPx - 4f),
-                                end = Offset(x, rulerPx),
+                                start = Offset(x, size.height - 4f),
+                                end = Offset(x, size.height),
                                 strokeWidth = 1f,
                             )
                         }
                         tickMs += stepMs
                     }
 
-                    // 2. Video Filmstrip Lane (2s tiles, real JPEG or subtle alternating fallback)
-                    val tileH = (lanePx - clipPadPx * 2f).coerceAtLeast(10f)
-                    val startTileMs = (visLeft / 2_000L) * 2_000L
-                    val tileEndMs = ((visRight / 2_000L) + 1L) * 2_000L
-                    val tilePlaceholderA = if (palette.isDark) Color(0xFF282D42) else Color(0xFFC8CFD9)
-                    val tilePlaceholderB = if (palette.isDark) Color(0xFF332D48) else Color(0xFFBAC3D1)
-                    var tMs = startTileMs
-                    while (tMs < tileEndMs && tMs < safeDurationMs) {
-                        val x0 = msToX(tMs)
-                        val x1 = msToX((tMs + 2_000L).coerceAtMost(safeDurationMs))
-                        val w = (x1 - x0).coerceAtLeast(2f)
-                        if (x1 >= 0f && x0 <= size.width) {
-                            val bmp = decodedThumbs[tMs]
-                            if (bmp != null) {
-                                drawImage(
-                                    image = bmp,
-                                    dstOffset = IntOffset(x0.roundToInt(), (videoTop + clipPadPx).roundToInt()),
-                                    dstSize = IntSize(w.roundToInt().coerceAtLeast(1), tileH.roundToInt().coerceAtLeast(1)),
-                                )
-                            } else {
-                                val tileIdx = (tMs / 2_000L).toInt()
-                                drawRect(
-                                    color = if (tileIdx % 2 == 0) tilePlaceholderA else tilePlaceholderB,
-                                    topLeft = Offset(x0, videoTop + clipPadPx),
-                                    size = Size(w, tileH),
-                                )
-                            }
-                        }
-                        tMs += 2_000L
-                    }
-
-                    // 3. Original Audio Waveform Lane (sampled to avoid overdraw)
-                    val waveMidY = waveTop + lanePx * 0.5f
-                    if (waveform.isNotEmpty()) {
-                        val barStepPx = 5f
-                        var x = 0f
-                        while (x <= size.width) {
-                            val msAtX = (playheadMs + ((x - centerX) / pxPerSec) * 1000f)
-                            if (msAtX in 0f..safeDurationMs.toFloat()) {
-                                val idx = ((msAtX / safeDurationMs.toFloat()) * waveform.size)
-                                    .toInt()
-                                    .coerceIn(0, waveform.lastIndex)
-                                val amp = waveform[idx].coerceIn(0.08f, 1f)
-                                val halfBar = (lanePx * 0.34f) * amp
-                                drawLine(
-                                    color = waveColor,
-                                    start = Offset(x, waveMidY - halfBar),
-                                    end = Offset(x, waveMidY + halfBar),
-                                    strokeWidth = 2.2f,
-                                )
-                            }
-                            x += barStepPx
-                        }
-                    }
-
-                    // 4. Dubbing Clips Lane & 5. Subtitle Lane
-                    val clipH = (lanePx - clipPadPx * 2f).coerceAtLeast(14f)
-                    for (seg in segments) {
-                        val xStart = msToX(seg.startMs)
-                        val xEnd = msToX(seg.endMs)
-                        if (xEnd < -20f || xStart > size.width + 20f) continue
-
-                        val blockLeft = xStart
-                        val blockWidth = (xEnd - xStart).coerceAtLeast(6f)
-                        val visual = resolveSegmentVisualStyle(seg, palette)
-                        val isSelected = seg.id == selectedSegmentId
-
-                        // Dubbing clip block
-                        drawRoundRect(
-                            color = visual.clipColor,
-                            topLeft = Offset(blockLeft, dubTop + clipPadPx),
-                            size = Size(blockWidth, clipH),
-                            cornerRadius = CornerRadius(clipCornerPx, clipCornerPx),
-                        )
-
-                        if (isSelected) {
-                            drawRoundRect(
-                                color = playheadColor,
-                                topLeft = Offset(blockLeft - 1.5f, dubTop + clipPadPx - 1.5f),
-                                size = Size(blockWidth + 3f, clipH + 3f),
-                                cornerRadius = CornerRadius(clipCornerPx + 1.5f, clipCornerPx + 1.5f),
-                                style = Stroke(width = 3.5f),
-                            )
-                        }
-
-                        if (visual.showReviewDot && blockWidth > 14f) {
-                            drawCircle(
-                                color = reviewDotColor,
-                                radius = 4f,
-                                center = Offset(blockLeft + blockWidth - 7f, dubTop + clipPadPx + 7f),
-                            )
-                        }
-
-                        if (blockWidth > 28f) {
-                            val maxChars = (blockWidth / 12f).toInt().coerceIn(3, 30)
-                            val rawText = seg.translatedText.ifBlank { seg.sourceText }.replace('\n', ' ')
-                            val snippet = if (rawText.length > maxChars) rawText.take(maxChars - 1) + "…" else rawText
-                            drawText(
-                                textMeasurer = textMeasurer,
-                                text = snippet,
-                                topLeft = Offset(blockLeft + 8f, dubTop + clipPadPx + (clipH - 18f).coerceAtLeast(0f) * 0.3f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                size = Size((blockWidth - 16f).coerceAtLeast(10f), clipH),
-                                style = TextStyle(
-                                    color = visual.clipTextColor,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textDecoration = if (seg.isMuted) TextDecoration.LineThrough else TextDecoration.None,
-                                ),
-                            )
-                        }
-
-                        // Subtitle clip block (toggleable)
-                        if (showSubtitleLane) {
-                            drawRoundRect(
-                                color = subClipColor,
-                                topLeft = Offset(blockLeft, subTop + clipPadPx),
-                                size = Size(blockWidth, clipH),
-                                cornerRadius = CornerRadius(clipCornerPx, clipCornerPx),
-                            )
-                            if (blockWidth > 28f) {
-                                val maxChars = (blockWidth / 12f).toInt().coerceIn(3, 28)
-                                val rawText = seg.translatedText.ifBlank { seg.sourceText }.replace('\n', ' ')
-                                val snippet = if (rawText.length > maxChars) rawText.take(maxChars - 1) + "…" else rawText
-                                drawText(
-                                    textMeasurer = textMeasurer,
-                                    text = snippet,
-                                    topLeft = Offset(blockLeft + 8f, subTop + clipPadPx + (clipH - 18f).coerceAtLeast(0f) * 0.3f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    size = Size((blockWidth - 16f).coerceAtLeast(10f), clipH),
-                                    style = TextStyle(
-                                        color = subTextColor,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-
-                    // 6. Fixed center Playhead line + top handle circle
+                    // Top playhead handle
                     drawLine(
                         color = playheadColor,
-                        start = Offset(centerX, rulerPx * 0.5f),
+                        start = Offset(centerX, size.height * 0.5f),
                         end = Offset(centerX, size.height),
                         strokeWidth = 3f,
                     )
                     drawCircle(
                         color = playheadColor,
-                        radius = 8f,
-                        center = Offset(centerX, rulerPx * 0.5f),
+                        radius = 7f,
+                        center = Offset(centerX, size.height * 0.5f),
                     )
                 }
             }
+        }
+
+        // Vertically scrollable track list (CapCut-style)
+        Box(
+            modifier = scrollAreaModifier
+                .testTag("timeline_canvas"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .testTag("timeline_vertical_scroll"),
+            ) {
+                // Track 1: Video Filmstrip
+                TimelineTrackRow(
+                    icon = Icons.Default.Movie,
+                    label = stringResource(R.string.dubbing_timeline_track_video),
+                    accentColor = videoAccent,
+                    laneBg = videoLaneBg,
+                    dividerColor = dividerColor,
+                    highlighted = false,
+                    height = mediaLaneHeight,
+                    canvasModifier = Modifier
+                        .then(horizontalScrubModifier)
+                        .tapForPlayheadOrSegment(allowSegmentHit = false),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        viewportWidthPx = size.width
+                        val centerX = size.width * 0.5f
+                        fun msToX(ms: Long): Float =
+                            centerX + ((ms - playheadMs).toFloat() / 1000f) * pxPerSec
+
+                        val visLeft = (playheadMs - (centerX / pxPerSec * 1000f)).toLong().coerceAtLeast(0L)
+                        val visRight = (playheadMs + ((size.width - centerX) / pxPerSec * 1000f)).toLong()
+                            .coerceAtMost(safeDurationMs)
+                        val tileH = (size.height - clipPadPx * 2f).coerceAtLeast(10f)
+                        val startTileMs = (visLeft / 2_000L) * 2_000L
+                        val tileEndMs = ((visRight / 2_000L) + 1L) * 2_000L
+                        val tilePlaceholderA = if (palette.isDark) Color(0xFF282D42) else Color(0xFFC8CFD9)
+                        val tilePlaceholderB = if (palette.isDark) Color(0xFF332D48) else Color(0xFFBAC3D1)
+                        var tMs = startTileMs
+                        while (tMs < tileEndMs && tMs < safeDurationMs) {
+                            val x0 = msToX(tMs)
+                            val x1 = msToX((tMs + 2_000L).coerceAtMost(safeDurationMs))
+                            val w = (x1 - x0).coerceAtLeast(2f)
+                            if (x1 >= 0f && x0 <= size.width) {
+                                val bmp = decodedThumbs[tMs]
+                                if (bmp != null) {
+                                    drawImage(
+                                        image = bmp,
+                                        dstOffset = IntOffset(x0.roundToInt(), clipPadPx.roundToInt()),
+                                        dstSize = IntSize(
+                                            w.roundToInt().coerceAtLeast(1),
+                                            tileH.roundToInt().coerceAtLeast(1),
+                                        ),
+                                    )
+                                } else {
+                                    val tileIdx = (tMs / 2_000L).toInt()
+                                    drawRect(
+                                        color = if (tileIdx % 2 == 0) tilePlaceholderA else tilePlaceholderB,
+                                        topLeft = Offset(x0, clipPadPx),
+                                        size = Size(w, tileH),
+                                    )
+                                }
+                            }
+                            tMs += 2_000L
+                        }
+                    }
+                }
+
+                // Track 2: Original Audio Waveform
+                TimelineTrackRow(
+                    icon = Icons.Default.GraphicEq,
+                    label = stringResource(R.string.dubbing_timeline_track_orig),
+                    accentColor = origAccent,
+                    laneBg = origLaneBg,
+                    dividerColor = dividerColor,
+                    highlighted = false,
+                    height = mediaLaneHeight,
+                    canvasModifier = Modifier
+                        .then(horizontalScrubModifier)
+                        .tapForPlayheadOrSegment(allowSegmentHit = false),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val centerX = size.width * 0.5f
+                        val waveMidY = size.height * 0.5f
+                        if (waveform.isNotEmpty()) {
+                            val barStepPx = 5f
+                            var x = 0f
+                            while (x <= size.width) {
+                                val msAtX = (playheadMs + ((x - centerX) / pxPerSec) * 1000f)
+                                if (msAtX in 0f..safeDurationMs.toFloat()) {
+                                    val idx = ((msAtX / safeDurationMs.toFloat()) * waveform.size)
+                                        .toInt()
+                                        .coerceIn(0, waveform.lastIndex)
+                                    val amp = waveform[idx].coerceIn(0.08f, 1f)
+                                    val halfBar = (size.height * 0.34f) * amp
+                                    drawLine(
+                                        color = waveColor,
+                                        start = Offset(x, waveMidY - halfBar),
+                                        end = Offset(x, waveMidY + halfBar),
+                                        strokeWidth = 2.2f,
+                                    )
+                                }
+                                x += barStepPx
+                            }
+                        }
+                    }
+                }
+
+                // Track 3: Dubbing Clips
+                TimelineTrackRow(
+                    icon = Icons.Default.RecordVoiceOver,
+                    label = stringResource(R.string.dubbing_timeline_track_dub),
+                    accentColor = dubAccent,
+                    laneBg = dubLaneBg,
+                    dividerColor = dividerColor,
+                    highlighted = hasSelectedDub,
+                    height = dubLaneHeight,
+                    canvasModifier = Modifier
+                        .then(horizontalScrubModifier)
+                        .tapForPlayheadOrSegment(allowSegmentHit = true),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val centerX = size.width * 0.5f
+                        fun msToX(ms: Long): Float =
+                            centerX + ((ms - playheadMs).toFloat() / 1000f) * pxPerSec
+                        val clipH = (size.height - clipPadPx * 2f).coerceAtLeast(14f)
+
+                        for (seg in segments) {
+                            val xStart = msToX(seg.startMs)
+                            val xEnd = msToX(seg.endMs)
+                            if (xEnd < -20f || xStart > size.width + 20f) continue
+                            val blockWidth = (xEnd - xStart).coerceAtLeast(6f)
+                            val visual = resolveSegmentVisualStyle(seg, palette)
+                            val isSelected = seg.id == selectedSegmentId
+
+                            drawRoundRect(
+                                color = visual.clipColor,
+                                topLeft = Offset(xStart, clipPadPx),
+                                size = Size(blockWidth, clipH),
+                                cornerRadius = CornerRadius(clipCornerPx, clipCornerPx),
+                            )
+                            if (isSelected) {
+                                drawRoundRect(
+                                    color = playheadColor,
+                                    topLeft = Offset(xStart - 1.5f, clipPadPx - 1.5f),
+                                    size = Size(blockWidth + 3f, clipH + 3f),
+                                    cornerRadius = CornerRadius(clipCornerPx + 1.5f, clipCornerPx + 1.5f),
+                                    style = Stroke(width = 3.5f),
+                                )
+                            }
+                            if (visual.showReviewDot && blockWidth > 14f) {
+                                drawCircle(
+                                    color = reviewDotColor,
+                                    radius = 4f,
+                                    center = Offset(xStart + blockWidth - 7f, clipPadPx + 7f),
+                                )
+                            }
+                            if (blockWidth > 28f) {
+                                val maxChars = (blockWidth / 12f).toInt().coerceIn(3, 30)
+                                val rawText = seg.translatedText.ifBlank { seg.sourceText }.replace('\n', ' ')
+                                val snippet = if (rawText.length > maxChars) rawText.take(maxChars - 1) + "…" else rawText
+                                drawText(
+                                    textMeasurer = textMeasurer,
+                                    text = snippet,
+                                    topLeft = Offset(xStart + 8f, clipPadPx + (clipH - 18f).coerceAtLeast(0f) * 0.3f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    size = Size((blockWidth - 16f).coerceAtLeast(10f), clipH),
+                                    style = TextStyle(
+                                        color = visual.clipTextColor,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textDecoration = if (seg.isMuted) TextDecoration.LineThrough else TextDecoration.None,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Track 4: Original Subtitles (with pinned far-right Delete-All button)
+                if (showSubtitleLane) {
+                    TimelineTrackRow(
+                        icon = Icons.Default.Subtitles,
+                        label = stringResource(R.string.dubbing_timeline_track_sub_orig),
+                        accentColor = subAccent,
+                        laneBg = subLaneBg,
+                        dividerColor = dividerColor,
+                        highlighted = false,
+                        height = subLaneHeight,
+                        canvasModifier = Modifier
+                            .then(horizontalScrubModifier)
+                            .tapForPlayheadOrSegment(allowSegmentHit = true),
+                        pinnedEndAction = if (onClearSubtitleLane != null) {
+                            {
+                                PinnedDeleteLaneButton(
+                                    enabled = segments.isNotEmpty(),
+                                    contentDescription = stringResource(R.string.dubbing_timeline_clear_orig_cd),
+                                    dividerColor = dividerColor,
+                                    testTag = "timeline_clear_orig_sub_button",
+                                    onClick = { onClearSubtitleLane(SubtitleLane.ORIGINAL) },
+                                )
+                            }
+                        } else null,
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawSubtitleClips(
+                                segments = segments,
+                                playheadMs = playheadMs,
+                                pxPerSec = pxPerSec,
+                                clipPadPx = clipPadPx,
+                                clipCornerPx = clipCornerPx,
+                                clipColor = subClipColor,
+                                textColor = subTextColor,
+                                preferSourceText = true,
+                                textMeasurer = textMeasurer,
+                            )
+                        }
+                    }
+                }
+
+                // Track 5: User-Imported Subtitles (with pinned far-right Delete-All button)
+                if (showImportedRow) {
+                    TimelineTrackRow(
+                        icon = Icons.Default.UploadFile,
+                        label = stringResource(R.string.dubbing_timeline_track_sub_imported),
+                        accentColor = importedAccent,
+                        laneBg = importedLaneBg,
+                        dividerColor = dividerColor,
+                        highlighted = importedSegments.isNotEmpty(),
+                        height = subLaneHeight,
+                        canvasModifier = Modifier
+                            .then(horizontalScrubModifier)
+                            .tapForPlayheadOrSegment(allowSegmentHit = false),
+                        pinnedEndAction = if (onClearSubtitleLane != null) {
+                            {
+                                PinnedDeleteLaneButton(
+                                    enabled = importedSegments.isNotEmpty(),
+                                    contentDescription = stringResource(R.string.dubbing_timeline_clear_imported_cd),
+                                    dividerColor = dividerColor,
+                                    testTag = "timeline_clear_imported_sub_button",
+                                    onClick = { onClearSubtitleLane(SubtitleLane.IMPORTED) },
+                                )
+                            }
+                        } else null,
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawSubtitleClips(
+                                segments = importedSegments,
+                                playheadMs = playheadMs,
+                                pxPerSec = pxPerSec,
+                                clipPadPx = clipPadPx,
+                                clipCornerPx = clipCornerPx,
+                                clipColor = importedClipColor,
+                                textColor = subTextColor,
+                                preferSourceText = false,
+                                textMeasurer = textMeasurer,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Continuous center playhead line aligned across the visible scrollable tracks
+            Row(modifier = Modifier.matchParentSize()) {
+                Spacer(modifier = Modifier.width(TrackHeaderWidth))
+                Canvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    val centerX = size.width * 0.5f
+                    drawLine(
+                        color = playheadColor,
+                        start = Offset(centerX, 0f),
+                        end = Offset(centerX, size.height),
+                        strokeWidth = 3f,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSubtitleClips(
+    segments: List<DubSegment>,
+    playheadMs: Long,
+    pxPerSec: Float,
+    clipPadPx: Float,
+    clipCornerPx: Float,
+    clipColor: Color,
+    textColor: Color,
+    preferSourceText: Boolean,
+    textMeasurer: TextMeasurer,
+) {
+    val centerX = size.width * 0.5f
+    fun msToX(ms: Long): Float =
+        centerX + ((ms - playheadMs).toFloat() / 1000f) * pxPerSec
+    val clipH = (size.height - clipPadPx * 2f).coerceAtLeast(16f)
+
+    for (seg in segments) {
+        val xStart = msToX(seg.startMs)
+        val xEnd = msToX(seg.endMs)
+        if (xEnd < -20f || xStart > size.width + 20f) continue
+        val blockWidth = (xEnd - xStart).coerceAtLeast(6f)
+        drawRoundRect(
+            color = clipColor,
+            topLeft = Offset(xStart, clipPadPx),
+            size = Size(blockWidth, clipH),
+            cornerRadius = CornerRadius(clipCornerPx, clipCornerPx),
+        )
+        if (blockWidth > 28f) {
+            val maxChars = (blockWidth / 12f).toInt().coerceIn(3, 28)
+            val rawText = if (preferSourceText) {
+                seg.sourceText.ifBlank { seg.translatedText }
+            } else {
+                seg.translatedText.ifBlank { seg.sourceText }
+            }.replace('\n', ' ')
+            val snippet = if (rawText.length > maxChars) rawText.take(maxChars - 1) + "…" else rawText
+            drawText(
+                textMeasurer = textMeasurer,
+                text = snippet,
+                topLeft = Offset(xStart + 8f, clipPadPx + (clipH - 18f).coerceAtLeast(0f) * 0.3f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                size = Size((blockWidth - 16f).coerceAtLeast(10f), clipH),
+                style = TextStyle(
+                    color = textColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimelineTrackRow(
+    icon: ImageVector,
+    label: String,
+    accentColor: Color,
+    laneBg: Color,
+    dividerColor: Color,
+    highlighted: Boolean,
+    height: Dp,
+    canvasModifier: Modifier = Modifier,
+    pinnedEndAction: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height),
+    ) {
+        TrackLabelCell(
+            icon = icon,
+            label = label,
+            accentColor = accentColor,
+            laneBg = laneBg,
+            dividerColor = dividerColor,
+            highlighted = highlighted,
+            height = height,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .background(laneBg),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    .then(canvasModifier),
+            ) {
+                content()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .align(Alignment.TopStart)
+                    .background(dividerColor),
+            )
+            if (pinnedEndAction != null) {
+                Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                    pinnedEndAction()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinnedDeleteLaneButton(
+    enabled: Boolean,
+    contentDescription: String,
+    dividerColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .width(PinnedActionWidth)
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(dividerColor),
+        )
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag(testTag),
+        ) {
+            Icon(
+                imageVector = Icons.Default.DeleteSweep,
+                contentDescription = contentDescription,
+                tint = if (enabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -510,8 +769,9 @@ private fun TrackLabelCell(
 ) {
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .width(TrackHeaderWidth)
             .height(height)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .background(laneBg),
     ) {
         Box(
@@ -562,10 +822,8 @@ private fun findTappedSegment(
     segments: List<DubSegment>,
     minHitWidthPx: Float,
 ): DubSegment? {
-    // Prefer exact hit first
     val tappedMs = (playheadMs + ((tapX - centerX) / pxPerSec) * 1000f).roundToLong()
     segments.firstOrNull { tappedMs in it.startMs..it.endMs }?.let { return it }
-    // Otherwise widen hit target around short blocks up to minHitWidthPx
     var bestSeg: DubSegment? = null
     var bestDist = Float.MAX_VALUE
     for (seg in segments) {
@@ -574,7 +832,7 @@ private fun findTappedSegment(
         val mid = (x0 + x1) * 0.5f
         val half = maxOf((x1 - x0) * 0.5f, minHitWidthPx * 0.5f)
         if (tapX in (mid - half)..(mid + half)) {
-            val d = kotlin.math.abs(tapX - mid)
+            val d = abs(tapX - mid)
             if (d < bestDist) {
                 bestDist = d
                 bestSeg = seg

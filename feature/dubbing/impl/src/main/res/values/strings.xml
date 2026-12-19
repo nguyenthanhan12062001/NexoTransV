@@ -136,6 +136,7 @@
 
     <!-- Source Languages & TTS -->
     <string name="dubbing_tts_piper">Piper VITS (Nhanh &amp; Nhẹ)</string>
+    <string name="dubbing_tts_vieneu_nano">VieNeu-TTS v3 Nano 24kHz (Nhẹ/Clone)</string>
     <string name="dubbing_tts_vieneu">VieNeu-TTS Turbo 48kHz (Tự nhiên)</string>
     <string name="dubbing_src_zh">Tiếng Trung (Phổ thông)</string>
     <string name="dubbing_src_yue">Tiếng Quảng Đông</string>
@@ -362,12 +363,40 @@
     <string name="dubbing_vt_use_ref_codes">Giữ mã tham chiếu giọng mẫu</string>
     <string name="dubbing_vt_saved">Đã lưu thông số giọng đọc.</string>
     <string name="dubbing_vt_badge_piper">Piper VITS</string>
+    <string name="dubbing_vt_badge_vieneu_nano">VieNeu Nano</string>
     <string name="dubbing_vt_badge_vieneu_onnx">VieNeu ONNX</string>
     <string name="dubbing_vt_badge_vieneu_gguf">VieNeu GGUF</string>
+    <string name="dubbing_vt_nano_steps">Số bước Flow-Matching (Steps)</string>
+    <string name="dubbing_vt_nano_steps_fast">8 (Nhanh)</string>
+    <string name="dubbing_vt_nano_steps_balanced">16 (Cân bằng)</string>
+    <string name="dubbing_vt_nano_steps_high">24 (Mịn nhất)</string>
+    <string name="dubbing_vt_nano_cfg">Độ bám ngữ điệu (CFG): %1$.1f</string>
+    <string name="dubbing_vt_nano_sway">Phân bổ bước (Sway): %1$+.2f</string>
     <string name="dubbing_vd_title_pron">Giọng đọc &amp; Phát âm</string>
     <string name="dubbing_dict_pron_only_err">Chỉ hỗ trợ nhập tệp từ điển phát âm JSON.</string>
     <string name="dubbing_voice_fav_add_cd">Thêm giọng %1$s vào yêu thích</string>
     <string name="dubbing_voice_fav_remove_cd">Bỏ yêu thích giọng %1$s</string>
     <string name="dubbing_voice_filter_favorites">Yêu thích</string>
     <string name="dubbing_voice_filter_favorites_count">Yêu thích (%1$d)</string>
+
+    <!-- Subtitle Pause, Export/Import SRT, Two Subtitle Lanes & CapCut Timeline -->
+    <string name="dubbing_stage_subtitles_ready">Chờ duyệt phụ đề</string>
+    <string name="dubbing_timeline_track_sub_orig">P.đề gốc</string>
+    <string name="dubbing_timeline_track_sub_imported">P.đề nhập</string>
+    <string name="dubbing_timeline_clear_orig_cd">Xóa tất cả phụ đề gốc</string>
+    <string name="dubbing_timeline_clear_imported_cd">Xóa tất cả phụ đề nhập</string>
+    <string name="dubbing_auto_translate_toggle">Tự động dịch sau khi lấy phụ đề gốc</string>
+    <string name="dubbing_sub_export_source_short">Xuất gốc</string>
+    <string name="dubbing_sub_import_short">Nhập SRT</string>
+    <string name="dubbing_sub_continue_cta">Tiếp tục</string>
+    <string name="dubbing_sub_pause_hint">Đã dừng để bạn xuất/nhập phụ đề hoặc bấm Tiếp tục.</string>
+    <string name="dubbing_sub_priority_hint">Cả 2 dòng có dữ liệu: khi tiếp tục sẽ ưu tiên phụ đề nhập.</string>
+    <string name="dubbing_msg_subtitles_ready">Đã lấy %1$d câu phụ đề gốc. Hãy xuất/nhập hoặc bấm Tiếp tục.</string>
+    <string name="dubbing_msg_source_srt_exported">Đã xuất phụ đề gốc: %1$s</string>
+    <string name="dubbing_msg_srt_imported">Đã nhập %1$d câu phụ đề từ tệp SRT.</string>
+    <string name="dubbing_msg_srt_import_err">Không thể đọc tệp SRT. Vui lòng kiểm tra định dạng mốc thời gian.</string>
+    <string name="dubbing_msg_orig_sub_cleared">Đã xóa toàn bộ phụ đề gốc.</string>
+    <string name="dubbing_msg_imported_sub_cleared">Đã xóa toàn bộ phụ đề đã nhập.</string>
+    <string name="dubbing_msg_imported_sub_prioritized">Đã chọn %1$d câu phụ đề nhập làm phụ đề chính.</string>
+    <string name="dubbing_msg_no_sub_to_continue">Chưa có dòng phụ đề nào để tiếp tục.</string>
 </resources>

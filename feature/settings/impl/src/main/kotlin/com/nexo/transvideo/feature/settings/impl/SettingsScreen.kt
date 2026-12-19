@@ -720,6 +720,7 @@ private fun SourceLanguage.toSettingsLabelRes(): Int = when (this) {
 @StringRes
 private fun TtsEngineKind.toSettingsLabelRes(): Int = when (this) {
     TtsEngineKind.PIPER -> R.string.settings_tts_piper
+    TtsEngineKind.VIENEU_NANO -> R.string.settings_tts_vieneu_nano
     TtsEngineKind.VIENEU_TURBO -> R.string.settings_tts_vieneu
 }
 

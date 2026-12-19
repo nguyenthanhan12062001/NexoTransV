@@ -16,19 +16,24 @@ data class TtsVoiceOption(
 )
 
 /**
- * Unified catalog of selectable Vietnamese voices across all 3 TTS model families:
+ * Unified catalog of selectable Vietnamese voices across all TTS model families:
  * - Piper VITS Vais1000 (`tts-piper-vi-vais1000`): 1 single-speaker voice
  * - Piper VITS VIVOS (`tts-piper-vi-vivos-x-low`): 65 voices (Speaker ID 0–64)
+ * - VieNeu-TTS v3 Nano (`tts-vieneu-nano-onnx`): 11 named 24 kHz Flow-Matching presets
  * - VieNeu-TTS v3 Turbo (`tts-vieneu-turbo-onnx-fp32` / `tts-vieneu-turbo-48k`): 25 named presets
  */
 object TtsVoiceCatalog {
     const val PACK_PIPER_VAIS1000 = "tts-piper-vi-vais1000"
     const val PACK_PIPER_VIVOS = "tts-piper-vi-vivos-x-low"
+    const val PACK_VIENEU_NANO = "tts-vieneu-nano-onnx"
     const val PACK_VIENEU_ONNX = "tts-vieneu-turbo-onnx-fp32"
     const val PACK_VIENEU_GGUF = "tts-vieneu-turbo-48k"
 
     @Volatile
     private var cachedVieNeuVoices: List<TtsVoiceOption>? = null
+
+    @Volatile
+    private var cachedVieNeuNanoVoices: List<TtsVoiceOption>? = null
 
     fun favoriteId(packId: String, voiceKey: String): String = "$packId::$voiceKey"
 
@@ -55,6 +60,7 @@ object TtsVoiceCatalog {
                 description = "Giọng số $id trong bộ 65 giọng Piper VIVOS (16kHz).",
             )
         }
+        PACK_VIENEU_NANO -> loadVieNeuNanoPresets()
         PACK_VIENEU_ONNX, PACK_VIENEU_GGUF -> loadVieNeuPresets().map { preset ->
             preset.copy(packId = packId)
         }
@@ -63,10 +69,12 @@ object TtsVoiceCatalog {
 
     fun defaultPackForEngine(kind: TtsEngineKind): String = when (kind) {
         TtsEngineKind.PIPER -> PACK_PIPER_VAIS1000
+        TtsEngineKind.VIENEU_NANO -> PACK_VIENEU_NANO
         TtsEngineKind.VIENEU_TURBO -> PACK_VIENEU_ONNX
     }
 
     fun engineForPack(packId: String): TtsEngineKind = when (packId) {
+        PACK_VIENEU_NANO -> TtsEngineKind.VIENEU_NANO
         PACK_VIENEU_ONNX, PACK_VIENEU_GGUF -> TtsEngineKind.VIENEU_TURBO
         else -> TtsEngineKind.PIPER
     }
@@ -74,6 +82,7 @@ object TtsVoiceCatalog {
     fun shortPackLabel(packId: String): String = when (packId) {
         PACK_PIPER_VAIS1000 -> "Vais1000 (1)"
         PACK_PIPER_VIVOS -> "VIVOS (65)"
+        PACK_VIENEU_NANO -> "VieNeu Nano (11)"
         PACK_VIENEU_ONNX -> "VieNeu ONNX (25)"
         PACK_VIENEU_GGUF -> "VieNeu GGUF (25)"
         else -> packId
@@ -126,6 +135,44 @@ object TtsVoiceCatalog {
             )
         }
         cachedVieNeuVoices = final
+        return final
+    }
+
+    private fun loadVieNeuNanoPresets(): List<TtsVoiceOption> {
+        cachedVieNeuNanoVoices?.let { return it }
+        val (defaultName, loaded) = VieNeuVoiceStore.loadNanoPresets()
+        val entries = loaded.values
+            .sortedWith(compareByDescending<com.nexo.transvideo.core.speech.vieneu.VieNeuVoiceData> { it.name == defaultName })
+            .mapIndexed { idx, v ->
+                val region = VieNeuVoiceStore.extractRegionFromDescription(v.description)
+                TtsVoiceOption(
+                    packId = PACK_VIENEU_NANO,
+                    engineKind = TtsEngineKind.VIENEU_NANO,
+                    speakerId = idx,
+                    voiceKey = v.name,
+                    displayName = v.name,
+                    gender = normalizeGenderLabel(v.gender),
+                    region = normalizeRegionLabel(region),
+                    description = v.description,
+                    featuredRank = if (v.name == defaultName) 1 else null,
+                )
+            }
+        val final = entries.ifEmpty {
+            listOf(
+                TtsVoiceOption(
+                    packId = PACK_VIENEU_NANO,
+                    engineKind = TtsEngineKind.VIENEU_NANO,
+                    speakerId = 0,
+                    voiceKey = "Minh Quân",
+                    displayName = "Minh Quân",
+                    gender = "Nam",
+                    region = "Bắc",
+                    description = "Nam · Bắc · Phong cách tự nhiên",
+                    featuredRank = 1,
+                )
+            )
+        }
+        cachedVieNeuNanoVoices = final
         return final
     }
 

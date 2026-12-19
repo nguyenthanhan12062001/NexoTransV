@@ -54,6 +54,7 @@ fun SourceLanguage.toDubbingLabelRes(): Int = when (this) {
 @StringRes
 fun TtsEngineKind.toDubbingLabelRes(): Int = when (this) {
     TtsEngineKind.PIPER -> R.string.dubbing_tts_piper
+    TtsEngineKind.VIENEU_NANO -> R.string.dubbing_tts_vieneu_nano
     TtsEngineKind.VIENEU_TURBO -> R.string.dubbing_tts_vieneu
 }
 
@@ -61,6 +62,7 @@ fun TtsEngineKind.toDubbingLabelRes(): Int = when (this) {
 fun ProjectStage.toDubbingLabelRes(): Int = when (this) {
     ProjectStage.CREATED -> R.string.dubbing_stage_created
     ProjectStage.ANALYZING -> R.string.dubbing_stage_analyzing
+    ProjectStage.SUBTITLES_READY -> R.string.dubbing_stage_subtitles_ready
     ProjectStage.REVIEW_READY -> R.string.dubbing_stage_review
     ProjectStage.DUBBING -> R.string.dubbing_stage_dubbing
     ProjectStage.COMPLETED -> R.string.dubbing_stage_completed

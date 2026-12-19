@@ -276,6 +276,7 @@ fun AudioSettingsDialog(
     var autoDuck by remember(initialConfig) { mutableStateOf(initialConfig.autoDucking) }
     var useGpu by remember(initialConfig) { mutableStateOf(initialConfig.useGpuIfAvailable) }
     var useOcr by remember(initialConfig) { mutableStateOf(initialConfig.enableHardcodedSubtitleOcr) }
+    var autoTranslate by remember(initialConfig) { mutableStateOf(initialConfig.autoTranslateAfterExtract) }
 
     StudioRightSheet(
         title = stringResource(R.string.dubbing_audio_ai_title),
@@ -296,6 +297,7 @@ fun AudioSettingsDialog(
                             maxSpeedCap = maxSpeed,
                             useGpuIfAvailable = useGpu,
                             enableHardcodedSubtitleOcr = useOcr,
+                            autoTranslateAfterExtract = autoTranslate,
                         )
                     )
                 },
@@ -345,6 +347,12 @@ fun AudioSettingsDialog(
             checked = useGpu,
             onCheckedChange = { useGpu = it },
             testTag = "audio_gpu_switch",
+        )
+        SheetToggleRow(
+            label = stringResource(R.string.dubbing_auto_translate_toggle),
+            checked = autoTranslate,
+            onCheckedChange = { autoTranslate = it },
+            testTag = "audio_auto_translate_switch",
         )
 
         NexoCard(

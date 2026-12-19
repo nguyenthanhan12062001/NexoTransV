@@ -288,7 +288,8 @@ fun ModelsScreen(
                 LazyColumn(
                     modifier = Modifier
                         .weight(0.64f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .testTag("models_pack_list"),
                     contentPadding = PaddingValues(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

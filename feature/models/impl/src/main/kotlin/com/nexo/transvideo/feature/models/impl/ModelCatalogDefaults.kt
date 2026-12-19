@@ -13,6 +13,7 @@ object ModelCatalogDefaults {
     const val PACK_MT_QWEN2_5_0_5B = "mt-qwen2.5-0.5b-q4"
     const val PACK_TTS_PIPER_VI = "tts-piper-vi-vais1000"
     const val PACK_TTS_PIPER_VI_VIVOS = "tts-piper-vi-vivos-x-low"
+    const val PACK_TTS_VIENEU_NANO = "tts-vieneu-nano-onnx"
     const val PACK_TTS_VIENEU_TURBO_ONNX = "tts-vieneu-turbo-onnx-fp32"
     const val PACK_TTS_VIENEU_TURBO = "tts-vieneu-turbo-48k"
 
@@ -185,6 +186,97 @@ object ModelCatalogDefaults {
                     expectedMinBytes = 500_000L,
                     extractedMarkerPath = "espeak-ng-data/phontab",
                     extractedRequiredPaths = ESPEAK_REQUIRED_PATHS,
+                ),
+            ),
+        ),
+        ModelPack(
+            id = PACK_TTS_VIENEU_NANO,
+            title = "VieNeu-TTS v3 Nano 24kHz (ONNX Flow-Matching)",
+            subtitle = "Mô hình 48M siêu gọn (~427 MB), bám sát ngữ điệu & hỗ trợ nhân bản giọng (Clone) offline, gồm 11 giọng mẫu và sea-g2p.",
+            category = ModelCategory.TTS,
+            supportedLanguages = SourceLanguage.entries.toSet(),
+            version = "3.0-nano-onnx",
+            sizeMb = 427,
+            recommendedForLowRam = true,
+            requiresLocalImport = false,
+            files = listOf(
+                ModelFileSpec(
+                    fileName = "text_encoder.onnx",
+                    downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/text_encoder.onnx?download=true",
+                    relativePath = "text_encoder.onnx",
+                    expectedMinBytes = 1_000_000L,
+                ),
+                ModelFileSpec(
+                    fileName = "duration_predictor.onnx",
+                    downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/duration_predictor.onnx?download=true",
+                    relativePath = "duration_predictor.onnx",
+                    expectedMinBytes = 100_000L,
+                ),
+                ModelFileSpec(
+                    fileName = "vector_estimator.onnx",
+                    downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/vector_estimator.onnx?download=true",
+                    relativePath = "vector_estimator.onnx",
+                    expectedMinBytes = 10_000_000L,
+                ),
+                ModelFileSpec(
+                    fileName = "codec_decoder.onnx",
+                    downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/codec_decoder.onnx?download=true",
+                    relativePath = "codec_decoder.onnx",
+                    expectedMinBytes = 10_000_000L,
+                ),
+                ModelFileSpec(
+                    fileName = "speaker_encoder.onnx",
+                    downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/speaker_encoder.onnx?download=true",
+                    relativePath = "speaker_encoder.onnx",
+                    expectedMinBytes = 5_000_000L,
+                    optional = true,
+                ),
+                ModelFileSpec(
+                    fileName = "codec_encoder.onnx",
+                    downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/codec_encoder.onnx?download=true",
+                    relativePath = "codec_encoder.onnx",
+                    expectedMinBytes = 5_000_000L,
+                    optional = true,
+                ),
+                ModelFileSpec(
+                    fileName = "reference_encoder.onnx",
+                    downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/reference_encoder.onnx?download=true",
+                    relativePath = "reference_encoder.onnx",
+                    expectedMinBytes = 1_000_000L,
+                    optional = true,
+                ),
+                ModelFileSpec(
+                    fileName = "denoiser.onnx",
+                    downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/denoiser.onnx?download=true",
+                    fallbackUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/denoiser.onnx?download=true",
+                    relativePath = "denoiser.onnx",
+                    expectedMinBytes = 5_000_000L,
+                    optional = true,
+                ),
+                ModelFileSpec(
+                    fileName = "config.json",
+                    downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/config.json?download=true",
+                    relativePath = "config.json",
+                    expectedMinBytes = 256L,
+                ),
+                ModelFileSpec(
+                    fileName = "constants.npz",
+                    downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/constants.npz?download=true",
+                    relativePath = "constants.npz",
+                    expectedMinBytes = 512L,
+                ),
+                ModelFileSpec(
+                    fileName = "voices_v3_nano.json",
+                    downloadUrl = "https://raw.githubusercontent.com/pnnbao97/VieNeu-TTS/main/src/vieneu/assets/voices_v3_nano.json",
+                    relativePath = "voices_v3_nano.json",
+                    expectedMinBytes = 256L,
+                    optional = true,
+                ),
+                ModelFileSpec(
+                    fileName = "sea_g2p.bin",
+                    downloadUrl = "https://raw.githubusercontent.com/pnnbao97/sea-g2p/main/python/sea_g2p/sea_g2p.bin",
+                    relativePath = "sea_g2p.bin",
+                    expectedMinBytes = 100_000L,
                 ),
             ),
         ),

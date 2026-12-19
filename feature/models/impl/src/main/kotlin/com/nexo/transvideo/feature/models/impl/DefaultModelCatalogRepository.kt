@@ -542,6 +542,11 @@ class DefaultModelCatalogRepository(
                 null
             }
             val selected = explicit ?: when (preferredKind) {
+                TtsEngineKind.VIENEU_NANO -> packs.firstOrNull {
+                    it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_NANO && it.installState == ModelInstallState.INSTALLED
+                } ?: packs.firstOrNull {
+                    it.category == ModelCategory.TTS && it.installState == ModelInstallState.INSTALLED
+                }
                 TtsEngineKind.VIENEU_TURBO -> packs.firstOrNull {
                     it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX && it.installState == ModelInstallState.INSTALLED
                 } ?: packs.firstOrNull {
@@ -561,16 +566,45 @@ class DefaultModelCatalogRepository(
             )
 
             val dir = File(modelsRootDir, selected.id)
-            val effectiveKind = if (
-                selected.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX ||
-                selected.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO
-            ) {
-                TtsEngineKind.VIENEU_TURBO
-            } else {
-                TtsEngineKind.PIPER
+            val effectiveKind = when (selected.id) {
+                ModelCatalogDefaults.PACK_TTS_VIENEU_NANO -> TtsEngineKind.VIENEU_NANO
+                ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX,
+                ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO,
+                -> TtsEngineKind.VIENEU_TURBO
+                else -> TtsEngineKind.PIPER
             }
 
-            if (selected.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX) {
+            if (selected.id == ModelCatalogDefaults.PACK_TTS_VIENEU_NANO) {
+                val requiredCore = listOf(
+                    "text_encoder.onnx" to MIN_BINARY_MODEL_BYTES,
+                    "duration_predictor.onnx" to MIN_BINARY_MODEL_BYTES,
+                    "vector_estimator.onnx" to MIN_BINARY_MODEL_BYTES,
+                    "codec_decoder.onnx" to MIN_BINARY_MODEL_BYTES,
+                    "config.json" to 16L,
+                    "constants.npz" to 16L,
+                    "sea_g2p.bin" to 32L,
+                )
+                val missing = requiredCore.firstOrNull { (name, minBytes) ->
+                    val f = File(dir, name)
+                    !f.isFile || f.length() < minBytes
+                }
+                if (missing != null) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Thiếu file ${missing.first} trong gói VieNeu-TTS v3 Nano ONNX.")
+                    )
+                }
+                val voicesFile = File(dir, "voices_v3_nano.json")
+                    .takeIf { it.isFile && it.length() > 0L }
+                Result.success(
+                    TtsModelPaths(
+                        engineKind = TtsEngineKind.VIENEU_NANO,
+                        modelDir = dir.absolutePath,
+                        modelFile = File(dir, "vector_estimator.onnx").absolutePath,
+                        voicesFile = voicesFile?.absolutePath.orEmpty(),
+                        codecFile = File(dir, "codec_decoder.onnx").absolutePath,
+                    )
+                )
+            } else if (selected.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX) {
                 val prefillFile = File(dir, "vieneu_prefill.onnx")
                 if (!prefillFile.isFile || prefillFile.length() < MIN_BINARY_MODEL_BYTES) {
                     return@withContext Result.failure(

@@ -47,6 +47,7 @@
     <string name="settings_lang_coming_soon">%1$s (Soon)</string>
     <string name="settings_default_tts">Vietnamese TTS Engine</string>
     <string name="settings_tts_piper">Piper VITS (Fast &amp; Light)</string>
+    <string name="settings_tts_vieneu_nano">VieNeu-TTS v3 Nano 24kHz (Light/Clone)</string>
     <string name="settings_tts_vieneu">VieNeu-TTS Turbo 48kHz (Natural)</string>
     <string name="settings_speed_cap">Max speech speed-up for long lines</string>
     <string name="settings_gpu_title">GPU / Vulkan Acceleration</string>

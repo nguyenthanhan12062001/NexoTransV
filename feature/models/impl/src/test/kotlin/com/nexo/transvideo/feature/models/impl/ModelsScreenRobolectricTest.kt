@@ -2,10 +2,11 @@ package com.nexo.transvideo.feature.models.impl
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import com.nexo.transvideo.core.model.HardwareCapability
 import com.nexo.transvideo.core.model.ModelInstallState
 import com.nexo.transvideo.core.model.ModelPack
@@ -98,17 +99,17 @@ class ModelsScreenRobolectricTest {
         composeRule.onNodeWithTag("category_tts").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("download_${ModelCatalogDefaults.PACK_TTS_PIPER_VI}")
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithTag("download_${ModelCatalogDefaults.PACK_TTS_PIPER_VI_VIVOS}")
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithTag("download_${ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX}")
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithTag("import_${ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO}")
-            .performScrollTo()
-            .assertIsDisplayed()
+        val listNode = composeRule.onNodeWithTag("models_pack_list")
+        val expectedTags = listOf(
+            "download_${ModelCatalogDefaults.PACK_TTS_PIPER_VI}",
+            "download_${ModelCatalogDefaults.PACK_TTS_PIPER_VI_VIVOS}",
+            "download_${ModelCatalogDefaults.PACK_TTS_VIENEU_NANO}",
+            "download_${ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX}",
+            "import_${ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO}",
+        )
+        expectedTags.forEach { tag ->
+            listNode.performScrollToNode(hasTestTag(tag))
+            composeRule.onNodeWithTag(tag).assertIsDisplayed()
+        }
     }
 }

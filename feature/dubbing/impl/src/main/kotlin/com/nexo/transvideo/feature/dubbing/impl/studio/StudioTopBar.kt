@@ -39,6 +39,7 @@ internal fun StudioTopBar(
     isBusy: Boolean,
     onBack: () -> Unit,
     onAnalyze: () -> Unit,
+    onContinueFromSubtitles: () -> Unit = onAnalyze,
     onDubAndExport: () -> Unit,
     onSaveGallery: () -> Unit,
     onShareVideo: () -> Unit,
@@ -148,33 +149,51 @@ internal fun StudioTopBar(
                 }
             }
 
-            if (project.segments.isEmpty()) {
-                NexoGradientButton(
-                    onClick = onAnalyze,
-                    enabled = !isBusy,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("studio_analyze_button"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.dubbing_analyze),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                        maxLines = 1,
-                    )
+            when {
+                project.stage == ProjectStage.SUBTITLES_READY ||
+                    (project.segments.isEmpty() && project.importedSegments.isNotEmpty()) -> {
+                    NexoGradientButton(
+                        onClick = onContinueFromSubtitles,
+                        enabled = !isBusy && (project.segments.isNotEmpty() || project.importedSegments.isNotEmpty()),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("studio_continue_subtitles_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dubbing_sub_continue_cta),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                            maxLines = 1,
+                        )
+                    }
                 }
-            } else {
-                NexoGradientButton(
-                    onClick = onDubAndExport,
-                    enabled = !isBusy,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("studio_dub_export_button"),
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (project.stage == ProjectStage.COMPLETED) R.string.dubbing_redub else R.string.dubbing_dub_export
-                        ),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                        maxLines = 1,
-                    )
+                project.segments.isEmpty() -> {
+                    NexoGradientButton(
+                        onClick = onAnalyze,
+                        enabled = !isBusy,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("studio_analyze_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dubbing_analyze),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                            maxLines = 1,
+                        )
+                    }
+                }
+                else -> {
+                    NexoGradientButton(
+                        onClick = onDubAndExport,
+                        enabled = !isBusy,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("studio_dub_export_button"),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (project.stage == ProjectStage.COMPLETED) R.string.dubbing_redub else R.string.dubbing_dub_export
+                            ),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         },

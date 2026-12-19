@@ -7,6 +7,7 @@ import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
+import com.nexo.transvideo.core.model.SubtitleLane
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -110,6 +111,24 @@ interface DubbingRepository {
         projectId: String,
         bilingual: Boolean? = null,
     ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun exportSourceSrtToDevice(
+        projectId: String,
+    ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun importSubtitlesFromSrt(
+        projectId: String,
+        srtContent: String,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun clearSubtitleLane(
+        projectId: String,
+        lane: SubtitleLane,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun commitPrimarySubtitleLane(
+        projectId: String,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
 
     suspend fun deleteProject(projectId: String): Result<Unit>
 

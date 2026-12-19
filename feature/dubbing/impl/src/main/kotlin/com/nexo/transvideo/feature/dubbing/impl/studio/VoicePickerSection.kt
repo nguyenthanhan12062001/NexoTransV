@@ -54,14 +54,16 @@ import com.nexo.transvideo.feature.dubbing.impl.R
 private val SUPPORTED_TTS_PACKS = listOf(
     TtsVoiceCatalog.PACK_PIPER_VAIS1000,
     TtsVoiceCatalog.PACK_PIPER_VIVOS,
+    TtsVoiceCatalog.PACK_VIENEU_NANO,
     TtsVoiceCatalog.PACK_VIENEU_ONNX,
     TtsVoiceCatalog.PACK_VIENEU_GGUF,
 )
 
 /**
- * Reusable 3-model voice picker supporting:
+ * Reusable multi-model voice picker supporting:
  * - Piper Vais1000 (1 voice)
  * - Piper VIVOS (65 voices: ID 0..64)
+ * - VieNeu-TTS v3 Nano (11 named 24 kHz Flow-Matching presets)
  * - VieNeu-TTS v3 Turbo ONNX / GGUF (25 named presets with gender & region filters)
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -85,7 +87,7 @@ internal fun VoicePickerSection(
     val visiblePacks = remember(installedPackIds) {
         SUPPORTED_TTS_PACKS.filter { it in installedPackIds }
     }
-    val hasMissingPacks = visiblePacks.size < 3
+    val hasMissingPacks = visiblePacks.size < SUPPORTED_TTS_PACKS.size
 
     val initialPack = remember(visiblePacks, selectedPackId, selectedEngine) {
         when {
@@ -159,7 +161,8 @@ internal fun VoicePickerSection(
         }
 
         val allVoices = remember(activePackId) { TtsVoiceCatalog.voicesForPack(activePackId) }
-        val isVieNeu = activePackId == TtsVoiceCatalog.PACK_VIENEU_ONNX ||
+        val isVieNeu = activePackId == TtsVoiceCatalog.PACK_VIENEU_NANO ||
+            activePackId == TtsVoiceCatalog.PACK_VIENEU_ONNX ||
             activePackId == TtsVoiceCatalog.PACK_VIENEU_GGUF
         val isVivos = activePackId == TtsVoiceCatalog.PACK_PIPER_VIVOS
 

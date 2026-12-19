@@ -27,6 +27,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import com.nexo.transvideo.core.model.ProjectStage
+import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
+import com.nexo.transvideo.core.ui.components.NexoTonalButton
+import com.nexo.transvideo.core.ui.theme.NexoShapes
+import com.nexo.transvideo.core.ui.theme.NexoTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -113,6 +122,33 @@ fun DubbingStudioScreen(
         } else {
             viewModel.onEvent(event)
         }
+    }
+
+    val srtPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            uiScope.launch {
+                val contentResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader(Charsets.UTF_8)
+                            ?.use { it.readText() }
+                            ?: error("Cannot read subtitle file")
+                    }
+                }
+                contentResult.onSuccess { raw ->
+                    viewModel.onEvent(DubbingStudioUiEvent.ImportSubtitlesSrt(raw))
+                }.onFailure {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(context.getString(R.string.dubbing_msg_srt_import_err))
+                }
+            }
+        }
+    }
+
+    fun openSrtPicker() {
+        srtPickerLauncher.launch(arrayOf("application/x-subrip", "text/plain", "application/octet-stream", "*/*"))
     }
 
     BackHandler(onBack = onBack)
@@ -348,6 +384,9 @@ fun DubbingStudioScreen(
                             isBusy = state.progress != null,
                             onBack = onBack,
                             onAnalyze = { launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase1Analyze) },
+                            onContinueFromSubtitles = {
+                                launchWithNotificationPrompt(DubbingStudioUiEvent.ContinueFromSubtitles)
+                            },
                             onDubAndExport = { launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport) },
                             onSaveGallery = { viewModel.onEvent(DubbingStudioUiEvent.ExportToGallery) },
                             onShareVideo = { viewModel.onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
@@ -361,15 +400,18 @@ fun DubbingStudioScreen(
                         ) {
                             val totalWorkspaceHeight = maxHeight + 48.dp
                             val laneHeight = when {
-                                totalWorkspaceHeight >= 400.dp -> 30.dp
-                                else -> 26.dp
+                                totalWorkspaceHeight >= 400.dp -> 38.dp
+                                else -> 34.dp
                             }
+                            val maxTimelineHeight = (maxHeight * 0.48f).coerceIn(136.dp, 236.dp)
                             val compactInspector = totalWorkspaceHeight < 400.dp
                             val effectiveShowSubtitles = if (totalWorkspaceHeight < 360.dp && !userToggledSubtitleLane) {
-                                false
+                                project.stage == ProjectStage.SUBTITLES_READY || project.importedSegments.isNotEmpty()
                             } else {
                                 state.isSubtitleLaneVisible
                             }
+                            val showSubtitleActionStrip =
+                                project.stage == ProjectStage.SUBTITLES_READY || project.importedSegments.isNotEmpty()
 
                             Column(modifier = Modifier.fillMaxSize()) {
                                 Row(
@@ -398,6 +440,9 @@ fun DubbingStudioScreen(
                                         project = project,
                                         compact = compactInspector,
                                         onAnalyze = { launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase1Analyze) },
+                                        onToggleAutoTranslate = { enabled ->
+                                            viewModel.onEvent(DubbingStudioUiEvent.ToggleAutoTranslate(enabled))
+                                        },
                                         onSelectSegment = { seg ->
                                             viewModel.onEvent(DubbingStudioUiEvent.SelectSegment(seg.id, true))
                                         },
@@ -456,22 +501,43 @@ fun DubbingStudioScreen(
                                     onZoomChange = { factor -> viewModel.onEvent(DubbingStudioUiEvent.ChangeZoom(factor)) },
                                 )
 
+                                if (showSubtitleActionStrip) {
+                                    SubtitlePauseActionStrip(
+                                        hasOriginal = project.segments.isNotEmpty(),
+                                        hasImported = project.importedSegments.isNotEmpty(),
+                                        isBusy = state.progress != null,
+                                        onExportSourceSrt = {
+                                            viewModel.onEvent(DubbingStudioUiEvent.ExportSourceSrtToDevice)
+                                        },
+                                        onImportSrt = { openSrtPicker() },
+                                        onContinue = {
+                                            launchWithNotificationPrompt(DubbingStudioUiEvent.ContinueFromSubtitles)
+                                        },
+                                    )
+                                }
+
                                 MultiTrackTimeline(
                                     durationMs = project.durationMs,
                                     playheadMs = state.playheadMs,
                                     pxPerSec = state.pxPerSec,
                                     waveform = state.waveform,
                                     segments = project.segments,
+                                    importedSegments = project.importedSegments,
+                                    showImportedSubtitleLane = project.importedSegments.isNotEmpty(),
                                     selectedSegmentId = state.selectedSegmentId,
                                     thumbnails = state.thumbnails,
                                     showSubtitleLane = effectiveShowSubtitles,
                                     laneHeight = laneHeight,
+                                    maxViewportHeight = maxTimelineHeight,
                                     onRequestThumbnail = { bucketMs -> viewModel.loadThumbnail(bucketMs) },
                                     onScrubTo = { ms -> viewModel.onEvent(DubbingStudioUiEvent.ScrubTo(ms)) },
                                     onSelectSegment = { seg ->
                                         viewModel.onEvent(DubbingStudioUiEvent.SelectSegment(seg.id, true))
                                     },
                                     onZoomChange = { factor -> viewModel.onEvent(DubbingStudioUiEvent.ChangeZoom(factor)) },
+                                    onClearSubtitleLane = { lane ->
+                                        viewModel.onEvent(DubbingStudioUiEvent.ClearSubtitleLane(lane))
+                                    },
                                 )
                             }
                         }
@@ -636,6 +702,8 @@ fun DubbingStudioScreen(
                         },
                         onSaveGallery = { viewModel.onEvent(DubbingStudioUiEvent.ExportToGallery) },
                         onExportSrtOnly = { viewModel.onEvent(DubbingStudioUiEvent.ExportSrtToDevice()) },
+                        onExportSourceSrt = { viewModel.onEvent(DubbingStudioUiEvent.ExportSourceSrtToDevice) },
+                        onImportSrt = { openSrtPicker() },
                         onShareVideo = { viewModel.onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
                         onShareSrt = { viewModel.onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
                         onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
@@ -657,3 +725,73 @@ private fun shareLocalFile(context: Context, path: String, mimeType: String, cho
     }
     context.startActivity(Intent.createChooser(intent, chooserTitle))
 }
+
+@Composable
+private fun SubtitlePauseActionStrip(
+    hasOriginal: Boolean,
+    hasImported: Boolean,
+    isBusy: Boolean,
+    onExportSourceSrt: () -> Unit,
+    onImportSrt: () -> Unit,
+    onContinue: () -> Unit,
+) {
+    val palette = NexoTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .testTag("subtitle_pause_action_strip"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = if (hasOriginal && hasImported) {
+                stringResource(R.string.dubbing_sub_priority_hint)
+            } else {
+                stringResource(R.string.dubbing_sub_pause_hint)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (hasOriginal && hasImported) palette.fits else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        NexoTonalButton(
+            onClick = onExportSourceSrt,
+            enabled = !isBusy && hasOriginal,
+            shape = NexoShapes.Control,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier
+                .height(36.dp)
+                .testTag("studio_export_source_srt_button"),
+        ) {
+            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+            Text(stringResource(R.string.dubbing_sub_export_source_short), maxLines = 1)
+        }
+        NexoTonalButton(
+            onClick = onImportSrt,
+            enabled = !isBusy,
+            shape = NexoShapes.Control,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier
+                .height(36.dp)
+                .testTag("studio_import_srt_button"),
+        ) {
+            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(14.dp))
+            Text(stringResource(R.string.dubbing_sub_import_short), maxLines = 1)
+        }
+        NexoPrimaryFillButton(
+            onClick = onContinue,
+            enabled = !isBusy && (hasOriginal || hasImported),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier
+                .height(36.dp)
+                .testTag("studio_continue_banner_button"),
+        ) {
+            Text(stringResource(R.string.dubbing_sub_continue_cta), maxLines = 1)
+        }
+    }
+}
+

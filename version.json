@@ -3,25 +3,48 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.6",
-    "versionCode": 16,
+    "versionName": "2.0.7",
+    "versionCode": 18,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "v2.0.6",
+    "tag": "v2.0.7",
     "commitSha": "",
-    "releaseNotes": "v2.0.6: improved VieNeu-TTS v3 Turbo ONNX FP32 voice naturalness by routing VieNeu through raw-preserving pronunciation rules (avoiding double normalization), trimming reference audio edge silence, switching G2P to AUTO dialect, and preserving natural MOSS waveform tails."
+    "releaseNotes": "v2.0.7: added Favorite Voices pinning & filter, VieNeu-TTS v3 Nano 24kHz Flow-Matching ONNX support with 11 presets and model download pack, and CapCut-style vertical timeline with subtitle pause gate, SRT export/import, pinned per-lane Delete-All buttons, and imported-subtitle priority."
   },
   "beta": {
-    "versionName": "2.1.0-beta.7",
-    "versionCode": 17,
-    "baseStableVersionCode": 16,
+    "versionName": "2.1.0-beta.8",
+    "versionCode": 19,
+    "baseStableVersionCode": 18,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "beta-v2.1.0-beta.7",
+    "tag": "beta-v2.1.0-beta.8",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.7 aligned with v2.0.6 VieNeu-TTS v3 Turbo ONNX FP32 voice quality and G2P/audio pipeline fixes."
+    "releaseNotes": "Beta v2.1.0-beta.8 aligned with v2.0.7 Favorite Voices, VieNeu-TTS v3 Nano 24kHz ONNX, and CapCut-style vertical timeline with subtitle pause & SRT export/import."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.7",
+      "versionCode": 18,
+      "date": "2026-12-19",
+      "tag": "v2.0.7",
+      "notes": [
+        "Added Favorite Voices: star/pin voices in VoicePickerSection, prioritize favorites at the top, add Favorites filter chip, and persist favoriteVoiceIds via SettingsRepository.",
+        "Added VieNeu-TTS v3 Nano 24kHz Flow-Matching ONNX support: bundled 11-preset voices_v3_nano.json, TtsEngineKind.VIENEU_NANO, VieNeuNanoOnnxEngine/VieNeuNanoSynthesizer, catalog download pack (~427 MB, no SHA-256), separate VieNeu Nano (11) voice picker group, and Steps/CFG/Sway tuning controls forwarded end-to-end.",
+        "Added subtitle pause & SRT workflow: ProjectStage.SUBTITLES_READY, autoTranslateAfterExtract toggle (Inspector, Audio & AI, Subtitles & Export), SrtExporter.toSourceSrt and tolerant SrtCodec.parseSrt, SAF OpenDocument SRT import, and automatic priority for imported subtitles on continue/dub.",
+        "Upgraded MultiTrackTimeline to a CapCut-style vertically scrollable track list (Video, Original Audio, Dubbed, Orig Sub, Imported) with pinned Time Ruler, horizontal-only playhead scrubbing, two-finger-only pinch zoom, and pinned 48dp far-right Delete-All buttons on each subtitle lane."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.8",
+      "versionCode": 19,
+      "date": "2026-12-19",
+      "tag": "beta-v2.1.0-beta.8",
+      "notes": [
+        "Aligned beta channel with v2.0.7 Favorite Voices, VieNeu-TTS v3 Nano 24kHz ONNX, subtitle pause & SRT export/import, and CapCut-style vertical timeline."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.6",

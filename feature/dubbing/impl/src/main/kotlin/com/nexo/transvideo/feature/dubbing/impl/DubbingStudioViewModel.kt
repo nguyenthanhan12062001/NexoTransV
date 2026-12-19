@@ -12,8 +12,10 @@ import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.ModelInstallState
 import com.nexo.transvideo.core.model.ModelReadiness
 import com.nexo.transvideo.core.model.PipelineProgress
+import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
+import com.nexo.transvideo.core.model.SubtitleLane
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.model.VoiceTuningParams
 import com.nexo.transvideo.core.speech.TtsVoiceCatalog
@@ -98,7 +100,7 @@ data class DubbingStudioUiState(
 
     val activePlayheadSegment: DubSegment?
         get() {
-            val segs = project?.segments.orEmpty()
+            val segs = project?.segments.orEmpty().ifEmpty { project?.importedSegments.orEmpty() }
             return segs.firstOrNull { it.id == selectedSegmentId }
                 ?: segs.firstOrNull { playheadMs in it.startMs..it.endMs }
                 ?: segs.firstOrNull()
@@ -108,8 +110,14 @@ data class DubbingStudioUiState(
         get() = project?.segments?.firstOrNull { it.id == editingSegmentId }
 
     val subtitleAtPlayhead: DubSegment?
-        get() = project?.segments?.firstOrNull {
-            !it.isMuted && playheadMs in it.startMs..it.endMs
+        get() {
+            val importedMatch = project?.importedSegments?.firstOrNull {
+                !it.isMuted && playheadMs in it.startMs..it.endMs
+            }
+            if (importedMatch != null) return importedMatch
+            return project?.segments?.firstOrNull {
+                !it.isMuted && playheadMs in it.startMs..it.endMs
+            }
         }
 
     val hasSynthesizedClips: Boolean
@@ -170,6 +178,11 @@ sealed interface DubbingStudioUiEvent {
     data class ChangeZoom(val factor: Float) : DubbingStudioUiEvent
     data object ExportToGallery : DubbingStudioUiEvent
     data class ExportSrtToDevice(val bilingual: Boolean? = null) : DubbingStudioUiEvent
+    data object ExportSourceSrtToDevice : DubbingStudioUiEvent
+    data class ImportSubtitlesSrt(val srtContent: String) : DubbingStudioUiEvent
+    data class ClearSubtitleLane(val lane: SubtitleLane) : DubbingStudioUiEvent
+    data object ContinueFromSubtitles : DubbingStudioUiEvent
+    data class ToggleAutoTranslate(val enabled: Boolean) : DubbingStudioUiEvent
     data object ShareOutputVideo : DubbingStudioUiEvent
     data object ShareSrtSubtitle : DubbingStudioUiEvent
     data object ToggleProgressMinimized : DubbingStudioUiEvent
@@ -242,6 +255,7 @@ class DubbingStudioViewModel(
         val ttsInstalled = installedIds.filter {
             it == TtsVoiceCatalog.PACK_PIPER_VAIS1000 ||
                 it == TtsVoiceCatalog.PACK_PIPER_VIVOS ||
+                it == TtsVoiceCatalog.PACK_VIENEU_NANO ||
                 it == TtsVoiceCatalog.PACK_VIENEU_ONNX ||
                 it == TtsVoiceCatalog.PACK_VIENEU_GGUF
         }.toSet()
@@ -664,6 +678,95 @@ class DubbingStudioViewModel(
                         }
                 }
             }
+            DubbingStudioUiEvent.ExportSourceSrtToDevice -> {
+                viewModelScope.launch {
+                    dubbingRepository.exportSourceSrtToDevice(projectId)
+                        .onSuccess { uri ->
+                            _effects.trySend(
+                                DubbingStudioEffect.ShowMessage(
+                                    DubbingUiText.Resource(R.string.dubbing_msg_source_srt_exported, listOf(uri))
+                                )
+                            )
+                        }
+                        .onFailure { err ->
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_srt_export_err)))
+                        }
+                }
+            }
+            is DubbingStudioUiEvent.ImportSubtitlesSrt -> {
+                viewModelScope.launch {
+                    dubbingRepository.importSubtitlesFromSrt(projectId, event.srtContent)
+                        .onSuccess { updated ->
+                            _effects.trySend(
+                                DubbingStudioEffect.ShowMessage(
+                                    DubbingUiText.Resource(R.string.dubbing_msg_srt_imported, listOf(updated.importedSegments.size))
+                                )
+                            )
+                        }
+                        .onFailure { err ->
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_srt_import_err)))
+                        }
+                }
+            }
+            is DubbingStudioUiEvent.ClearSubtitleLane -> {
+                viewModelScope.launch {
+                    dubbingRepository.clearSubtitleLane(projectId, event.lane)
+                        .onSuccess {
+                            if (event.lane == SubtitleLane.ORIGINAL) {
+                                localState.update { it.copy(selectedSegmentId = null, editingSegmentId = null) }
+                            }
+                            val msgRes = if (event.lane == SubtitleLane.ORIGINAL) {
+                                R.string.dubbing_msg_orig_sub_cleared
+                            } else {
+                                R.string.dubbing_msg_imported_sub_cleared
+                            }
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(msgRes)))
+                        }
+                        .onFailure { err ->
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_segment_save_err)))
+                        }
+                }
+            }
+            DubbingStudioUiEvent.ContinueFromSubtitles -> {
+                val proj = uiState.value.project ?: return
+                if (proj.importedSegments.isNotEmpty()) {
+                    viewModelScope.launch {
+                        dubbingRepository.commitPrimarySubtitleLane(projectId)
+                            .onSuccess { updated ->
+                                localState.update {
+                                    it.copy(selectedSegmentId = updated.segments.firstOrNull()?.id)
+                                }
+                                _effects.trySend(
+                                    DubbingStudioEffect.ShowMessage(
+                                        DubbingUiText.Resource(
+                                            R.string.dubbing_msg_imported_sub_prioritized,
+                                            listOf(updated.segments.size),
+                                        )
+                                    )
+                                )
+                            }
+                            .onFailure { err ->
+                                _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_segment_save_err)))
+                            }
+                    }
+                } else if (proj.segments.isNotEmpty()) {
+                    launchPhase1()
+                } else {
+                    _effects.trySend(
+                        DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_no_sub_to_continue))
+                    )
+                }
+            }
+            is DubbingStudioUiEvent.ToggleAutoTranslate -> {
+                val proj = uiState.value.project ?: return
+                val updatedCfg = proj.audioConfig.copy(autoTranslateAfterExtract = event.enabled)
+                viewModelScope.launch {
+                    dubbingRepository.updateAudioConfig(projectId, updatedCfg)
+                        .onFailure { err ->
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_audio_save_err)))
+                        }
+                }
+            }
             DubbingStudioUiEvent.ShareOutputVideo -> {
                 val mp4 = uiState.value.project?.outputVideoPath
                 if (mp4.isNullOrBlank()) {
@@ -765,27 +868,43 @@ class DubbingStudioViewModel(
             dubbingRepository.runPhase1AnalyzeAndTranslate(projectId)
                 .onSuccess { updated ->
                     val firstId = updated.segments.firstOrNull()?.id
-                    val reviewSegments = updated.segments.filter { it.needsReview }
-                    val speakerCount = updated.segments.map { it.speakerLabel }.distinct().size
-                    val summary = StudioCompletionSummary.Phase1Summary(
-                        totalSegments = updated.segments.size,
-                        speakerCount = speakerCount,
-                        reviewCount = reviewSegments.size,
-                        firstReviewSegmentId = reviewSegments.firstOrNull()?.id,
-                    )
-                    localState.update {
-                        it.copy(
-                            selectedSegmentId = firstId,
-                            isProgressMinimized = false,
-                            completionSummary = summary,
+                    if (updated.stage == ProjectStage.SUBTITLES_READY) {
+                        localState.update {
+                            it.copy(
+                                selectedSegmentId = firstId,
+                                isProgressMinimized = false,
+                                completionSummary = null,
+                            )
+                        }
+                        _effects.trySend(DubbingStudioEffect.TriggerHaptic)
+                        _effects.trySend(
+                            DubbingStudioEffect.ShowMessage(
+                                DubbingUiText.Resource(R.string.dubbing_msg_subtitles_ready, listOf(updated.segments.size))
+                            )
+                        )
+                    } else {
+                        val reviewSegments = updated.segments.filter { it.needsReview }
+                        val speakerCount = updated.segments.map { it.speakerLabel }.distinct().size
+                        val summary = StudioCompletionSummary.Phase1Summary(
+                            totalSegments = updated.segments.size,
+                            speakerCount = speakerCount,
+                            reviewCount = reviewSegments.size,
+                            firstReviewSegmentId = reviewSegments.firstOrNull()?.id,
+                        )
+                        localState.update {
+                            it.copy(
+                                selectedSegmentId = firstId,
+                                isProgressMinimized = false,
+                                completionSummary = summary,
+                            )
+                        }
+                        _effects.trySend(DubbingStudioEffect.TriggerHaptic)
+                        _effects.trySend(
+                            DubbingStudioEffect.ShowMessage(
+                                DubbingUiText.Resource(R.string.dubbing_msg_phase1_done, listOf(updated.segments.size))
+                            )
                         )
                     }
-                    _effects.trySend(DubbingStudioEffect.TriggerHaptic)
-                    _effects.trySend(
-                        DubbingStudioEffect.ShowMessage(
-                            DubbingUiText.Resource(R.string.dubbing_msg_phase1_done, listOf(updated.segments.size))
-                        )
-                    )
                 }
                 .onFailure { err ->
                     localState.update { it.copy(isProgressMinimized = false) }

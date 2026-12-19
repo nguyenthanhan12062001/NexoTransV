@@ -36,14 +36,40 @@ class DefaultModelCatalogTtsAndOcrTest {
     fun `VieNeu packs skip sha256 verification`() {
         val catalog = ModelCatalogDefaults.initialCatalog()
         val vieneuPacks = catalog.filter {
-            it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX ||
+            it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_NANO ||
+                it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX ||
                 it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO
         }
-        assertEquals(2, vieneuPacks.size)
+        assertEquals(3, vieneuPacks.size)
         vieneuPacks.forEach { pack ->
             pack.files.forEach { spec ->
                 assertNull("VieNeu file ${spec.fileName} must not enforce sha256", spec.sha256)
             }
+        }
+    }
+
+    @Test
+    fun `resolveTtsModels resolves installed VieNeu v3 Nano ONNX pack`(): Unit = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val modelsRoot = File(context.filesDir, "offline_models")
+        modelsRoot.deleteRecursively()
+        try {
+            val nanoPack = ModelCatalogDefaults.initialCatalog()
+                .first { it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_NANO }
+            seedPackFiles(File(modelsRoot, nanoPack.id), nanoPack.files)
+
+            val repo = DefaultModelCatalogRepository(context, probe, dispatchers)
+            repo.refreshState()
+
+            val resolved = repo.resolveTtsModels(
+                preferredKind = TtsEngineKind.VIENEU_NANO,
+                preferredPackId = ModelCatalogDefaults.PACK_TTS_VIENEU_NANO,
+            ).getOrThrow()
+            assertEquals(TtsEngineKind.VIENEU_NANO, resolved.engineKind)
+            assertTrue(resolved.modelFile.endsWith("vector_estimator.onnx"))
+            assertTrue(resolved.codecFile.endsWith("codec_decoder.onnx"))
+        } finally {
+            modelsRoot.deleteRecursively()
         }
     }
 

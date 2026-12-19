@@ -85,6 +85,13 @@ internal fun ProjectCard(
             barFraction = 0f,
             isIndeterminate = true,
         )
+        ProjectStage.SUBTITLES_READY -> StageBadgeSpec(
+            colors = palette.reviewInfoChip,
+            label = stringResource(R.string.dubbing_stage_subtitles_ready),
+            barColor = palette.primaryFill,
+            barFraction = 0.35f,
+            isIndeterminate = false,
+        )
         ProjectStage.REVIEW_READY -> if (reviewCount > 0) {
             StageBadgeSpec(
                 colors = palette.tightChip,
