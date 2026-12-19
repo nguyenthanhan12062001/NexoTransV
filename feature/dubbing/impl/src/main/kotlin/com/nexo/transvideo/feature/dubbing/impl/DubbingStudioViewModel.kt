@@ -64,6 +64,9 @@ data class DubbingStudioUiState(
     val isSpeakerGlossaryOpen: Boolean = false,
     val inspectorTab: InspectorTab = InspectorTab.SELECTED_DETAIL,
     val isAuditioning: Boolean = false,
+    val isSubtitleLaneVisible: Boolean = true,
+    val isSpeedPanelOpen: Boolean = false,
+    val thumbnails: Map<Long, String> = emptyMap(),
 ) {
     val activePlayheadSegment: DubSegment?
         get() {
@@ -118,6 +121,9 @@ sealed interface DubbingStudioUiEvent {
     data object DismissCompletionSummary : DubbingStudioUiEvent
     data object JumpToFirstReviewSegment : DubbingStudioUiEvent
     data object PreviewDubbedNow : DubbingStudioUiEvent
+    data object ToggleSubtitleLane : DubbingStudioUiEvent
+    data class SetSpeedPanelOpen(val open: Boolean) : DubbingStudioUiEvent
+    data class SetSegmentSpeed(val segmentId: String, val speed: Float?) : DubbingStudioUiEvent
 }
 
 sealed interface DubbingStudioEffect {
@@ -143,6 +149,9 @@ private data class LocalStudioState(
     val isAuditioning: Boolean = false,
     val isProgressMinimized: Boolean = false,
     val completionSummary: StudioCompletionSummary? = null,
+    val isSubtitleLaneVisible: Boolean = true,
+    val isSpeedPanelOpen: Boolean = false,
+    val thumbnails: Map<Long, String> = emptyMap(),
 )
 
 class DubbingStudioViewModel(
@@ -152,6 +161,7 @@ class DubbingStudioViewModel(
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(LocalStudioState())
+    private val inFlightThumbBuckets = mutableSetOf<Long>()
     private val _effects = Channel<DubbingStudioEffect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
 
@@ -183,6 +193,9 @@ class DubbingStudioViewModel(
             isSpeakerGlossaryOpen = local.isSpeakerGlossaryOpen,
             inspectorTab = local.inspectorTab,
             isAuditioning = local.isAuditioning,
+            isSubtitleLaneVisible = local.isSubtitleLaneVisible,
+            isSpeedPanelOpen = local.isSpeedPanelOpen,
+            thumbnails = local.thumbnails,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -417,6 +430,36 @@ class DubbingStudioViewModel(
                     )
                 }
                 _effects.trySend(DubbingStudioEffect.SeekPlayer(0L))
+            }
+            DubbingStudioUiEvent.ToggleSubtitleLane -> {
+                localState.update { it.copy(isSubtitleLaneVisible = !it.isSubtitleLaneVisible) }
+            }
+            is DubbingStudioUiEvent.SetSpeedPanelOpen -> {
+                localState.update { it.copy(isSpeedPanelOpen = event.open) }
+            }
+            is DubbingStudioUiEvent.SetSegmentSpeed -> {
+                viewModelScope.launch {
+                    dubbingRepository.updateSegmentSpeed(projectId, event.segmentId, event.speed)
+                        .onFailure { err ->
+                            _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_segment_save_err)))
+                        }
+                }
+            }
+        }
+    }
+
+    fun loadThumbnail(bucketMs: Long) {
+        val normalized = (bucketMs.coerceAtLeast(0L) / 2_000L) * 2_000L
+        if (localState.value.thumbnails.containsKey(normalized)) return
+        if (!inFlightThumbBuckets.add(normalized)) return
+        viewModelScope.launch {
+            try {
+                dubbingRepository.thumbnailAt(projectId, normalized, targetHeightPx = 120)
+                    .onSuccess { path ->
+                        localState.update { it.copy(thumbnails = it.thumbnails + (normalized to path)) }
+                    }
+            } finally {
+                inFlightThumbBuckets.remove(normalized)
             }
         }
     }

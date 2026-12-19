@@ -54,6 +54,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
@@ -114,6 +116,7 @@ class DefaultDubbingRepository(
     private val deletedIds = ConcurrentHashMap.newKeySet<String>()
     private val activeJobsLock = Any()
     private val activeJobs = ConcurrentHashMap<String, ActivePipelineJob>()
+    private val thumbnailSemaphore = Semaphore(2)
 
     override fun observeProject(projectId: String): Flow<DubbingProject?> =
         _projects.map { list -> list.firstOrNull { it.id == projectId } }
@@ -153,8 +156,20 @@ class DefaultDubbingRepository(
         }
 
         val defaultAudio = settingsRepository?.settings?.value?.defaultAudioConfig ?: DubbingAudioConfig()
+        val projectId = UUID.randomUUID().toString().take(12)
+        val coverPath = runCatching {
+            val coverFile = File(storage.projectDir(projectId), "cover.jpg")
+            val sampleTimeMs = minOf(1_000L, (meta.durationMs / 4L).coerceAtLeast(0L))
+            mediaProcessor.extractThumbnail(
+                videoUriString = videoUriString,
+                timeMs = sampleTimeMs,
+                outputJpegPath = coverFile.absolutePath,
+                targetHeightPx = 220,
+            ).getOrNull()
+        }.getOrNull()
+
         val project = DubbingProject(
-            id = UUID.randomUUID().toString().take(12),
+            id = projectId,
             title = title.ifBlank { "Video_${System.currentTimeMillis() % 10000}" },
             sourceUriString = videoUriString,
             sourceLanguage = sourceLanguage,
@@ -164,6 +179,7 @@ class DefaultDubbingRepository(
             stage = ProjectStage.CREATED,
             audioConfig = defaultAudio,
             updatedAtEpochMs = System.currentTimeMillis(),
+            coverImagePath = coverPath,
         )
         upsertProject(project)
         Result.success(project)
@@ -839,6 +855,66 @@ class DefaultDubbingRepository(
         )
         upsertProject(updated)
         Result.success(updated)
+    }
+
+    override suspend fun updateSegmentSpeed(
+        projectId: String,
+        segmentId: String,
+        speed: Float?,
+    ): Result<DubbingProject> = withContext(dispatchers.io) {
+        val proj = findProject(projectId)
+            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+        val maxCap = proj.audioConfig.maxSpeedCap.coerceIn(1.0f, 1.55f)
+        val normalizedSpeed = speed?.coerceIn(0.8f, maxCap)
+        val updatedList = proj.segments.map { seg ->
+            if (seg.id == segmentId) {
+                seg.copy(
+                    speedOverride = normalizedSpeed,
+                    synthesizedAudioPath = null,
+                )
+            } else seg
+        }
+        val reevaluated = AnchorTimeAligner.evaluateAll(
+            segments = updatedList,
+            maxSpeedCap = proj.audioConfig.maxSpeedCap,
+            totalVideoDurationMs = proj.durationMs,
+        )
+        val updated = proj.copy(
+            segments = reevaluated,
+            updatedAtEpochMs = System.currentTimeMillis(),
+        )
+        upsertProject(updated)
+        Result.success(updated)
+    }
+
+    override suspend fun thumbnailAt(
+        projectId: String,
+        timeMs: Long,
+        targetHeightPx: Int,
+    ): Result<String> = withContext(dispatchers.io) {
+        val proj = findProject(projectId)
+            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+        if (proj.sourceUriString.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Video source is empty."))
+        }
+        val bucketMs = ((timeMs.coerceAtLeast(0L) / 2_000L) * 2_000L)
+            .coerceAtMost(proj.durationMs.coerceAtLeast(0L))
+        val thumbsDir = File(storage.projectDir(projectId), "thumbs").apply { mkdirs() }
+        val thumbFile = File(thumbsDir, "t_${bucketMs}.jpg")
+        if (thumbFile.exists() && thumbFile.length() > 0L) {
+            return@withContext Result.success(thumbFile.absolutePath)
+        }
+        thumbnailSemaphore.withPermit {
+            if (thumbFile.exists() && thumbFile.length() > 0L) {
+                return@withPermit Result.success(thumbFile.absolutePath)
+            }
+            mediaProcessor.extractThumbnail(
+                videoUriString = proj.sourceUriString,
+                timeMs = bucketMs,
+                outputJpegPath = thumbFile.absolutePath,
+                targetHeightPx = targetHeightPx,
+            )
+        }
     }
 
     override suspend fun updateSegmentSpeaker(

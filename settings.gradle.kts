@@ -28,6 +28,7 @@ include(
   ":app",
   ":core:model",
   ":core:common",
+  ":core:ui",
   ":core:speech",
   ":core:media",
   ":core:translate",

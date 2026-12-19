@@ -2,6 +2,7 @@ package com.nexo.transvideo.core.media
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -842,6 +843,52 @@ class AndroidMediaProcessor(
                 }
             }
         }
+
+    override suspend fun extractThumbnail(
+        videoUriString: String,
+        timeMs: Long,
+        outputJpegPath: String,
+        targetHeightPx: Int,
+    ): Result<String> = withContext(dispatchers.io) {
+        runCatching {
+            val outFile = File(outputJpegPath)
+            outFile.parentFile?.mkdirs()
+            val retriever = MediaMetadataRetriever()
+            var rawBitmap: Bitmap? = null
+            var scaledBitmap: Bitmap? = null
+            try {
+                retriever.setDataSource(context, Uri.parse(videoUriString))
+                val frameUs = (timeMs.coerceAtLeast(0L)) * 1_000L
+                rawBitmap = retriever.getFrameAtTime(frameUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.frameAtTime
+                    ?: throw IllegalStateException("Cannot extract video frame at ${timeMs}ms.")
+                val targetH = targetHeightPx.coerceIn(48, 360)
+                val ratio = targetH.toFloat() / rawBitmap.height.coerceAtLeast(1).toFloat()
+                val targetW = (rawBitmap.width * ratio).toInt().coerceAtLeast(48)
+                scaledBitmap = if (rawBitmap.height > targetH) {
+                    Bitmap.createScaledBitmap(rawBitmap, targetW, targetH, true)
+                } else {
+                    rawBitmap
+                }
+                val tmp = File(outFile.parentFile, "${outFile.name}.tmp")
+                FileOutputStream(tmp).use { fos ->
+                    scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 78, fos)
+                }
+                if (outFile.exists()) outFile.delete()
+                if (!tmp.renameTo(outFile)) {
+                    tmp.copyTo(outFile, overwrite = true)
+                    tmp.delete()
+                }
+                outFile.absolutePath
+            } finally {
+                if (scaledBitmap != null && scaledBitmap !== rawBitmap) {
+                    scaledBitmap.recycle()
+                }
+                rawBitmap?.recycle()
+                runCatching { retriever.release() }
+            }
+        }
+    }
 
     override fun cancel() {
         cancelled.set(true)

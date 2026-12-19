@@ -33,6 +33,7 @@ dependencies {
     implementation(project(":feature:models:api"))
     implementation(project(":feature:settings:api"))
     implementation(project(":core:common"))
+    implementation(project(":core:ui"))
     implementation(project(":core:media"))
     implementation(project(":core:speech"))
     implementation(project(":core:translate"))

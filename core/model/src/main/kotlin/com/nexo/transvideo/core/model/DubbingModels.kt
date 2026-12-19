@@ -132,4 +132,5 @@ data class DubbingProject(
     val vocalsStemPath: String? = null,
     val speakerProfiles: List<SpeakerVoiceProfile> = emptyList(),
     val glossary: List<DubbingGlossaryEntry> = emptyList(),
+    val coverImagePath: String? = null,
 )

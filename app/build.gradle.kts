@@ -92,6 +92,7 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 dependencies {
   implementation(project(":core:model"))
   implementation(project(":core:common"))
+  implementation(project(":core:ui"))
   implementation(project(":core:speech"))
   implementation(project(":core:media"))
   implementation(project(":core:translate"))

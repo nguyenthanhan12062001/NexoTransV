@@ -85,7 +85,7 @@ class DubbingStudioRobolectricTest {
         composeRule.onNodeWithTag("studio_audio_settings_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tts_engine_vieneu_turbo").performScrollTo().performClick()
-        composeRule.onNodeWithTag("audio_settings_save_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("audio_settings_save_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         assertEquals(
@@ -101,7 +101,7 @@ class DubbingStudioRobolectricTest {
         composeRule.onNodeWithTag("sg_glossary_source_input").performScrollTo().performTextReplacement("AI")
         composeRule.onNodeWithTag("sg_glossary_target_input").performScrollTo().performTextReplacement("Trí tuệ nhân tạo")
         composeRule.onNodeWithTag("sg_add_term_button").performScrollTo().performClick()
-        composeRule.onNodeWithTag("sg_save_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sg_save_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         assertEquals(

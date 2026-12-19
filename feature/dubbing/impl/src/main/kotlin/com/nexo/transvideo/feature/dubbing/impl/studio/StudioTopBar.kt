@@ -1,0 +1,172 @@
+package com.nexo.transvideo.feature.dubbing.impl.studio
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.ProjectStage
+import com.nexo.transvideo.core.ui.components.NexoGradientButton
+import com.nexo.transvideo.core.ui.components.NexoTonalButton
+import com.nexo.transvideo.core.ui.components.NexoTopBar
+import com.nexo.transvideo.feature.dubbing.impl.R
+import java.util.Locale
+
+@Composable
+internal fun StudioTopBar(
+    project: DubbingProject,
+    isBusy: Boolean,
+    onBack: () -> Unit,
+    onAnalyze: () -> Unit,
+    onDubAndExport: () -> Unit,
+    onSaveGallery: () -> Unit,
+    onShareVideo: () -> Unit,
+    onShareSrt: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var shareMenuOpen by remember { mutableStateOf(false) }
+    val reviewCount = remember(project.segments) { project.segments.count { it.needsReview } }
+    val subtitle = if (reviewCount > 0) {
+        stringResource(
+            R.string.dubbing_studio_meta_review,
+            project.sourceLanguage.code.uppercase(Locale.US),
+            project.segments.size,
+            reviewCount,
+        )
+    } else {
+        stringResource(
+            R.string.dubbing_studio_meta_clean,
+            project.sourceLanguage.code.uppercase(Locale.US),
+            project.segments.size,
+        )
+    }
+
+    NexoTopBar(
+        title = project.title,
+        subtitle = subtitle,
+        modifier = modifier,
+        navigationIcon = {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("studio_back_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.dubbing_back_cd),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        },
+        actions = {
+            if (!project.outputVideoPath.isNullOrBlank()) {
+                Box {
+                    NexoTonalButton(
+                        onClick = { shareMenuOpen = true },
+                        enabled = !isBusy,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("studio_share_menu_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = stringResource(R.string.dubbing_share_menu_cd),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = shareMenuOpen,
+                        onDismissRequest = { shareMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.dubbing_save_gallery_cd)) },
+                            leadingIcon = {
+                                Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                shareMenuOpen = false
+                                onSaveGallery()
+                            },
+                            modifier = Modifier.testTag("studio_save_gallery_button"),
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.dubbing_share_video_cd)) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                shareMenuOpen = false
+                                onShareVideo()
+                            },
+                            modifier = Modifier.testTag("studio_share_video_button"),
+                        )
+                        if (!project.outputSrtPath.isNullOrBlank()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.dubbing_share_srt_cd)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    shareMenuOpen = false
+                                    onShareSrt()
+                                },
+                                modifier = Modifier.testTag("studio_share_srt_button"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            NexoTonalButton(
+                onClick = onAnalyze,
+                enabled = !isBusy,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("studio_analyze_button"),
+            ) {
+                Text(
+                    text = stringResource(
+                        if (project.segments.isEmpty()) R.string.dubbing_analyze else R.string.dubbing_retranslate
+                    ),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                    maxLines = 1,
+                )
+            }
+
+            if (project.segments.isNotEmpty()) {
+                NexoGradientButton(
+                    onClick = onDubAndExport,
+                    enabled = !isBusy,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("studio_dub_export_button"),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (project.stage == ProjectStage.COMPLETED) R.string.dubbing_redub else R.string.dubbing_dub_export
+                        ),
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        maxLines = 1,
+                    )
+                }
+            }
+        },
+    )
+}

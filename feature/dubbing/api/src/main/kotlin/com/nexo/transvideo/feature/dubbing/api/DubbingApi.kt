@@ -40,6 +40,18 @@ interface DubbingRepository {
         isMuted: Boolean,
     ): Result<DubbingProject>
 
+    suspend fun updateSegmentSpeed(
+        projectId: String,
+        segmentId: String,
+        speed: Float?,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun thumbnailAt(
+        projectId: String,
+        timeMs: Long,
+        targetHeightPx: Int = 160,
+    ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
+
     suspend fun updateSegmentSpeaker(
         projectId: String,
         segmentId: String,

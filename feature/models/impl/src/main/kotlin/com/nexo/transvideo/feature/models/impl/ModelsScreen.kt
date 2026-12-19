@@ -1,7 +1,6 @@
 package com.nexo.transvideo.feature.models.impl
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
@@ -32,16 +30,10 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -63,6 +55,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexo.transvideo.core.model.ModelCategory
 import com.nexo.transvideo.core.model.ModelInstallState
 import com.nexo.transvideo.core.model.ModelPack
+import com.nexo.transvideo.core.ui.components.NexoCard
+import com.nexo.transvideo.core.ui.components.NexoChip
+import com.nexo.transvideo.core.ui.components.NexoGradientButton
+import com.nexo.transvideo.core.ui.components.NexoProgressBar
+import com.nexo.transvideo.core.ui.components.NexoTonalButton
+import com.nexo.transvideo.core.ui.theme.NexoShapes
+import com.nexo.transvideo.core.ui.theme.NexoTheme
 
 @Composable
 fun ModelsScreen(
@@ -73,6 +72,7 @@ fun ModelsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val palette = NexoTheme.colors
 
     LaunchedEffect(viewModel, context) {
         viewModel.effects.collect { effect ->
@@ -121,68 +121,59 @@ fun ModelsScreen(
                             text = stringResource(R.string.models_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Text(
+                        NexoChip(
                             text = stringResource(
                                 if (state.readiness.isAllReady) R.string.models_ready else R.string.models_need_download
                             ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (state.readiness.isAllReady) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.tertiary
-                            },
+                            colors = if (state.readiness.isAllReady) palette.fitsChip else palette.tightChip,
+                            leadingDotColor = if (state.readiness.isAllReady) palette.fits else palette.tight,
                         )
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                NexoCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    contentPadding = PaddingValues(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Memory,
-                                contentDescription = stringResource(R.string.models_hw_cd),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.models_hw_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.models_hw_cpu,
-                                state.hardware.bigCores,
-                                state.hardware.totalCores,
-                                state.hardware.recommendedThreads,
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Icon(
+                            imageVector = Icons.Default.Memory,
+                            contentDescription = stringResource(R.string.models_hw_cd),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = if (state.hardware.gpuSupported) {
-                                stringResource(R.string.models_hw_gpu, state.hardware.gpuName)
-                            } else {
-                                stringResource(R.string.models_hw_no_gpu)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = stringResource(R.string.models_hw_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                    Text(
+                        text = stringResource(
+                            R.string.models_hw_cpu,
+                            state.hardware.bigCores,
+                            state.hardware.totalCores,
+                            state.hardware.recommendedThreads,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = if (state.hardware.gpuSupported) {
+                            stringResource(R.string.models_hw_gpu, state.hardware.gpuName)
+                        } else {
+                            stringResource(R.string.models_hw_no_gpu)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -199,9 +190,9 @@ fun ModelsScreen(
                         val label = stringResource(category.toLabelRes())
                         Surface(
                             onClick = { viewModel.onEvent(ModelsUiEvent.SelectCategory(category)) },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = NexoShapes.Control,
                             color = if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer
+                                palette.activeChip.container
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerLow
                             },
@@ -221,6 +212,7 @@ fun ModelsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.weight(1f),
                                 ) {
+                                    val iconTint = if (selected) palette.activeChip.content else MaterialTheme.colorScheme.onSurfaceVariant
                                     Icon(
                                         imageVector = when (category) {
                                             ModelCategory.VAD -> Icons.Default.GraphicEq
@@ -232,11 +224,14 @@ fun ModelsScreen(
                                             ModelCategory.OCR -> Icons.Default.Description
                                         },
                                         contentDescription = label,
+                                        tint = iconTint,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) palette.activeChip.content else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -245,7 +240,7 @@ fun ModelsScreen(
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
                                         contentDescription = stringResource(R.string.models_installed_cd),
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = palette.fits,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
@@ -297,143 +292,128 @@ private fun ModelPackCard(
     onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (pack.installState == ModelInstallState.INSTALLED) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            },
-        ),
+    val palette = NexoTheme.colors
+    val isInstalled = pack.installState == ModelInstallState.INSTALLED
+
+    NexoCard(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentPadding = PaddingValues(14.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("model_card_${pack.id}"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = pack.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = pack.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                FilterChip(
-                    selected = pack.installState == ModelInstallState.INSTALLED,
-                    onClick = {},
-                    label = {
-                        Text(
-                            text = "${pack.sizeMb} MB",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    },
-                )
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(
-                        R.string.models_languages,
-                        pack.supportedLanguages.joinToString(", ") { it.code.uppercase() },
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
+                    text = pack.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = pack.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (pack.recommendedForLowRam) {
-                    Text(
-                        text = stringResource(R.string.models_low_ram_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
+            }
+            Spacer(Modifier.width(12.dp))
+            NexoChip(
+                text = "${pack.sizeMb} MB",
+                colors = if (isInstalled) palette.fitsChip else palette.mutedChip,
+                leadingDotColor = if (isInstalled) palette.fits else null,
+            )
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.models_languages,
+                    pack.supportedLanguages.joinToString(", ") { it.code.uppercase() },
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (pack.recommendedForLowRam) {
+                NexoChip(
+                    text = stringResource(R.string.models_low_ram_badge),
+                    colors = palette.activeChip,
+                )
+            }
+        }
+
+        if (pack.installState == ModelInstallState.DOWNLOADING) {
+            NexoProgressBar(
+                progress = pack.downloadProgress,
+                fillColor = MaterialTheme.colorScheme.primary,
+                height = 4.dp,
+            )
+        }
+
+        pack.errorMessage?.let { err ->
+            Text(
+                text = err,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.overflowChip.content,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when (pack.installState) {
+                ModelInstallState.NOT_INSTALLED, ModelInstallState.ERROR -> {
+                    NexoGradientButton(
+                        onClick = onDownload,
+                        shape = NexoShapes.Pill,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("download_${pack.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudDownload,
+                            contentDescription = stringResource(R.string.models_download_cd),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            stringResource(
+                                if (pack.installState == ModelInstallState.ERROR) R.string.models_retry else R.string.models_download
+                            )
+                        )
+                    }
                 }
-            }
-
-            if (pack.installState == ModelInstallState.DOWNLOADING) {
-                LinearProgressIndicator(
-                    progress = { pack.downloadProgress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp),
-                )
-            }
-
-            pack.errorMessage?.let { err ->
-                Text(
-                    text = err,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                when (pack.installState) {
-                    ModelInstallState.NOT_INSTALLED, ModelInstallState.ERROR -> {
-                        Button(
-                            onClick = onDownload,
-                            modifier = Modifier.testTag("download_${pack.id}"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudDownload,
-                                contentDescription = stringResource(R.string.models_download_cd),
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                stringResource(
-                                    if (pack.installState == ModelInstallState.ERROR) R.string.models_retry else R.string.models_download
-                                )
-                            )
-                        }
+                ModelInstallState.DOWNLOADING -> {
+                    NexoTonalButton(
+                        onClick = onCancel,
+                        shape = NexoShapes.Control,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.testTag("cancel_${pack.id}"),
+                    ) {
+                        Text(stringResource(R.string.models_cancel_progress, (pack.downloadProgress * 100).toInt()))
                     }
-                    ModelInstallState.DOWNLOADING -> {
-                        OutlinedButton(
-                            onClick = onCancel,
-                            modifier = Modifier.testTag("cancel_${pack.id}"),
-                        ) {
-                            Text(stringResource(R.string.models_cancel_progress, (pack.downloadProgress * 100).toInt()))
-                        }
-                    }
-                    ModelInstallState.INSTALLED -> {
-                        OutlinedButton(
-                            onClick = onDelete,
-                            modifier = Modifier.testTag("delete_${pack.id}"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = stringResource(R.string.models_delete_cd),
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.models_delete_size, pack.sizeMb))
-                        }
+                }
+                ModelInstallState.INSTALLED -> {
+                    NexoTonalButton(
+                        onClick = onDelete,
+                        shape = NexoShapes.Control,
+                        containerColor = palette.overflowChip.container,
+                        contentColor = palette.overflowChip.content,
+                        modifier = Modifier.testTag("delete_${pack.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = stringResource(R.string.models_delete_cd),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(stringResource(R.string.models_delete_size, pack.sizeMb))
                     }
                 }
             }

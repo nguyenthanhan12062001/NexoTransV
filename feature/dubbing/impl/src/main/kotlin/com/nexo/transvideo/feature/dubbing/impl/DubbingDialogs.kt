@@ -1,10 +1,10 @@
 package com.nexo.transvideo.feature.dubbing.impl
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,24 +12,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MergeType
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,12 +37,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.nexo.transvideo.core.common.AnchorTimeAligner
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.ui.components.NexoCard
+import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
+import com.nexo.transvideo.core.ui.components.NexoTonalButton
+import com.nexo.transvideo.core.ui.theme.NexoShapes
+import com.nexo.transvideo.feature.dubbing.impl.studio.sheets.StudioRightSheet
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,193 +70,146 @@ fun SegmentEditDialog(
         (availableSpeakers + segment.speakerLabel + listOf("SPK_0", "SPK_1")).distinct().sorted()
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 820.dp)
-                .testTag("segment_edit_dialog"),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+    StudioRightSheet(
+        title = stringResource(
+            R.string.dubbing_dialog_edit_title,
+            segment.index + 1,
+            formatRange(segment.startMs, segment.endMs),
+        ),
+        subtitle = stringResource(
+            R.string.dubbing_dialog_estimate,
+            estimatedMs / 1000f,
+            slotMs / 1000f,
+        ),
+        sheetTestTag = "segment_edit_dialog",
+        onDismiss = onDismiss,
+        footer = {
+            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+                Text(stringResource(R.string.dubbing_cancel))
+            }
+            Spacer(Modifier.width(8.dp))
+            NexoPrimaryFillButton(
+                onClick = { onSave(draftText.trim(), muted) },
+                modifier = Modifier.testTag("edit_segment_save_button"),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.dubbing_dialog_edit_title,
-                            segment.index + 1,
-                            formatRange(segment.startMs, segment.endMs),
-                        ),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = stringResource(
-                            R.string.dubbing_dialog_estimate,
-                            estimatedMs / 1000f,
-                            slotMs / 1000f,
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (estimatedMs <= slotMs) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
-                    )
-                }
-
-                // Original source sentence
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Text(
-                            text = stringResource(R.string.dubbing_dialog_source_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = segment.sourceText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = draftText,
-                    onValueChange = { draftText = it },
-                    label = { Text(stringResource(R.string.dubbing_dialog_translated_label)) },
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("edit_segment_text_field"),
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = stringResource(R.string.dubbing_save_cd),
+                    modifier = Modifier.size(18.dp),
                 )
+                Text(stringResource(R.string.dubbing_save_edit))
+            }
+        },
+    ) {
+        NexoCard(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentPadding = PaddingValues(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = stringResource(R.string.dubbing_dialog_source_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = segment.sourceText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
 
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.dubbing_dialog_speaker_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        OutlinedTextField(
+            value = draftText,
+            onValueChange = { draftText = it },
+            label = { Text(stringResource(R.string.dubbing_dialog_translated_label)) },
+            minLines = 3,
+            maxLines = 6,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("edit_segment_text_field"),
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(R.string.dubbing_dialog_speaker_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                speakerOptions.forEach { label ->
+                    FilterChip(
+                        selected = selectedSpeaker == label,
+                        onClick = {
+                            selectedSpeaker = label
+                            onSelectSpeaker(label)
+                        },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.testTag("edit_segment_speaker_$label"),
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        speakerOptions.forEach { label ->
-                            FilterChip(
-                                selected = selectedSpeaker == label,
-                                onClick = {
-                                    selectedSpeaker = label
-                                    onSelectSpeaker(label)
-                                },
-                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                modifier = Modifier.testTag("edit_segment_speaker_$label"),
-                            )
-                        }
-                    }
                 }
+            }
+        }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Switch(
-                            checked = muted,
-                            onCheckedChange = { muted = it },
-                            modifier = Modifier.testTag("edit_segment_mute_switch"),
-                        )
-                        Text(
-                            text = stringResource(R.string.dubbing_dialog_mute_label),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.dubbing_dialog_mute_label),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
+            Switch(
+                checked = muted,
+                onCheckedChange = { muted = it },
+                modifier = Modifier.testTag("edit_segment_mute_switch"),
+            )
+        }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onAuditionTts,
-                            enabled = !isAuditioning && draftText.isNotBlank(),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("edit_segment_audition_button"),
-                        ) {
-                            if (isAuditioning) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    Icons.Default.PlayArrow,
-                                    contentDescription = stringResource(R.string.dubbing_audition_cd),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.dubbing_dialog_audition))
-                        }
-
-                        if (canMergeWithNext) {
-                            OutlinedButton(
-                                onClick = onMergeWithNext,
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("edit_segment_merge_button"),
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.MergeType,
-                                    contentDescription = stringResource(R.string.dubbing_dialog_merge_cd),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.dubbing_dialog_merge))
-                            }
-                        }
-                    }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NexoTonalButton(
+                onClick = onAuditionTts,
+                enabled = !isAuditioning && draftText.isNotBlank(),
+                shape = NexoShapes.Control,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("edit_segment_audition_button"),
+            ) {
+                if (isAuditioning) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = stringResource(R.string.dubbing_audition_cd),
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
+                Text(stringResource(R.string.dubbing_dialog_audition))
+            }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+            if (canMergeWithNext) {
+                NexoTonalButton(
+                    onClick = onMergeWithNext,
+                    shape = NexoShapes.Control,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("edit_segment_merge_button"),
                 ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Text(stringResource(R.string.dubbing_cancel))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = { onSave(draftText.trim(), muted) },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("edit_segment_save_button"),
-                    ) {
-                        Icon(
-                            Icons.Default.Check,
-                            contentDescription = stringResource(R.string.dubbing_save_cd),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.dubbing_save_edit))
-                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.MergeType,
+                        contentDescription = stringResource(R.string.dubbing_dialog_merge_cd),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(stringResource(R.string.dubbing_dialog_merge))
                 }
             }
         }
@@ -282,128 +230,93 @@ fun AudioSettingsDialog(
     var useGpu by remember(initialConfig) { mutableStateOf(initialConfig.useGpuIfAvailable) }
     var exportSrt by remember(initialConfig) { mutableStateOf(initialConfig.exportSrt) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.9f)
-                .widthIn(max = 780.dp)
-                .testTag("audio_settings_dialog"),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.dubbing_audio_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    // Left column: TTS engine & toggles
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.dubbing_audio_tts_label),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        TtsEngineKind.entries.forEach { kind ->
-                            FilterChip(
-                                selected = ttsEngine == kind,
-                                onClick = { ttsEngine = kind },
-                                label = {
-                                    Text(
-                                        stringResource(kind.toDubbingLabelRes()),
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("tts_engine_${kind.name.lowercase()}"),
-                            )
-                        }
-
-                        DialogToggleRow(stringResource(R.string.dubbing_audio_ducking), autoDuck) { autoDuck = it }
-                        DialogToggleRow(stringResource(R.string.dubbing_audio_gpu), useGpu) { useGpu = it }
-                        DialogToggleRow(stringResource(R.string.dubbing_audio_srt), exportSrt) { exportSrt = it }
-                    }
-
-                    // Right column: Sliders
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.dubbing_audio_dub_vol, (dubVol * 100).toInt()),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        Slider(value = dubVol, onValueChange = { dubVol = it }, valueRange = 0.2f..1.5f)
-
-                        Text(
-                            text = stringResource(R.string.dubbing_audio_orig_vol, (origVol * 100).toInt()),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        Slider(value = origVol, onValueChange = { origVol = it }, valueRange = 0.0f..1.0f)
-
-                        Text(
-                            text = stringResource(R.string.dubbing_audio_speed_cap, maxSpeed),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        Slider(value = maxSpeed, onValueChange = { maxSpeed = it }, valueRange = 1.0f..1.55f)
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
-                        Text(stringResource(R.string.dubbing_cancel))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            onSave(
-                                initialConfig.copy(
-                                    ttsEngineKind = ttsEngine,
-                                    dubVolume = dubVol,
-                                    originalVolume = origVol,
-                                    autoDucking = autoDuck,
-                                    maxSpeedCap = maxSpeed,
-                                    useGpuIfAvailable = useGpu,
-                                    exportSrt = exportSrt,
-                                )
-                            )
-                        },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("audio_settings_save_button"),
-                    ) {
-                        Text(stringResource(R.string.dubbing_apply))
-                    }
-                }
+    StudioRightSheet(
+        title = stringResource(R.string.dubbing_audio_title),
+        sheetTestTag = "audio_settings_dialog",
+        onDismiss = onDismiss,
+        footer = {
+            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+                Text(stringResource(R.string.dubbing_cancel))
             }
+            Spacer(Modifier.width(8.dp))
+            NexoPrimaryFillButton(
+                onClick = {
+                    onSave(
+                        initialConfig.copy(
+                            ttsEngineKind = ttsEngine,
+                            dubVolume = dubVol,
+                            originalVolume = origVol,
+                            autoDucking = autoDuck,
+                            maxSpeedCap = maxSpeed,
+                            useGpuIfAvailable = useGpu,
+                            exportSrt = exportSrt,
+                        )
+                    )
+                },
+                modifier = Modifier.testTag("audio_settings_save_button"),
+            ) {
+                Text(stringResource(R.string.dubbing_apply))
+            }
+        },
+    ) {
+        Text(
+            text = stringResource(R.string.dubbing_audio_group_voice),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary,
+        )
+        TtsEngineKind.entries.forEach { kind ->
+            FilterChip(
+                selected = ttsEngine == kind,
+                onClick = { ttsEngine = kind },
+                label = {
+                    Text(
+                        stringResource(kind.toDubbingLabelRes()),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tts_engine_${kind.name.lowercase()}"),
+            )
         }
+        SheetToggleRow(stringResource(R.string.dubbing_audio_gpu), useGpu) { useGpu = it }
+
+        Text(
+            text = stringResource(R.string.dubbing_audio_group_mix),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = stringResource(R.string.dubbing_audio_dub_vol, (dubVol * 100).toInt()),
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Slider(value = dubVol, onValueChange = { dubVol = it }, valueRange = 0.2f..1.5f)
+
+        Text(
+            text = stringResource(R.string.dubbing_audio_orig_vol, (origVol * 100).toInt()),
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Slider(value = origVol, onValueChange = { origVol = it }, valueRange = 0.0f..1.0f)
+
+        Text(
+            text = stringResource(R.string.dubbing_audio_speed_cap, maxSpeed),
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Slider(value = maxSpeed, onValueChange = { maxSpeed = it }, valueRange = 1.0f..1.55f)
+
+        SheetToggleRow(stringResource(R.string.dubbing_audio_ducking), autoDuck) { autoDuck = it }
+
+        Text(
+            text = stringResource(R.string.dubbing_audio_group_export),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary,
+        )
+        SheetToggleRow(stringResource(R.string.dubbing_audio_srt), exportSrt) { exportSrt = it }
     }
 }
 
 @Composable
-private fun DialogToggleRow(
+private fun SheetToggleRow(
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
@@ -413,7 +326,12 @@ private fun DialogToggleRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(end = 8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
@@ -423,5 +341,5 @@ private fun formatRange(startMs: Long, endMs: Long): String {
         val sec = (ms / 1000L).coerceAtLeast(0L)
         return String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
     }
-    return "${fmt(startMs)} - ${fmt(endMs)}"
+    return "${fmt(startMs)} – ${fmt(endMs)}"
 }

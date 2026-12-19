@@ -59,6 +59,13 @@ interface MediaProcessor {
         displayName: String,
     ): Result<String>
 
+    suspend fun extractThumbnail(
+        videoUriString: String,
+        timeMs: Long,
+        outputJpegPath: String,
+        targetHeightPx: Int = 160,
+    ): Result<String> = Result.failure(UnsupportedOperationException("Thumbnail extraction not implemented"))
+
     fun cancel()
 }
 

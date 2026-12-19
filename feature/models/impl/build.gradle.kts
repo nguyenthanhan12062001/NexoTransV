@@ -30,6 +30,7 @@ android {
 dependencies {
     api(project(":feature:models:api"))
     implementation(project(":core:common"))
+    implementation(project(":core:ui"))
     implementation(project(":core:speech"))
 
     implementation(platform(libs.androidx.compose.bom))

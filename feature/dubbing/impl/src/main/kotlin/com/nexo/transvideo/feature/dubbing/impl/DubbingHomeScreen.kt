@@ -1,6 +1,7 @@
 package com.nexo.transvideo.feature.dubbing.impl
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -8,7 +9,8 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,39 +30,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,20 +59,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nexo.transvideo.core.model.DubbingProject
-import com.nexo.transvideo.core.model.ProjectStage
+import com.nexo.transvideo.core.model.ModelReadiness
 import com.nexo.transvideo.core.model.SourceLanguage
-import java.util.Locale
+import com.nexo.transvideo.core.ui.components.NexoCard
+import com.nexo.transvideo.core.ui.components.NexoGradientButton
+import com.nexo.transvideo.core.ui.components.NexoTonalButton
+import com.nexo.transvideo.core.ui.theme.NexoShapes
+import com.nexo.transvideo.core.ui.theme.NexoTheme
+import com.nexo.transvideo.feature.dubbing.impl.home.PermissionCard
+import com.nexo.transvideo.feature.dubbing.impl.home.ProjectCard
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -97,6 +94,7 @@ fun DubbingHomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val palette = NexoTheme.colors
 
     fun handlePickedUri(uri: Uri?) {
         if (uri == null) return
@@ -166,290 +164,236 @@ fun DubbingHomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            // Left control rail (300dp fixed, scrollable on short screens)
             Column(
                 modifier = Modifier
-                    .weight(0.37f)
+                    .width(296.dp)
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // Brand mark
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(bottom = 2.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.accentGradientBrush()),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = "NexoTransV",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            text = stringResource(R.string.dubbing_app_brand),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 18.sp,
+                                lineHeight = 21.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.dubbing_home_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
+                            text = stringResource(R.string.dubbing_home_tagline),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    FilledTonalIconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("home_settings_button"),
-                    ) {
+                }
+
+                // Primary CTA: New Project
+                NexoGradientButton(
+                    onClick = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                        )
+                    },
+                    loading = state.isImporting,
+                    enabled = !state.isImporting,
+                    shape = NexoShapes.PrimaryCta,
+                    minHeight = 68.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("create_project_button"),
+                ) {
+                    if (!state.isImporting) {
                         Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = stringResource(R.string.dubbing_home_settings_cd),
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.dubbing_home_create_cd),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
+                    Text(
+                        text = stringResource(
+                            if (state.isImporting) R.string.dubbing_home_importing else R.string.dubbing_home_create
+                        ),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        maxLines = 1,
+                    )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                // Secondary: Import from Files / SAF
+                NexoTonalButton(
+                    onClick = { safDocumentLauncher.launch(arrayOf("video/*")) },
+                    enabled = !state.isImporting,
+                    shape = NexoShapes.Card,
+                    minHeight = 48.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("import_saf_button"),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Text(
+                        text = stringResource(R.string.dubbing_home_import_folder),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+
+                // Source language selector card
+                NexoCard(
+                    contentPadding = PaddingValues(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.dubbing_home_source_lang_short),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Button(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                )
-                            },
-                            enabled = !state.isImporting,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("create_project_button"),
-                        ) {
-                            if (state.isImporting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                )
+                        SourceLanguage.entries.forEach { lang ->
+                            val selected = lang.isReadyForMvp && state.selectedSourceLanguage == lang
+                            val shortName = stringResource(lang.toShortLabelRes())
+                            val label = if (lang.isReadyForMvp) {
+                                shortName
                             } else {
-                                Icon(
-                                    imageVector = Icons.Default.AddCircle,
-                                    contentDescription = stringResource(R.string.dubbing_home_create_cd),
-                                    modifier = Modifier.size(20.dp),
-                                )
+                                stringResource(R.string.dubbing_lang_soon_dot, shortName)
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                stringResource(
-                                    if (state.isImporting) R.string.dubbing_home_importing else R.string.dubbing_home_create
-                                )
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { safDocumentLauncher.launch(arrayOf("video/*")) },
-                            enabled = !state.isImporting,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("import_saf_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FolderOpen,
-                                contentDescription = stringResource(R.string.dubbing_home_import_saf_cd),
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.dubbing_home_import_saf))
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.dubbing_home_source_lang_title),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            SourceLanguage.entries.forEach { lang ->
-                                FilterChip(
-                                    selected = state.selectedSourceLanguage == lang,
-                                    onClick = { viewModel.onEvent(DubbingHomeUiEvent.SelectSourceLanguage(lang)) },
-                                    label = {
-                                        Text(
-                                            text = if (lang.isReadyForMvp) {
-                                                stringResource(lang.toDubbingLabelRes())
-                                            } else {
-                                                stringResource(R.string.dubbing_lang_coming_soon, lang.code.uppercase())
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("lang_chip_${lang.code}"),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (state.readiness.isAllReady) Icons.Default.CheckCircle
-                                else Icons.Default.WarningAmber,
-                                contentDescription = stringResource(R.string.dubbing_model_status_cd),
-                                tint = if (state.readiness.isAllReady) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (state.readiness.isAllReady) R.string.dubbing_models_ready else R.string.dubbing_models_missing
-                                ),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        Text(
-                            text = buildString {
-                                append(if (state.readiness.vadReady) "VAD✓ " else "VAD✗ ")
-                                append(if (state.readiness.asrReady) "ASR✓ " else "ASR✗ ")
-                                append(if (state.readiness.translationReady) "MT✓ " else "MT✗ ")
-                                append(if (state.readiness.ttsReady) "TTS✓" else "TTS✗")
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedButton(
-                            onClick = onManageModels,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("manage_models_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = stringResource(R.string.dubbing_models_manage_cd),
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.dubbing_models_manage))
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.dubbing_home_bg_title),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = buildString {
-                                append(
-                                    context.getString(
-                                        if (isIgnoringBattery) R.string.dubbing_home_battery_on else R.string.dubbing_home_battery_off
-                                    )
-                                )
-                                append(" • ")
-                                append(
-                                    context.getString(
-                                        if (hasNotificationPerm) R.string.dubbing_home_notif_on else R.string.dubbing_home_notif_off
-                                    )
-                                )
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedButton(
-                            onClick = { BackgroundPermissionUtils.openBatteryOptimizationSettings(context) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("battery_optimization_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.BatteryChargingFull,
-                                contentDescription = stringResource(R.string.dubbing_home_battery_cd),
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                stringResource(
-                                    if (isIgnoringBattery) R.string.dubbing_home_battery_granted else R.string.dubbing_home_battery_request
-                                )
-                            )
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPerm) {
-                            OutlinedButton(
-                                onClick = {
-                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            Surface(
+                                shape = NexoShapes.Pill,
+                                color = if (selected) {
+                                    palette.primaryFill
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
                                 },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("notification_permission_button"),
+                                    .minimumInteractiveComponentSize()
+                                    .alpha(if (lang.isReadyForMvp) 1f else 0.72f)
+                                    .clip(NexoShapes.Pill)
+                                    .clickable { viewModel.onEvent(DubbingHomeUiEvent.SelectSourceLanguage(lang)) }
+                                    .testTag("lang_chip_${lang.code}"),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.NotificationsActive,
-                                    contentDescription = stringResource(R.string.dubbing_home_notif_cd),
-                                    modifier = Modifier.size(18.dp),
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (selected) {
+                                        palette.onPrimaryFill
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                 )
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.dubbing_home_notif_request))
                             }
+                        }
+                    }
+                }
+
+                // Models readiness card
+                val readiness = state.readiness
+                val missingNames = remember(readiness) { missingModelNames(readiness) }
+                NexoCard(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(if (readiness.isAllReady) palette.fits else palette.tight),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (readiness.isAllReady) R.string.dubbing_models_ready_title
+                                    else R.string.dubbing_models_missing
+                                ),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (readiness.isAllReady) {
+                                    stringResource(R.string.dubbing_models_ready_desc)
+                                } else {
+                                    stringResource(R.string.dubbing_models_missing_desc, missingNames.joinToString(", "))
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        NexoTonalButton(
+                            onClick = onManageModels,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("manage_models_button"),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (readiness.isAllReady) R.string.dubbing_models_manage_short
+                                    else R.string.dubbing_models_download_short
+                                ),
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
             }
 
+            // Right projects column
             Column(
                 modifier = Modifier
-                    .weight(0.63f)
+                    .weight(1f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -457,160 +401,97 @@ fun DubbingHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.dubbing_home_recent_projects, state.projects.size),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        text = stringResource(R.string.dubbing_home_recent_header),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        text = stringResource(R.string.dubbing_home_tap_to_open),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                if (state.projects.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("empty_projects_state"),
-                        contentAlignment = Alignment.Center,
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("home_settings_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Movie,
-                                contentDescription = stringResource(R.string.dubbing_home_empty_cd),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(44.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.dubbing_home_empty_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(R.string.dubbing_home_empty_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = stringResource(R.string.dubbing_home_settings_cd),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 230.dp),
-                        contentPadding = PaddingValues(bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
+                }
+
+                val needsBattery = !isIgnoringBattery
+                val needsNotif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPerm
+                val onEnablePermissions = {
+                    if (needsNotif) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else if (needsBattery) {
+                        BackgroundPermissionUtils.openBatteryOptimizationSettings(context)
+                    }
+                }
+
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 190.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (state.projects.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            NexoCard(
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Movie,
+                                        contentDescription = stringResource(R.string.dubbing_home_empty_cd),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(36.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.dubbing_home_empty_title),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.dubbing_home_empty_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
                         items(state.projects, key = { it.id }) { project ->
-                            ProjectDraftCard(
+                            ProjectCard(
                                 project = project,
                                 onOpen = { onOpenStudio(project.id) },
                                 onDelete = { viewModel.onEvent(DubbingHomeUiEvent.DeleteProject(project.id)) },
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-}
 
-@Composable
-private fun ProjectDraftCard(
-    project: DubbingProject,
-    onOpen: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Card(
-        onClick = onOpen,
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("project_card_${project.id}"),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = stageContainerColor(project.stage),
-                ) {
-                    Text(
-                        text = stringResource(project.stage.toDubbingLabelRes()),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.testTag("delete_project_${project.id}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = stringResource(R.string.dubbing_home_delete_cd),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            Text(
-                text = project.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = formatHomeDuration(project.durationMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = "${project.sourceLanguage.code.uppercase()} -> VI",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (project.segments.isNotEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Subtitles,
-                            contentDescription = stringResource(R.string.dubbing_home_segment_count_cd),
-                            modifier = Modifier.size(13.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(R.string.dubbing_home_segment_count, project.segments.size),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    if (needsBattery || needsNotif) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Spacer(Modifier.height(2.dp))
+                            PermissionCard(
+                                needsBattery = needsBattery,
+                                needsNotification = needsNotif,
+                                onEnableClick = onEnablePermissions,
+                            )
+                        }
                     }
                 }
             }
@@ -618,23 +499,23 @@ private fun ProjectDraftCard(
     }
 }
 
-@Composable
-private fun stageContainerColor(stage: ProjectStage) = when (stage) {
-    ProjectStage.COMPLETED -> MaterialTheme.colorScheme.primaryContainer
-    ProjectStage.REVIEW_READY -> MaterialTheme.colorScheme.tertiaryContainer
-    ProjectStage.ANALYZING, ProjectStage.DUBBING -> MaterialTheme.colorScheme.secondaryContainer
-    ProjectStage.FAILED -> MaterialTheme.colorScheme.errorContainer
-    ProjectStage.CREATED, ProjectStage.CANCELLED -> MaterialTheme.colorScheme.surfaceContainerHighest
+private fun SourceLanguage.toShortLabelRes(): Int = when (this) {
+    SourceLanguage.CHINESE -> R.string.dubbing_src_zh
+    SourceLanguage.CANTONESE -> R.string.dubbing_src_yue
+    SourceLanguage.ENGLISH -> R.string.dubbing_src_en
+    SourceLanguage.JAPANESE -> R.string.dubbing_src_ja
+    SourceLanguage.KOREAN -> R.string.dubbing_src_ko
+    SourceLanguage.THAI -> R.string.dubbing_src_th
 }
 
-private fun formatHomeDuration(durationMs: Long): String {
-    val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
-    val mins = totalSec / 60L
-    val secs = totalSec % 60L
-    return String.format(Locale.US, "%02d:%02d", mins, secs)
+private fun missingModelNames(readiness: ModelReadiness): List<String> = buildList {
+    if (!readiness.vadReady) add("VAD")
+    if (!readiness.asrReady) add("ASR")
+    if (!readiness.translationReady) add("LLM")
+    if (!readiness.ttsReady) add("TTS")
 }
 
-private fun queryDisplayName(context: android.content.Context, uri: Uri): String? =
+private fun queryDisplayName(context: Context, uri: Uri): String? =
     runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor ->

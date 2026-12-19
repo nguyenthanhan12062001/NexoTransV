@@ -30,6 +30,7 @@ android {
 dependencies {
     api(project(":feature:settings:api"))
     implementation(project(":core:common"))
+    implementation(project(":core:ui"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

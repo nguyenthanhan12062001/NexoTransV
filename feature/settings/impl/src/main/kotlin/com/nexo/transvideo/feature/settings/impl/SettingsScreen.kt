@@ -13,11 +13,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,7 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,17 +52,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +70,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -84,6 +83,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.ui.components.NexoCard
+import com.nexo.transvideo.core.ui.components.NexoChip
+import com.nexo.transvideo.core.ui.components.NexoTonalButton
+import com.nexo.transvideo.core.ui.theme.NexoShapes
+import com.nexo.transvideo.core.ui.theme.NexoTheme
 import com.nexo.transvideo.feature.settings.api.AppLanguageMode
 import com.nexo.transvideo.feature.settings.api.ThemeMode
 import java.util.Locale
@@ -98,6 +102,7 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val palette = NexoTheme.colors
 
     BackHandler(onBack = onBack)
 
@@ -153,15 +158,13 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            NexoCard(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -181,6 +184,7 @@ fun SettingsScreen(
                                 text = stringResource(R.string.settings_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
                                 text = stringResource(R.string.settings_subtitle),
@@ -190,18 +194,17 @@ fun SettingsScreen(
                         }
                     }
 
-                    TextButton(
+                    NexoTonalButton(
                         onClick = { viewModel.onEvent(SettingsUiEvent.ResetDefaults) },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("settings_reset_button"),
+                        shape = NexoShapes.Pill,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.testTag("settings_reset_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Restore,
                             contentDescription = stringResource(R.string.settings_reset_cd),
                             modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.settings_reset_button))
                     }
                 }
@@ -234,6 +237,10 @@ fun SettingsScreen(
                                     selected = state.settings.themeMode == mode,
                                     onClick = { viewModel.onEvent(SettingsUiEvent.SelectThemeMode(mode)) },
                                     shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                                    colors = SegmentedButtonDefaults.colors(
+                                        activeContainerColor = palette.activeChip.container,
+                                        activeContentColor = palette.activeChip.content,
+                                    ),
                                     icon = {
                                         val icon = when (mode) {
                                             ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
@@ -272,6 +279,10 @@ fun SettingsScreen(
                                     selected = state.settings.appLanguageMode == langMode,
                                     onClick = { viewModel.onEvent(SettingsUiEvent.SelectAppLanguage(langMode)) },
                                     shape = SegmentedButtonDefaults.itemShape(index = index, count = langs.size),
+                                    colors = SegmentedButtonDefaults.colors(
+                                        activeContainerColor = palette.activeChip.container,
+                                        activeContentColor = palette.activeChip.content,
+                                    ),
                                     modifier = Modifier
                                         .height(48.dp)
                                         .testTag("app_language_${langMode.name.lowercase(Locale.US)}"),
@@ -299,15 +310,15 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        OutlinedButton(
+                        NexoTonalButton(
                             onClick = { openBatterySettings(context) },
+                            shape = NexoShapes.Control,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
                                 .testTag("settings_battery_button"),
                         ) {
                             Icon(Icons.Default.BatteryChargingFull, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
                             Text(
                                 stringResource(
                                     if (isIgnoringBattery) R.string.settings_battery_btn_granted else R.string.settings_battery_btn_request
@@ -316,15 +327,15 @@ fun SettingsScreen(
                         }
 
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPerm) {
-                            OutlinedButton(
+                            NexoTonalButton(
                                 onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                                shape = NexoShapes.Control,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
                                     .testTag("settings_notification_button"),
                             ) {
                                 Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.settings_notif_btn_request))
                             }
                         }
@@ -341,6 +352,7 @@ fun SettingsScreen(
                                     text = stringResource(R.string.settings_cache_title),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
                                     text = stringResource(R.string.settings_cache_subtitle, formatBytesMb(state.cacheSizeBytes)),
@@ -349,15 +361,14 @@ fun SettingsScreen(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            OutlinedButton(
+                            NexoTonalButton(
                                 onClick = { viewModel.onEvent(SettingsUiEvent.ClearCache) },
                                 enabled = !state.isClearingCache,
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("settings_clear_cache_button"),
+                                shape = NexoShapes.Control,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.testTag("settings_clear_cache_button"),
                             ) {
                                 Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.settings_cache_clear))
                             }
                         }
@@ -379,21 +390,14 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                             )
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.settings_about_version,
-                                        state.aboutInfo.versionName,
-                                        state.aboutInfo.versionCode,
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
+                            NexoChip(
+                                text = stringResource(
+                                    R.string.settings_about_version,
+                                    state.aboutInfo.versionName,
+                                    state.aboutInfo.versionCode,
+                                ),
+                                colors = palette.activeChip,
+                            )
                         }
 
                         Row(
@@ -403,13 +407,14 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Default.Person,
                                 contentDescription = stringResource(R.string.settings_about_author_cd),
-                                tint = MaterialTheme.colorScheme.secondary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
                                 text = stringResource(R.string.settings_about_author, state.aboutInfo.authorName),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
 
@@ -438,6 +443,7 @@ fun SettingsScreen(
                             text = stringResource(R.string.settings_default_source_lang),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -468,6 +474,7 @@ fun SettingsScreen(
                             text = stringResource(R.string.settings_default_tts),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             TtsEngineKind.entries.forEach { kind ->
@@ -491,6 +498,7 @@ fun SettingsScreen(
                             text = stringResource(R.string.settings_speed_cap),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(1.25f, 1.35f, 1.50f).forEach { cap ->
@@ -537,41 +545,34 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsSectionCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     cardTag: String? = null,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    NexoCard(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentPadding = PaddingValues(14.dp),
         modifier = if (cardTag != null) Modifier.fillMaxWidth().testTag(cardTag) else Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            content()
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
+        content()
     }
 }
 
@@ -583,6 +584,7 @@ private fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
 ) {
+    val palette = NexoTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -596,6 +598,7 @@ private fun SettingsSwitchRow(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = subtitle,
@@ -606,6 +609,10 @@ private fun SettingsSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = palette.onPrimaryFill,
+                checkedTrackColor = palette.primaryFill,
+            ),
             modifier = Modifier.testTag(testTag),
         )
     }

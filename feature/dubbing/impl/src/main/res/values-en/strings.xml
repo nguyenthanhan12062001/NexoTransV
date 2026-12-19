@@ -208,4 +208,70 @@
     <string name="dubbing_summary_preview_now">Preview now</string>
     <string name="dubbing_summary_save_gallery">Save to Gallery</string>
     <string name="dubbing_summary_dismiss_cd">Dismiss summary</string>
+
+    <!-- New UI Rebuild (Home & Studio) -->
+    <string name="dubbing_app_brand">NexoTransV</string>
+    <string name="dubbing_home_tagline">Offline Vietnamese video dubbing</string>
+    <string name="dubbing_home_import_folder">Import from files</string>
+    <string name="dubbing_home_source_lang_short">Source language</string>
+    <string name="dubbing_lang_soon_dot">%1$s · soon</string>
+    <string name="dubbing_models_ready_title">Models ready</string>
+    <string name="dubbing_models_ready_desc">ASR, translation, TTS voice</string>
+    <string name="dubbing_models_missing_desc">Missing: %1$s</string>
+    <string name="dubbing_models_manage_short">Manage</string>
+    <string name="dubbing_models_download_short">Download</string>
+    <string name="dubbing_home_recent_header">Recent projects</string>
+    <string name="dubbing_home_more_cd">Project options</string>
+    <string name="dubbing_home_delete_menu">Delete project</string>
+    <string name="dubbing_home_bg_short_title">Battery &amp; notifications</string>
+    <string name="dubbing_home_bg_short_desc">Allow background processing so dubbing finishes reliably</string>
+    <string name="dubbing_home_bg_enable_now">Enable</string>
+    <string name="dubbing_stage_draft">Draft</string>
+    <string name="dubbing_stage_review_count">Review · %1$d</string>
+    <string name="dubbing_stage_done_short">Done</string>
+
+    <string name="dubbing_rail_dialogue">Lines</string>
+    <string name="dubbing_rail_voice">Voices</string>
+    <string name="dubbing_rail_audio">Audio</string>
+    <string name="dubbing_rail_subtitle">Subtitles</string>
+    <string name="dubbing_rail_speed">Speed</string>
+
+    <string name="dubbing_studio_meta_review">%1$s → VI · %2$d lines · %3$d to review</string>
+    <string name="dubbing_studio_meta_clean">%1$s → VI · %2$d lines</string>
+    <string name="dubbing_share_menu_cd">Save and share</string>
+    <string name="dubbing_preview_seg_dubbed">Dubbed</string>
+    <string name="dubbing_preview_seg_original">Original</string>
+    <string name="dubbing_inspector_seg_header">Line %1$d · %2$s – %3$s</string>
+    <string name="dubbing_inspector_fit_label">Line length</string>
+    <string name="dubbing_inspector_expand_cd">Expand edit sheet</string>
+    <string name="dubbing_inspector_translation_hint">Enter Vietnamese translation...</string>
+    <string name="dubbing_inspector_speaker_default">Speaker %1$d</string>
+    <string name="dubbing_inspector_voice_piper">Piper · ID %1$d</string>
+    <string name="dubbing_inspector_voice_vieneu">VieNeu · ID %1$d</string>
+    <string name="dubbing_inspector_mute">Mute</string>
+    <string name="dubbing_inspector_unmute">Unmute</string>
+    <string name="dubbing_inspector_review_short">Needs review</string>
+    <string name="dubbing_fit_chip_fits">Fits</string>
+    <string name="dubbing_fit_chip_tight">Tight</string>
+    <string name="dubbing_fit_chip_overflow">Overflow</string>
+    <string name="dubbing_fit_chip_muted">Muted</string>
+
+    <string name="dubbing_speed_title">Speed for line %1$d</string>
+    <string name="dubbing_speed_value">Speed: %1$.2f×</string>
+    <string name="dubbing_speed_auto">Auto</string>
+    <string name="dubbing_speed_note">Applied during TTS synthesis (Piper native; VieNeu via time-alignment).</string>
+    <string name="dubbing_speed_empty">Select a dialogue block on the timeline to adjust its speed.</string>
+
+    <string name="dubbing_timeline_track_video">Video</string>
+    <string name="dubbing_timeline_track_orig">Original</string>
+    <string name="dubbing_timeline_track_dub">Dubbed</string>
+    <string name="dubbing_timeline_track_sub">Subtitles</string>
+    <string name="dubbing_timeline_zoom_out_cd">Zoom out timeline</string>
+    <string name="dubbing_timeline_zoom_in_cd">Zoom in timeline</string>
+    <string name="dubbing_timeline_seek_back_short">−5s</string>
+    <string name="dubbing_timeline_seek_forward_short">+5s</string>
+    <string name="dubbing_sheet_close_cd">Close sheet</string>
+    <string name="dubbing_audio_group_voice">Voice</string>
+    <string name="dubbing_audio_group_mix">Mixing</string>
+    <string name="dubbing_audio_group_export">Export</string>
 </resources>

@@ -208,4 +208,70 @@
     <string name="dubbing_summary_preview_now">Nghe thử ngay</string>
     <string name="dubbing_summary_save_gallery">Lưu Thư viện</string>
     <string name="dubbing_summary_dismiss_cd">Đóng tóm tắt</string>
+
+    <!-- New UI Rebuild (Home & Studio) -->
+    <string name="dubbing_app_brand">NexoTransV</string>
+    <string name="dubbing_home_tagline">Lồng tiếng Việt cho video, chạy ngoại tuyến</string>
+    <string name="dubbing_home_import_folder">Nhập từ thư mục</string>
+    <string name="dubbing_home_source_lang_short">Ngôn ngữ gốc</string>
+    <string name="dubbing_lang_soon_dot">%1$s · sắp có</string>
+    <string name="dubbing_models_ready_title">Mô hình đã sẵn sàng</string>
+    <string name="dubbing_models_ready_desc">Nhận dạng, dịch, giọng đọc</string>
+    <string name="dubbing_models_missing_desc">Thiếu: %1$s</string>
+    <string name="dubbing_models_manage_short">Quản lý</string>
+    <string name="dubbing_models_download_short">Tải mô hình</string>
+    <string name="dubbing_home_recent_header">Dự án gần đây</string>
+    <string name="dubbing_home_more_cd">Tùy chọn dự án</string>
+    <string name="dubbing_home_delete_menu">Xóa dự án</string>
+    <string name="dubbing_home_bg_short_title">Pin và thông báo</string>
+    <string name="dubbing_home_bg_short_desc">Cho phép chạy nền để lồng tiếng không bị ngắt giữa chừng</string>
+    <string name="dubbing_home_bg_enable_now">Bật ngay</string>
+    <string name="dubbing_stage_draft">Bản nháp</string>
+    <string name="dubbing_stage_review_count">Cần xem lại · %1$d</string>
+    <string name="dubbing_stage_done_short">Hoàn tất</string>
+
+    <string name="dubbing_rail_dialogue">Lời thoại</string>
+    <string name="dubbing_rail_voice">Giọng đọc</string>
+    <string name="dubbing_rail_audio">Âm thanh</string>
+    <string name="dubbing_rail_subtitle">Phụ đề</string>
+    <string name="dubbing_rail_speed">Tốc độ</string>
+
+    <string name="dubbing_studio_meta_review">%1$s → VI · %2$d câu · %3$d câu cần xem lại</string>
+    <string name="dubbing_studio_meta_clean">%1$s → VI · %2$d câu</string>
+    <string name="dubbing_share_menu_cd">Lưu và chia sẻ</string>
+    <string name="dubbing_preview_seg_dubbed">Bản lồng tiếng</string>
+    <string name="dubbing_preview_seg_original">Gốc</string>
+    <string name="dubbing_inspector_seg_header">Câu %1$d · %2$s – %3$s</string>
+    <string name="dubbing_inspector_fit_label">Độ dài lời</string>
+    <string name="dubbing_inspector_expand_cd">Mở rộng bảng sửa</string>
+    <string name="dubbing_inspector_translation_hint">Nhập bản dịch tiếng Việt...</string>
+    <string name="dubbing_inspector_speaker_default">Người nói %1$d</string>
+    <string name="dubbing_inspector_voice_piper">Piper · ID %1$d</string>
+    <string name="dubbing_inspector_voice_vieneu">VieNeu · ID %1$d</string>
+    <string name="dubbing_inspector_mute">Tắt tiếng</string>
+    <string name="dubbing_inspector_unmute">Bật tiếng</string>
+    <string name="dubbing_inspector_review_short">Cần xem lại</string>
+    <string name="dubbing_fit_chip_fits">Vừa khung</string>
+    <string name="dubbing_fit_chip_tight">Sát khung</string>
+    <string name="dubbing_fit_chip_overflow">Tràn khung</string>
+    <string name="dubbing_fit_chip_muted">Tắt tiếng</string>
+
+    <string name="dubbing_speed_title">Tốc độ đọc câu %1$d</string>
+    <string name="dubbing_speed_value">Tốc độ: %1$.2f×</string>
+    <string name="dubbing_speed_auto">Tự động</string>
+    <string name="dubbing_speed_note">Áp dụng cho bước tổng hợp TTS (Piper dùng trực tiếp; VieNeu nén âm ở bước căn nhịp).</string>
+    <string name="dubbing_speed_empty">Chọn một câu thoại trên timeline để chỉnh tốc độ đọc riêng.</string>
+
+    <string name="dubbing_timeline_track_video">Video</string>
+    <string name="dubbing_timeline_track_orig">Giọng gốc</string>
+    <string name="dubbing_timeline_track_dub">Lồng tiếng</string>
+    <string name="dubbing_timeline_track_sub">Phụ đề</string>
+    <string name="dubbing_timeline_zoom_out_cd">Thu nhỏ Timeline</string>
+    <string name="dubbing_timeline_zoom_in_cd">Phóng to Timeline</string>
+    <string name="dubbing_timeline_seek_back_short">−5s</string>
+    <string name="dubbing_timeline_seek_forward_short">+5s</string>
+    <string name="dubbing_sheet_close_cd">Đóng bảng</string>
+    <string name="dubbing_audio_group_voice">Giọng đọc</string>
+    <string name="dubbing_audio_group_mix">Trộn âm</string>
+    <string name="dubbing_audio_group_export">Xuất</string>
 </resources>

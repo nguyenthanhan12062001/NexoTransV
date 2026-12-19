@@ -97,6 +97,7 @@ class DubbingHomeViewModel(
                             DubbingUiText.Resource(R.string.dubbing_msg_lang_planned, listOf(event.language.code.uppercase()))
                         )
                     )
+                    return
                 }
                 selectedLanguage.value = event.language
             }

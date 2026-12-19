@@ -1,6 +1,5 @@
 package com.nexo.transvideo.feature.dubbing.impl
 
-import androidx.annotation.StringRes
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,16 +7,15 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -42,12 +40,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +64,12 @@ import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.model.PipelinePhase
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.ProgressLogItem
+import com.nexo.transvideo.core.ui.components.NexoChip
+import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
+import com.nexo.transvideo.core.ui.components.NexoProgressBar
+import com.nexo.transvideo.core.ui.components.NexoTonalButton
+import com.nexo.transvideo.core.ui.theme.NexoShapes
+import com.nexo.transvideo.core.ui.theme.NexoTheme
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -111,9 +112,8 @@ fun ProcessingOverlay(
                 .heightIn(max = 460.dp)
                 .padding(12.dp),
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-            shadowElevation = 10.dp,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shadowElevation = 12.dp,
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -124,7 +124,11 @@ fun ProcessingOverlay(
                     animatedFraction = animatedFraction,
                 )
 
-                PipelinePhaseStepper(phase = progress.phase, fraction = animatedFraction, completedItems = progress.completedItems)
+                PipelinePhaseStepper(
+                    phase = progress.phase,
+                    fraction = animatedFraction,
+                    completedItems = progress.completedItems,
+                )
 
                 BoxWithConstraints(
                     modifier = Modifier
@@ -147,7 +151,7 @@ fun ProcessingOverlay(
                                 recentLogs = progress.recentLogs,
                                 modifier = Modifier
                                     .weight(0.52f)
-                                    .heightIn(min = 150.dp, max = 230.dp),
+                                    .heightIn(min = 140.dp, max = 220.dp),
                             )
                         }
                     } else {
@@ -167,7 +171,7 @@ fun ProcessingOverlay(
                                 recentLogs = progress.recentLogs,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 120.dp, max = 180.dp),
+                                    .heightIn(min = 110.dp, max = 170.dp),
                             )
                         }
                     }
@@ -178,26 +182,26 @@ fun ProcessingOverlay(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(
+                    NexoTonalButton(
                         onClick = onMinimize,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("minimize_processing_button"),
+                        shape = NexoShapes.Control,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.testTag("minimize_processing_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
                             contentDescription = stringResource(R.string.dubbing_progress_minimize_cd),
                             modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.dubbing_progress_minimize))
                     }
                     Spacer(Modifier.width(10.dp))
-                    OutlinedButton(
+                    NexoTonalButton(
                         onClick = onCancel,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("cancel_pipeline_button"),
+                        shape = NexoShapes.Control,
+                        containerColor = NexoTheme.colors.overflowChip.container,
+                        contentColor = NexoTheme.colors.overflowChip.content,
+                        modifier = Modifier.testTag("cancel_pipeline_button"),
                     ) {
                         Text(stringResource(R.string.dubbing_cancel))
                     }
@@ -212,6 +216,7 @@ private fun OverlayHeaderRow(
     progress: PipelineProgress,
     animatedFraction: Float,
 ) {
+    val palette = NexoTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -227,6 +232,7 @@ private fun OverlayHeaderRow(
                 text = stringResource(progress.phase.toDubbingLabelRes()),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -236,35 +242,20 @@ private fun OverlayHeaderRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (progress.totalItems > 0) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.dubbing_progress_done_count,
-                            progress.completedItems.coerceAtMost(progress.totalItems),
-                            progress.totalItems,
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
+                NexoChip(
+                    text = stringResource(
+                        R.string.dubbing_progress_done_count,
+                        progress.completedItems.coerceAtMost(progress.totalItems),
+                        progress.totalItems,
+                    ),
+                    colors = palette.activeChip,
+                )
             }
             if (progress.backendLabel.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                ) {
-                    Text(
-                        text = progress.backendLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
+                NexoChip(
+                    text = progress.backendLabel,
+                    colors = palette.mutedChip,
+                )
             }
             Text(
                 text = "${(animatedFraction * 100).toInt()}%",
@@ -282,6 +273,7 @@ private fun PipelinePhaseStepper(
     fraction: Float,
     completedItems: Int,
 ) {
+    val palette = NexoTheme.colors
     val isPhase2 = phase == PipelinePhase.TTS_SYNTHESIS ||
         phase == PipelinePhase.TIME_ALIGN ||
         phase == PipelinePhase.AUDIO_MIX_REMUX
@@ -320,19 +312,19 @@ private fun PipelinePhaseStepper(
             val isDone = idx < activeIndex
             val isActive = idx == activeIndex
             val chipColor = when {
-                isDone -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                isActive -> MaterialTheme.colorScheme.primaryContainer
-                else -> MaterialTheme.colorScheme.surfaceContainer
+                isDone -> palette.fitsChip.container
+                isActive -> palette.activeChip.container
+                else -> MaterialTheme.colorScheme.surfaceContainerHigh
             }
             val textColor = when {
-                isDone || isActive -> MaterialTheme.colorScheme.primary
+                isDone -> palette.fitsChip.content
+                isActive -> palette.activeChip.content
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             Surface(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(10.dp),
                 color = chipColor,
-                border = if (isActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -343,8 +335,11 @@ private fun PipelinePhaseStepper(
                         modifier = Modifier
                             .size(18.dp)
                             .background(
-                                color = if (isDone || isActive) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant,
+                                color = when {
+                                    isDone -> palette.fits
+                                    isActive -> palette.primaryFill
+                                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                },
                                 shape = CircleShape,
                             ),
                         contentAlignment = Alignment.Center,
@@ -353,14 +348,15 @@ private fun PipelinePhaseStepper(
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
+                                tint = palette.clipText,
                                 modifier = Modifier.size(12.dp),
                             )
                         } else {
                             Text(
                                 text = "${idx + 1}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isActive) MaterialTheme.colorScheme.onPrimary
+                                fontWeight = FontWeight.Bold,
+                                color = if (isActive) palette.onPrimaryFill
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -390,11 +386,10 @@ private fun ProgressStatusColumn(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LinearProgressIndicator(
-            progress = { animatedFraction },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp),
+        NexoProgressBar(
+            progress = animatedFraction,
+            fillColor = MaterialTheme.colorScheme.primary,
+            height = 6.dp,
         )
 
         Text(
@@ -433,8 +428,7 @@ private fun ProgressStatusColumn(
         if (progress.currentSourceSnippet.isNotBlank() || progress.currentTargetSnippet.isNotBlank()) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -490,6 +484,7 @@ private fun LiveFeedColumn(
     recentLogs: List<ProgressLogItem>,
     modifier: Modifier = Modifier,
 ) {
+    val palette = NexoTheme.colors
     val listState = rememberLazyListState()
     LaunchedEffect(recentLogs.size, recentLogs.lastOrNull()?.title) {
         if (recentLogs.isNotEmpty()) {
@@ -500,8 +495,7 @@ private fun LiveFeedColumn(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
@@ -552,9 +546,9 @@ private fun LiveFeedColumn(
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = if (item.isWarning) {
-                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                                palette.overflowChip.container
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                MaterialTheme.colorScheme.surfaceContainer
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -573,7 +567,7 @@ private fun LiveFeedColumn(
                                         text = item.title,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (item.isWarning) MaterialTheme.colorScheme.error
+                                        color = if (item.isWarning) palette.overflowChip.content
                                         else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -589,19 +583,10 @@ private fun LiveFeedColumn(
                                     }
                                 }
                                 if (item.badge.isNotBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = if (item.isWarning) MaterialTheme.colorScheme.errorContainer
-                                        else MaterialTheme.colorScheme.secondaryContainer,
-                                    ) {
-                                        Text(
-                                            text = item.badge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (item.isWarning) MaterialTheme.colorScheme.onErrorContainer
-                                            else MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        )
-                                    }
+                                    NexoChip(
+                                        text = item.badge,
+                                        colors = if (item.isWarning) palette.overflowChip else palette.fitsChip,
+                                    )
                                 }
                             }
                         }
@@ -628,47 +613,40 @@ fun DockedProcessingBanner(
         modifier = modifier
             .fillMaxWidth()
             .testTag("docked_processing_banner"),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-        shadowElevation = 6.dp,
+        shadowElevation = 4.dp,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                EqualizerBars(modifier = Modifier.size(width = 20.dp, height = 16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(progress.phase.toDubbingLabelRes()),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${(animatedFraction * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Text(
-                        text = progress.currentTargetSnippet.ifBlank {
-                            progress.currentSourceSnippet.ifBlank { progress.message }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                EqualizerBars(modifier = Modifier.size(width = 18.dp, height = 14.dp))
+                Text(
+                    text = stringResource(progress.phase.toDubbingLabelRes()),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "${(animatedFraction * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = progress.currentTargetSnippet.ifBlank {
+                        progress.currentSourceSnippet.ifBlank { progress.message }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 IconButton(
                     onClick = onExpand,
                     modifier = Modifier.testTag("expand_processing_button"),
@@ -688,12 +666,10 @@ fun DockedProcessingBanner(
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(
-                progress = { animatedFraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp),
+            NexoProgressBar(
+                progress = animatedFraction,
+                fillColor = MaterialTheme.colorScheme.primary,
+                height = 3.dp,
             )
         }
     }
@@ -708,101 +684,111 @@ fun CompletionSummaryBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = NexoTheme.colors
     Surface(
         modifier = modifier
-            .fillMaxWidth()
+            .widthIn(max = 480.dp)
             .testTag("completion_summary_banner"),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        shape = NexoShapes.Card,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 8.dp,
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val hasWarning = summary is StudioCompletionSummary.Phase1Summary && summary.reviewCount > 0
-                Icon(
-                    imageVector = if (hasWarning) Icons.Default.Warning else Icons.Default.CheckCircle,
-                    contentDescription = null,
-                    tint = if (hasWarning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+            val hasWarning = summary is StudioCompletionSummary.Phase1Summary && summary.reviewCount > 0
+            Icon(
+                imageVector = if (hasWarning) Icons.Default.Warning else Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = if (hasWarning) palette.tightChip.content else palette.fits,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(
+                    text = stringResource(
+                        when (summary) {
+                            is StudioCompletionSummary.Phase1Summary -> R.string.dubbing_summary_phase1_title
+                            is StudioCompletionSummary.Phase2Summary -> R.string.dubbing_summary_phase2_title
+                        }
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Column {
-                    Text(
-                        text = stringResource(
-                            when (summary) {
-                                is StudioCompletionSummary.Phase1Summary -> R.string.dubbing_summary_phase1_title
-                                is StudioCompletionSummary.Phase2Summary -> R.string.dubbing_summary_phase2_title
-                            }
-                        ),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = when (summary) {
-                            is StudioCompletionSummary.Phase1Summary -> stringResource(
-                                R.string.dubbing_summary_phase1_stats,
-                                summary.totalSegments,
-                                summary.speakerCount,
-                                summary.reviewCount,
-                            )
-                            is StudioCompletionSummary.Phase2Summary -> stringResource(
-                                R.string.dubbing_summary_phase2_stats,
-                                summary.activeCount,
-                                summary.fitCount,
-                                summary.tightOrOverflowCount,
-                            )
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = when (summary) {
+                        is StudioCompletionSummary.Phase1Summary -> stringResource(
+                            R.string.dubbing_summary_phase1_stats,
+                            summary.totalSegments,
+                            summary.speakerCount,
+                            summary.reviewCount,
+                        )
+                        is StudioCompletionSummary.Phase2Summary -> stringResource(
+                            R.string.dubbing_summary_phase2_stats,
+                            summary.activeCount,
+                            summary.fitCount,
+                            summary.tightOrOverflowCount,
+                        )
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 when (summary) {
                     is StudioCompletionSummary.Phase1Summary -> {
                         if (summary.firstReviewSegmentId != null) {
-                            OutlinedButton(
+                            NexoTonalButton(
                                 onClick = onJumpToReview,
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("summary_jump_review_button"),
+                                shape = NexoShapes.Control,
+                                containerColor = palette.tightChip.container,
+                                contentColor = palette.tightChip.content,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("summary_jump_review_button"),
                             ) {
-                                Text(stringResource(R.string.dubbing_summary_jump_review))
+                                Text(
+                                    text = stringResource(R.string.dubbing_summary_jump_review),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }
                     is StudioCompletionSummary.Phase2Summary -> {
-                        Button(
+                        NexoPrimaryFillButton(
                             onClick = onPreviewNow,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("summary_preview_now_button"),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("summary_preview_now_button"),
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.dubbing_summary_preview_now))
+                            Text(
+                                text = stringResource(R.string.dubbing_summary_preview_now),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
                         }
-                        OutlinedButton(
+                        IconButton(
                             onClick = onSaveGallery,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("summary_save_gallery_button"),
+                            modifier = Modifier.testTag("summary_save_gallery_button"),
                         ) {
-                            Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.dubbing_summary_save_gallery))
+                            Icon(
+                                imageVector = Icons.Default.SaveAlt,
+                                contentDescription = stringResource(R.string.dubbing_summary_save_gallery),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }
@@ -813,6 +799,7 @@ fun CompletionSummaryBanner(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = stringResource(R.string.dubbing_summary_dismiss_cd),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -847,8 +834,7 @@ private fun EqualizerBars(modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(480, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "eq_3",
     )
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val accentColor = MaterialTheme.colorScheme.tertiary
+    val palette = NexoTheme.colors
     Canvas(modifier = modifier) {
         val heights = floatArrayOf(bar0, bar1, bar2, bar3)
         val count = heights.size
@@ -859,7 +845,7 @@ private fun EqualizerBars(modifier: Modifier = Modifier) {
             val x = i * (barWidth + gap)
             val y = (size.height - h) / 2f
             drawRoundRect(
-                color = if (i % 2 == 0) primaryColor else accentColor,
+                color = if (i % 2 == 0) palette.primaryFill else palette.accentGradientEnd,
                 topLeft = Offset(x, y),
                 size = Size(barWidth, h),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
