@@ -18,8 +18,12 @@ import com.nexo.transvideo.core.speech.ipc.RemoteVadAsrEngine
 import com.nexo.transvideo.core.translate.GeminiApiTranslationEngine
 import com.nexo.transvideo.core.translate.GeminiModelCatalogGateway
 import com.nexo.transvideo.core.translate.GeminiRuntimeConfig
+import com.nexo.transvideo.core.translate.KiloApiTranslationEngine
+import com.nexo.transvideo.core.translate.KiloModelCatalogGateway
+import com.nexo.transvideo.core.translate.KiloRuntimeConfig
 import com.nexo.transvideo.core.translate.OfflineLlamaTranslationEngine
 import com.nexo.transvideo.core.translate.OkHttpGeminiModelCatalogGateway
+import com.nexo.transvideo.core.translate.OkHttpKiloModelCatalogGateway
 import com.nexo.transvideo.core.translate.RoutingTranslationEngine
 import com.nexo.transvideo.core.translate.TranslationEngine
 import com.nexo.transvideo.core.translate.TranslationRoutingDecision
@@ -57,6 +61,9 @@ class AppContainer(context: Context) {
     val geminiModelCatalogGateway: GeminiModelCatalogGateway = OkHttpGeminiModelCatalogGateway(
         dispatchers = dispatchers,
     )
+    val kiloModelCatalogGateway: KiloModelCatalogGateway = OkHttpKiloModelCatalogGateway(
+        dispatchers = dispatchers,
+    )
 
     private val offlineTranslationEngine: TranslationEngine = OfflineLlamaTranslationEngine(llmGateway, dispatchers)
     private val geminiTranslationEngine: TranslationEngine = GeminiApiTranslationEngine(
@@ -71,14 +78,33 @@ class AppContainer(context: Context) {
         },
         dispatchers = dispatchers,
     )
+    private val kiloTranslationEngine: TranslationEngine = KiloApiTranslationEngine(
+        configProvider = {
+            val online = settingsRepository.settings.value.onlineTranslation
+            KiloRuntimeConfig(
+                modelId = online.kiloModelId,
+                stylePreset = online.stylePreset,
+                customStyleInstruction = online.customStyleInstruction,
+            )
+        },
+        dispatchers = dispatchers,
+        onModelRetired = {
+            settingsRepository.setKiloModelId(
+                com.nexo.transvideo.core.model.OnlineTranslationConfig.DEFAULT_KILO_MODEL_ID
+            )
+        },
+    )
     val translationEngine: TranslationEngine = RoutingTranslationEngine(
         offlineEngine = offlineTranslationEngine,
         geminiEngine = geminiTranslationEngine,
+        kiloEngine = kiloTranslationEngine,
         routingConfigProvider = {
-            val online = settingsRepository.settings.value.onlineTranslation
+            val appSettings = settingsRepository.settings.value
+            val online = appSettings.onlineTranslation
             TranslationRoutingDecision(
                 provider = online.provider,
                 fallbackToOfflineOnError = online.fallbackToOfflineOnError,
+                hasGeminiApiKey = appSettings.hasGeminiApiKey,
             )
         },
     )

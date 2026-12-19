@@ -93,6 +93,7 @@ fun DubbingStudioScreen(
     viewModel: DubbingStudioViewModel,
     onBack: () -> Unit,
     onOpenModelsManager: () -> Unit,
+    onOpenWorkflowSetup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -397,6 +398,7 @@ fun DubbingStudioScreen(
                             onSaveGallery = { viewModel.onEvent(DubbingStudioUiEvent.ExportToGallery) },
                             onShareVideo = { viewModel.onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
                             onShareSrt = { viewModel.onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
+                            onOpenWorkflowSetup = onOpenWorkflowSetup,
                         )
 
                         BoxWithConstraints(
@@ -596,13 +598,50 @@ fun DubbingStudioScreen(
 
                 // Floating Completion Summary Banner below top bar (never shifts layout)
                 state.completionSummary?.let { summary ->
-                    if (state.progress == null) {
+                    if (state.progress == null && state.quotaNotice == null) {
                         CompletionSummaryBanner(
                             summary = summary,
                             onJumpToReview = { viewModel.onEvent(DubbingStudioUiEvent.JumpToFirstReviewSegment) },
                             onPreviewNow = { viewModel.onEvent(DubbingStudioUiEvent.PreviewDubbedNow) },
                             onSaveGallery = { viewModel.onEvent(DubbingStudioUiEvent.ExportToGallery) },
                             onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.DismissCompletionSummary) },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(
+                                    top = 52.dp,
+                                    start = if (state.isRailCollapsed) 12.dp else 66.dp,
+                                    end = 12.dp,
+                                ),
+                        )
+                    }
+                }
+
+                // Floating Kilo Free Quota/Rate-Limit Notice Banner with quick provider switch
+                state.quotaNotice?.let { notice ->
+                    if (state.progress == null) {
+                        QuotaExhaustedBanner(
+                            notice = notice,
+                            onSwitchProvider = {
+                                viewModel.onEvent(DubbingStudioUiEvent.DismissQuotaNotice)
+                                onOpenWorkflowSetup()
+                            },
+                            onRetry = {
+                                when (notice.origin) {
+                                    QuotaRetryOrigin.PHASE1_ANALYZE -> {
+                                        viewModel.onEvent(DubbingStudioUiEvent.DismissQuotaNotice)
+                                        launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase1Analyze)
+                                    }
+                                    QuotaRetryOrigin.RETRANSLATE_SELECTED -> {
+                                        viewModel.onEvent(DubbingStudioUiEvent.DismissQuotaNotice)
+                                        if (state.isMultiSelectMode) {
+                                            showRetranslateDialog = true
+                                        } else {
+                                            viewModel.onEvent(DubbingStudioUiEvent.RetryAfterQuotaNotice)
+                                        }
+                                    }
+                                }
+                            },
+                            onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.DismissQuotaNotice) },
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(

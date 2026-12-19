@@ -20,6 +20,9 @@ data object DubbingHomeRoute
 @Serializable
 data class DubbingStudioRoute(val projectId: String)
 
+@Serializable
+data class WorkflowSetupRoute(val projectId: String? = null)
+
 interface DubbingRepository {
     val projects: StateFlow<List<DubbingProject>>
     val pronunciationDict: StateFlow<List<PronunciationDictEntry>>

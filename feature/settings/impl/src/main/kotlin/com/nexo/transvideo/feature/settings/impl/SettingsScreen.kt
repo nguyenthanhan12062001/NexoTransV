@@ -107,6 +107,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     modelReadiness: ModelReadiness? = null,
     onManageModels: () -> Unit = {},
+    onOpenWorkflowSetup: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -453,6 +454,30 @@ fun SettingsScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    SettingsSectionCard(
+                        icon = Icons.Default.Tune,
+                        title = stringResource(R.string.settings_workflow_card_title),
+                        cardTag = "settings_workflow_card",
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_workflow_card_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        NexoTonalButton(
+                            onClick = onOpenWorkflowSetup,
+                            shape = NexoShapes.Control,
+                            containerColor = palette.primaryFill,
+                            contentColor = palette.onPrimaryFill,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_workflow_setup_button"),
+                        ) {
+                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(stringResource(R.string.settings_workflow_open_button))
+                        }
+                    }
+
                     SettingsSectionCard(
                         icon = Icons.Default.Download,
                         title = stringResource(R.string.settings_models_title),

@@ -22,6 +22,7 @@ import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.model.VoiceTuningParams
 import com.nexo.transvideo.core.speech.TtsVoiceCatalog
 import com.nexo.transvideo.core.speech.TtsVoiceOption
+import com.nexo.transvideo.core.translate.KiloApiException
 import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
 import com.nexo.transvideo.feature.models.api.ModelCatalogRepository
 import com.nexo.transvideo.feature.settings.api.AppSettings
@@ -69,11 +70,24 @@ sealed interface StudioCompletionSummary {
     ) : StudioCompletionSummary
 }
 
+enum class QuotaRetryOrigin {
+    PHASE1_ANALYZE,
+    RETRANSLATE_SELECTED,
+}
+
+data class TranslationQuotaNotice(
+    val message: String,
+    val retryAfterSeconds: Long? = null,
+    val origin: QuotaRetryOrigin,
+    val isQuotaExhausted: Boolean = true,
+)
+
 data class DubbingStudioUiState(
     val project: DubbingProject? = null,
     val progress: PipelineProgress? = null,
     val isProgressMinimized: Boolean = false,
     val completionSummary: StudioCompletionSummary? = null,
+    val quotaNotice: TranslationQuotaNotice? = null,
     val waveform: List<Float> = emptyList(),
     val readiness: ModelReadiness = ModelReadiness(false, false, false, false),
     val installedTtsPackIds: Set<String> = emptySet(),
@@ -220,6 +234,8 @@ sealed interface DubbingStudioUiEvent {
         val providerOverride: TranslationProvider? = null,
         val customInstruction: String? = null,
     ) : DubbingStudioUiEvent
+    data object DismissQuotaNotice : DubbingStudioUiEvent
+    data object RetryAfterQuotaNotice : DubbingStudioUiEvent
 }
 
 sealed interface DubbingStudioEffect {
@@ -250,6 +266,7 @@ private data class LocalStudioState(
     val isSavingSegmentEdit: Boolean = false,
     val isProgressMinimized: Boolean = false,
     val completionSummary: StudioCompletionSummary? = null,
+    val quotaNotice: TranslationQuotaNotice? = null,
     val isSubtitleLaneVisible: Boolean = true,
     val thumbnails: Map<Long, String> = emptyMap(),
 )
@@ -314,6 +331,7 @@ class DubbingStudioViewModel(
             progress = base.progress,
             isProgressMinimized = local.isProgressMinimized,
             completionSummary = local.completionSummary,
+            quotaNotice = local.quotaNotice,
             waveform = base.waveform,
             readiness = base.catalog.readiness,
             installedTtsPackIds = base.catalog.installedTtsPackIds,
@@ -983,36 +1001,70 @@ class DubbingStudioViewModel(
                 localState.update { it.copy(selectedSegmentIdsForRetranslate = emptySet()) }
             }
             is DubbingStudioUiEvent.RetranslateSelectedSegments -> {
-                val selectedIds = uiState.value.selectedSegmentIdsForRetranslate
-                if (selectedIds.isEmpty()) return
-                localState.update { it.copy(isProgressMinimized = false) }
-                viewModelScope.launch {
-                    dubbingRepository.retranslateSegments(
-                        projectId = projectId,
-                        segmentIds = selectedIds,
-                        providerOverride = event.providerOverride,
-                        customInstruction = event.customInstruction,
-                    ).onSuccess {
-                        localState.update {
-                            it.copy(
-                                selectedSegmentIdsForRetranslate = emptySet(),
-                                isProgressMinimized = false,
-                            )
-                        }
-                        _effects.trySend(DubbingStudioEffect.TriggerHaptic)
-                        _effects.trySend(
-                            DubbingStudioEffect.ShowMessage(
-                                DubbingUiText.Resource(R.string.dubbing_msg_retranslate_done, listOf(selectedIds.size))
-                            )
-                        )
-                    }.onFailure { err ->
-                        localState.update { it.copy(isProgressMinimized = false) }
-                        _effects.trySend(
-                            DubbingStudioEffect.ShowMessage(
-                                err.toDubbingUiText(R.string.dubbing_msg_retranslate_err)
-                            )
+                launchRetranslateSelected(
+                    providerOverride = event.providerOverride,
+                    customInstruction = event.customInstruction,
+                )
+            }
+            DubbingStudioUiEvent.DismissQuotaNotice -> {
+                localState.update { it.copy(quotaNotice = null) }
+            }
+            DubbingStudioUiEvent.RetryAfterQuotaNotice -> {
+                val origin = localState.value.quotaNotice?.origin
+                localState.update { it.copy(quotaNotice = null) }
+                when (origin) {
+                    QuotaRetryOrigin.PHASE1_ANALYZE -> launchPhase1()
+                    QuotaRetryOrigin.RETRANSLATE_SELECTED -> launchRetranslateSelected(null, null)
+                    null -> Unit
+                }
+            }
+        }
+    }
+
+    private fun launchRetranslateSelected(
+        providerOverride: TranslationProvider?,
+        customInstruction: String?,
+    ) {
+        val selectedIds = uiState.value.selectedSegmentIdsForRetranslate
+        if (selectedIds.isEmpty()) return
+        localState.update { it.copy(isProgressMinimized = false, quotaNotice = null) }
+        viewModelScope.launch {
+            dubbingRepository.retranslateSegments(
+                projectId = projectId,
+                segmentIds = selectedIds,
+                providerOverride = providerOverride,
+                customInstruction = customInstruction,
+            ).onSuccess {
+                localState.update {
+                    it.copy(
+                        selectedSegmentIdsForRetranslate = emptySet(),
+                        isProgressMinimized = false,
+                        quotaNotice = null,
+                    )
+                }
+                _effects.trySend(DubbingStudioEffect.TriggerHaptic)
+                _effects.trySend(
+                    DubbingStudioEffect.ShowMessage(
+                        DubbingUiText.Resource(R.string.dubbing_msg_retranslate_done, listOf(selectedIds.size))
+                    )
+                )
+            }.onFailure { err ->
+                val quotaNotice = err.toKiloQuotaNotice(QuotaRetryOrigin.RETRANSLATE_SELECTED)
+                if (quotaNotice != null) {
+                    localState.update {
+                        it.copy(
+                            isProgressMinimized = false,
+                            completionSummary = null,
+                            quotaNotice = quotaNotice,
                         )
                     }
+                } else {
+                    localState.update { it.copy(isProgressMinimized = false) }
+                    _effects.trySend(
+                        DubbingStudioEffect.ShowMessage(
+                            err.toDubbingUiText(R.string.dubbing_msg_retranslate_err)
+                        )
+                    )
                 }
             }
         }
@@ -1036,8 +1088,16 @@ class DubbingStudioViewModel(
 
     private fun launchPhase1() {
         val state = uiState.value
-        val onlineReady = state.activeTranslationProvider == TranslationProvider.GEMINI_API &&
-            state.hasGeminiApiKey &&
+        val onlineProviderReady = when (state.activeTranslationProvider) {
+            TranslationProvider.GEMINI_API -> state.hasGeminiApiKey
+            TranslationProvider.KILO_FREE,
+            TranslationProvider.AUTO_SMART,
+            -> true
+            TranslationProvider.OFFLINE_LLAMA,
+            TranslationProvider.FIREBASE_AI_LOGIC,
+            -> false
+        }
+        val onlineReady = onlineProviderReady &&
             state.readiness.vadReady &&
             state.readiness.asrReady
         if (!state.readiness.isPhase1Ready && !onlineReady) {
@@ -1045,7 +1105,7 @@ class DubbingStudioViewModel(
             _effects.trySend(DubbingStudioEffect.OpenModelsManager)
             return
         }
-        localState.update { it.copy(isProgressMinimized = false, completionSummary = null) }
+        localState.update { it.copy(isProgressMinimized = false, completionSummary = null, quotaNotice = null) }
         viewModelScope.launch {
             dubbingRepository.runPhase1AnalyzeAndTranslate(projectId)
                 .onSuccess { updated ->
@@ -1056,6 +1116,7 @@ class DubbingStudioViewModel(
                                 selectedSegmentId = firstId,
                                 isProgressMinimized = false,
                                 completionSummary = null,
+                                quotaNotice = null,
                             )
                         }
                         _effects.trySend(DubbingStudioEffect.TriggerHaptic)
@@ -1078,6 +1139,7 @@ class DubbingStudioViewModel(
                                 selectedSegmentId = firstId,
                                 isProgressMinimized = false,
                                 completionSummary = summary,
+                                quotaNotice = null,
                             )
                         }
                         _effects.trySend(DubbingStudioEffect.TriggerHaptic)
@@ -1089,8 +1151,19 @@ class DubbingStudioViewModel(
                     }
                 }
                 .onFailure { err ->
-                    localState.update { it.copy(isProgressMinimized = false) }
-                    _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_phase1_err)))
+                    val quotaNotice = err.toKiloQuotaNotice(QuotaRetryOrigin.PHASE1_ANALYZE)
+                    if (quotaNotice != null) {
+                        localState.update {
+                            it.copy(
+                                isProgressMinimized = false,
+                                completionSummary = null,
+                                quotaNotice = quotaNotice,
+                            )
+                        }
+                    } else {
+                        localState.update { it.copy(isProgressMinimized = false) }
+                        _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_phase1_err)))
+                    }
                 }
         }
     }
@@ -1102,7 +1175,7 @@ class DubbingStudioViewModel(
             _effects.trySend(DubbingStudioEffect.OpenModelsManager)
             return
         }
-        localState.update { it.copy(isProgressMinimized = false, completionSummary = null) }
+        localState.update { it.copy(isProgressMinimized = false, completionSummary = null, quotaNotice = null) }
         viewModelScope.launch {
             dubbingRepository.runPhase2DubAndRemux(projectId)
                 .onSuccess { updated ->
@@ -1128,5 +1201,40 @@ class DubbingStudioViewModel(
                     _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_phase2_err)))
                 }
         }
+    }
+
+    private fun Throwable.toKiloQuotaNotice(origin: QuotaRetryOrigin): TranslationQuotaNotice? {
+        var cursor: Throwable? = this
+        var depth = 0
+        while (cursor != null && depth < 6) {
+            if (cursor is KiloApiException &&
+                (cursor.isQuotaExhausted ||
+                    cursor.httpCode == 429 ||
+                    cursor.errorCode == "kilo_free_quota_exhausted" ||
+                    cursor.errorCode == "kilo_free_rate_limited")
+            ) {
+                return TranslationQuotaNotice(
+                    message = cursor.message,
+                    retryAfterSeconds = cursor.retryAfterSeconds,
+                    origin = origin,
+                    isQuotaExhausted = cursor.isQuotaExhausted || cursor.errorCode == "kilo_free_quota_exhausted",
+                )
+            }
+            cursor = cursor.cause
+            depth++
+        }
+        val msg = message.orEmpty()
+        if (msg.contains("hết hạn mức miễn phí", ignoreCase = true) ||
+            msg.contains("kilo_free_quota_exhausted", ignoreCase = true) ||
+            msg.contains("PROMOTION_MODEL_LIMIT_REACHED", ignoreCase = true)
+        ) {
+            return TranslationQuotaNotice(
+                message = msg,
+                retryAfterSeconds = null,
+                origin = origin,
+                isQuotaExhausted = true,
+            )
+        }
+        return null
     }
 }

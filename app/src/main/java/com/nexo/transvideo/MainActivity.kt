@@ -19,10 +19,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.nexo.transvideo.feature.dubbing.api.DubbingHomeRoute
 import com.nexo.transvideo.feature.dubbing.api.DubbingStudioRoute
+import com.nexo.transvideo.feature.dubbing.api.WorkflowSetupRoute
 import com.nexo.transvideo.feature.dubbing.impl.DubbingHomeScreen
 import com.nexo.transvideo.feature.dubbing.impl.DubbingHomeViewModel
 import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioScreen
 import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioViewModel
+import com.nexo.transvideo.feature.dubbing.impl.workflow.WorkflowSetupScreen
+import com.nexo.transvideo.feature.dubbing.impl.workflow.WorkflowSetupViewModel
 import com.nexo.transvideo.feature.models.api.ModelsRoute
 import com.nexo.transvideo.feature.models.impl.ModelsScreen
 import com.nexo.transvideo.feature.models.impl.ModelsViewModel
@@ -94,6 +97,9 @@ fun NexoTransVNavHost(container: AppContainer) {
                 onOpenSettings = {
                     navController.navigate(SettingsRoute)
                 },
+                onOpenWorkflowSetup = {
+                    navController.navigate(WorkflowSetupRoute())
+                },
             )
         }
 
@@ -111,6 +117,30 @@ fun NexoTransVNavHost(container: AppContainer) {
             }
             DubbingStudioScreen(
                 viewModel = studioViewModel,
+                onBack = { navController.popBackStack() },
+                onOpenModelsManager = { navController.navigate(ModelsRoute) },
+                onOpenWorkflowSetup = {
+                    navController.navigate(WorkflowSetupRoute(projectId = route.projectId))
+                },
+            )
+        }
+
+        composable<WorkflowSetupRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<WorkflowSetupRoute>()
+            val workflowViewModel: WorkflowSetupViewModel = viewModel(
+                key = "workflow_${route.projectId ?: "default"}",
+            ) {
+                WorkflowSetupViewModel(
+                    projectId = route.projectId,
+                    settingsRepository = container.settingsRepository,
+                    modelCatalogRepository = container.modelCatalogRepository,
+                    dubbingRepository = container.dubbingRepository,
+                    kiloModelCatalogGateway = container.kiloModelCatalogGateway,
+                    geminiModelCatalogGateway = container.geminiModelCatalogGateway,
+                )
+            }
+            WorkflowSetupScreen(
+                viewModel = workflowViewModel,
                 onBack = { navController.popBackStack() },
                 onOpenModelsManager = { navController.navigate(ModelsRoute) },
             )
@@ -132,6 +162,7 @@ fun NexoTransVNavHost(container: AppContainer) {
                     settingsRepository = container.settingsRepository,
                     aboutInfo = container.aboutInfo,
                     geminiModelCatalogGateway = container.geminiModelCatalogGateway,
+                    kiloModelCatalogGateway = container.kiloModelCatalogGateway,
                 )
             }
             val modelReadiness by container.modelCatalogRepository.readiness.collectAsStateWithLifecycle()
@@ -140,6 +171,7 @@ fun NexoTransVNavHost(container: AppContainer) {
                 onBack = { navController.popBackStack() },
                 modelReadiness = modelReadiness,
                 onManageModels = { navController.navigate(ModelsRoute) },
+                onOpenWorkflowSetup = { navController.navigate(WorkflowSetupRoute()) },
             )
         }
     }

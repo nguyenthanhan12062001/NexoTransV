@@ -1,6 +1,6 @@
 # NexoTransV Codebase Map
 
-> Updated for `v2.0.8` (`versionCode = 20`) / `beta-v2.1.0-beta.9` (`versionCode = 21`) to reflect the full module tree, `:native` IPC architecture, VieNeu v3 Turbo & v3 Nano ONNX runtimes (incl. Nano-only voice cloning), Online Gemini BYOK translation + style customization + disabled Firebase AI Logic Beta scaffold, long-press selective segment re-translation, Favorite Voices, PaddleOCR v4 integration, CapCut-style vertical timeline with subtitle pause & SRT export/import, JSON pronunciation dictionary, model catalog status, and test suites.
+> Updated for `v2.0.8` (`versionCode = 20`) / `beta-v2.1.0-beta.9` (`versionCode = 21`) to reflect the full module tree, `:native` IPC architecture, VieNeu v3 Turbo & v3 Nano ONNX runtimes (incl. Nano-only voice cloning), Kilo Free keyless online provider + Gemini BYOK + Auto Smart routing + disabled Firebase AI Logic Beta scaffold, 4-stage Workflow Setup screen (`Thiết lập Quy trình`) with Built-in & Custom Saved Presets, long-press selective segment re-translation, Favorite Voices, PaddleOCR v4 integration, CapCut-style vertical timeline with subtitle pause & SRT export/import, JSON pronunciation dictionary, model catalog status, and test suites.
 
 ---
 
@@ -22,7 +22,7 @@
 - **App Versioning (`/version.json`):**
   - `stable`: `2.0.8` (`versionCode = 20`, tag `v2.0.8`, draft)
   - `beta`: `2.1.0-beta.9` (`versionCode = 21`, `baseStableVersionCode = 20`, tag `beta-v2.1.0-beta.9`, draft)
-- **Deferred Roadmap (`/beta.md`):** Hardcoded Vietnamese subtitle **burn-in** onto video frames (`OverlayEffect` re-encode mode).
+- **Deferred Roadmap (`/beta.md`):** Hardcoded Vietnamese subtitle **burn-in** (`OverlayEffect` re-encode), secondary keyless fallback (`Pollinations / openai-fast`), advanced reasoning/ModelsDev metadata, and SSE streaming translation.
 - **Testing (JVM-only in container):** JUnit `4.13.2`, `kotlinx-coroutines-test` `1.10.2`, Robolectric `4.16.1` (`@Config(sdk = [36])`), Compose UI Test.
 
 ---
@@ -34,9 +34,9 @@
 - `app/src/main/AndroidManifest.xml` — `sensorLandscape`, `FileProvider`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `POST_NOTIFICATIONS`, and `:native` worker service declaration.
 - `res/values-v28/themes.xml` — Sets `windowLayoutInDisplayCutoutMode=shortEdges` for edge-to-edge landscape fullscreen.
 - `NexoTransVApp.kt` — `Application` hosting `AppContainer`.
-- `AppContainer.kt` — Manual DI wiring: `dispatchers`, `applicationScope`, `DataStoreSettingsRepository`, `RemoteNativeWorkerClient`, `RemoteHardwareProbeGateway`, `RemoteVadAsrEngine`, `RemoteLlmTranslationGateway`, `OfflineLlamaTranslationEngine`, `OkHttpGeminiModelCatalogGateway`, `GeminiApiTranslationEngine`, `RoutingTranslationEngine` (wired as `translationEngine`), `RemoteTtsEngine`, `PaddleOcrSubtitleGateway` (wired as `ocrGateway`), `AndroidMediaProcessor`, `DefaultModelCatalogRepository`, `JsonProjectStorage`, `AndroidPipelineLifecycleNotifier`, `DefaultDubbingRepository` *(`vocalSeparator` and `diarizationGateway` remain unwired/`null`)*.
+- `AppContainer.kt` — Manual DI wiring: `dispatchers`, `applicationScope`, `DataStoreSettingsRepository`, `RemoteNativeWorkerClient`, `RemoteHardwareProbeGateway`, `RemoteVadAsrEngine`, `RemoteLlmTranslationGateway`, `OfflineLlamaTranslationEngine`, `OkHttpGeminiModelCatalogGateway`, `GeminiApiTranslationEngine`, `OkHttpKiloModelCatalogGateway`, `KiloApiTranslationEngine`, `RoutingTranslationEngine` (wired as `translationEngine` supporting Offline / Kilo Free / Gemini BYOK / Auto Smart), `RemoteTtsEngine`, `PaddleOcrSubtitleGateway` (wired as `ocrGateway`), `AndroidMediaProcessor`, `DefaultModelCatalogRepository`, `JsonProjectStorage`, `AndroidPipelineLifecycleNotifier`, `DefaultDubbingRepository` *(`vocalSeparator` and `diarizationGateway` remain unwired/`null`)*.
 - `PaddleOcrSubtitleGateway.kt` — Implements `HardcodedSubtitleOcrGateway` using `MediaMetadataRetriever` frame sampling on the bottom subtitle band + `PaddleOcrOnnxEngine`.
-- `MainActivity.kt` — Immersive fullscreen (`WindowCompat.setDecorFitsSystemWindows(window, false)`, `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`, `WindowInsetsControllerCompat` hiding status/nav bars with `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`) + `NexoTransVNavHost` wiring Home / Studio / Models / Settings (passing `modelReadiness`, `onManageModels`, and `geminiModelCatalogGateway` to Settings).
+- `MainActivity.kt` — Immersive fullscreen (`WindowCompat.setDecorFitsSystemWindows(window, false)`, `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`, `WindowInsetsControllerCompat` hiding status/nav bars with `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`) + `NexoTransVNavHost` wiring Home / Studio / WorkflowSetup / Models / Settings (passing `modelReadiness`, `onManageModels`, `onOpenWorkflowSetup`, `kiloModelCatalogGateway`, and `geminiModelCatalogGateway`).
 - `service/DubbingPipelineService.kt` — `foregroundServiceType="dataSync"` service + `PARTIAL_WAKE_LOCK` + `AndroidPipelineLifecycleNotifier` (`nexo_pipeline_result` notification channel with live sentence snippets and `@drawable/ic_stat_nexotransv` small icon).
 - `res/mipmap-*/ic_launcher*.png`, `res/mipmap-anydpi-v26/ic_launcher*.xml`, `res/drawable/ic_launcher_{background,foreground,monochrome}.xml` — Adaptive + 5-density PNG32 launcher icon suite and monochrome themed silhouette.
 - `ui/theme/{Color.kt, Theme.kt, Type.kt}` — Dark + Light Material 3 palettes and bundled `plus_jakarta_sans.ttf` & `jetbrains_mono.ttf`.
@@ -49,7 +49,8 @@
 - `SourceLanguage.kt` — `SourceLanguage` enum (`zh` MVP-ready; `yue`, `en`, `ja`, `ko`, `th` expansion slots) with `code`, `displayNameVi`, `promptLanguageName`; `TargetLanguage.VIETNAMESE`.
 - `DubbingModels.kt` — `TtsEngineKind` (`PIPER`, `VIENEU_TURBO`, `VIENEU_NANO`), `ClonedNanoVoiceInfo` (`id`, `name`, `gender`, `voiceKey = "clone:$id"`), `DurationFitStatus`, `SpeakerVoiceProfile` (`ttsPackId`, `voiceKey`), `DubbingGlossaryEntry`, `PronunciationDictEntry` (`id`, `source`, `replacement`, `caseSensitive`), `DubSegment` (`needsReview`, `qualityNote`, `confidence`, `speakerLabel`, `speedOverride`), `DubbingAudioConfig` (`ttsPackId`, `speakerId`, `voiceKey`, `exportSrt`, `exportSrtBilingual`, `enableVocalSeparation`, `enableMultiSpeakerDiarization`, `enableHardcodedSubtitleOcr`, `autoTranslateAfterExtract`), `SubtitleLane`, `ProjectStage`, `PipelinePhase`, `ProgressLogItem`, `PipelineProgress`, `DubbingProject`.
 - `ModelPackModels.kt` — `ModelCategory`, `ModelFileSpec` (`sha256`, `expectedMinBytes`, `expectedExactBytes`, `extractedMarkerPath`, `extractedRequiredPaths`), `ModelInstallState`, `ModelPack`, `ModelReadiness`, `HardwareCapability`.
-- `TranslationModels.kt` — `TranslationProvider` (`OFFLINE_LLAMA`, `GEMINI_API`, `FIREBASE_AI_LOGIC`), `TranslationStylePreset` (`NATURAL`, `STORYTELLING`, `HISTORICAL`, `DRAMATIC`, `FORMAL`, `CUSTOM`), `OnlineGeminiModelOption`, `OnlineTranslationConfig` (no secrets).
+- `TranslationModels.kt` — `TranslationProvider` (`OFFLINE_LLAMA`, `KILO_FREE`, `GEMINI_API`, `AUTO_SMART`, `FIREBASE_AI_LOGIC`), `TranslationStylePreset` (`NATURAL`, `STORYTELLING`, `HISTORICAL`, `DRAMATIC`, `FORMAL`, `CUSTOM`), `OnlineGeminiModelOption`, `OnlineKiloModelOption`, `OnlineTranslationConfig` (incl. `kiloModelId`, `kiloCatalogSource`, `kiloCatalogUpdatedAtEpochMs`, `cachedKiloModels`; no secrets).
+- `WorkflowModels.kt` — `WorkflowStageId`, `WorkflowTranslationMode` (`ONLINE`, `OFFLINE`, `AUTO_SMART`), `WorkflowOnlineProvider` (`KILO_FREE`, `GEMINI_API`), `WorkflowPresetConfig`, `SavedWorkflowPreset`, `BuiltInWorkflowPresets` (4 1-tap built-in workflow presets).
 
 ### `:core:common` (pure Kotlin)
 - `DispatcherProvider.kt` — Coroutine dispatcher abstraction (`DefaultDispatcherProvider`).
@@ -75,7 +76,10 @@
 - `TranslationEngine.kt` — `TranslationBatchRequest` (with optional `providerOverride`, `customInstruction`, `surroundingContextBefore`, `surroundingContextAfter`), `TranslationEngine`, `OfflineLlamaTranslationEngine` (batches of `10` with cumulative progress, encoded `LineContext` + `__CONCISE__:` prefix, context leak stripping).
 - `GeminiModelCatalogClient.kt` — `GeminiModelCatalogGateway` & `OkHttpGeminiModelCatalogGateway` (`GET /v1beta/models?pageSize=200` with `x-goog-api-key` header) filtering & ranking free-tier-friendly `generateContent` text models.
 - `GeminiApiTranslationEngine.kt` — Online Gemini REST translation engine (`POST /v1beta/models/{modelId}:generateContent`) with Vietnamese dubbing `systemInstruction`, style presets + custom/one-off instructions, structured JSON `responseSchema`, Gemma compatibility fallback, sliding 4-line context window, missing-ID single retry, and transient backoff.
-- `RoutingTranslationEngine.kt` — Routes translation batches across `OFFLINE_LLAMA`, `GEMINI_API` (optional transient fallback to offline when local GGUF exists), and rejects `FIREBASE_AI_LOGIC` (disabled Beta scaffold).
+- `KiloFreeLimit.kt` — Classifies Kilo HTTP 429 and HTTP 200 in-body error envelopes (`error`, `choices[0].error`, `finish_reason == "error"`) into non-retryable quota exhaustion (`kilo_free_quota_exhausted`) vs transient rate limits (`kilo_free_rate_limited`), recursively parses nested `metadata`/`details` `retry_after_seconds` + decimal/RFC-1123 `Retry-After`, and computes progressive backoff (`2s..20s`, capped `30s`).
+- `KiloModelCatalogClient.kt` — `KiloCatalogSync` (5-min TTL staleness check), `KiloModelCatalogGateway` (incl. `fetchFreeModelsIfStale`), & `OkHttpKiloModelCatalogGateway` (`GET https://api.kilo.ai/api/gateway/models`, keyless / strips auth headers, `Mutex`-deduplicated refresh, strict `isFree == true`, excludes non-text models, ranks `kilo-auto/free` first, `sanitizeKiloModelId`).
+- `KiloApiTranslationEngine.kt` — Keyless OpenAI-compatible translation engine (`POST https://api.kilo.ai/api/gateway/chat/completions`), reuses `GeminiApiTranslationEngine.buildDubbingSystemPrompt`, sends `reasoning: { effort: "none" }` for explicit Kilo models (omitted for `kilo-auto/*`, auto-retries without on HTTP 400), handles HTTP 200 in-body errors + multipart `message.content` arrays, full 6-step transient 429 retry budget, HTTP 408 timeout retries, and HTTP 404/410 retired-model auto-sanitization fallback to `kilo-auto/free`.
+- `RoutingTranslationEngine.kt` — Routes translation batches across `OFFLINE_LLAMA`, `KILO_FREE`, `GEMINI_API`, `AUTO_SMART` (Gemini if keyed → Kilo Free keyless → Offline GGUF), and rejects `FIREBASE_AI_LOGIC` (disabled Beta scaffold).
 
 ### `:core:speech`
 - **Kotlin Contracts & Engines:**
@@ -106,37 +110,38 @@
 - `ModelsViewModel.kt`, `ModelsScreen.kt` — 2-column landscape model manager UI.
 
 ### `:feature:dubbing:api` & `:feature:dubbing:impl`
-- `DubbingApi.kt` — `DubbingHomeRoute`, `DubbingStudioRoute`, `DubbingRepository` (incl. `retranslateSegments`, `pronunciationDict`, `nanoClonedVoices`, `enrollNanoClonedVoice`, `renameNanoClonedVoice`, `deleteNanoClonedVoice`, `updatePronunciationDict`, `exportSrtToDevice`), `PipelineLifecycleNotifier`, `NoOpPipelineLifecycleNotifier`.
+- `DubbingApi.kt` — `DubbingHomeRoute`, `DubbingStudioRoute`, `WorkflowSetupRoute(projectId)`, `DubbingRepository` (incl. `retranslateSegments`, `pronunciationDict`, `nanoClonedVoices`, `enrollNanoClonedVoice`, `renameNanoClonedVoice`, `deleteNanoClonedVoice`, `updatePronunciationDict`, `exportSrtToDevice`), `PipelineLifecycleNotifier`, `NoOpPipelineLifecycleNotifier`.
 - `JsonProjectStorage.kt` — Persists project JSON, waveform peaks, ASR/translation checkpoints, and `cache_translations.json` using per-project locks and atomic temp writes.
 - `DefaultDubbingRepository.kt` — Detached `applicationScope` 2-phase orchestrator:
   - Persists global `nexo_pronunciation_dict.json` and Nano-only cloned voices in `filesDir/vieneu_nano_clones/` (`enrollNanoClonedVoice` / `renameNanoClonedVoice` / `deleteNanoClonedVoice`); forwards `cloningDir` in preview & Phase 2 TTS calls.
   - Resolves per-speaker & default `ttsPackId` / `voiceKey` (included in TTS cache key).
-  - Phase 1 supports Gemini Online translation without requiring an offline GGUF translator pack, optional `PaddleOcrSubtitleGateway` when `enableHardcodedSubtitleOcr` is enabled; saves companion `.srt` (mono/bilingual) and supports standalone `exportSrtToDevice`.
+  - Phase 1 supports Kilo Free keyless, Gemini BYOK, and Auto Smart online translation without requiring an offline GGUF translator pack, plus optional `PaddleOcrSubtitleGateway` when `enableHardcodedSubtitleOcr` is enabled; saves companion `.srt` (mono/bilingual) and supports standalone `exportSrtToDevice`.
   - Supports `retranslateSegments(projectId, segmentIds, providerOverride, customInstruction)` to selectively re-translate only chosen subtitle segments while preserving surrounding segments as read-only context.
   - Phase 2 handles `OVERFLOW` concise rewrite, per-voice rate calibration, TTS caching, `AnchorTimeAligner`, time-stretch, streaming auto-ducking mix, MP4 remux, and `.srt` export.
-- `DubbingHomeViewModel.kt`, `DubbingHomeScreen.kt`, `home/{ProjectCard.kt, PermissionCard.kt}`, `BackgroundPermissionUtils.kt` — Simplified clean Home (brand mark, New Project, Import from Files/SAF, Recent Projects grid, Settings icon, optional permission card; Source Language & Models Hub moved to Settings; `displayCutout` insets).
-- `DubbingStudioViewModel.kt`, `DubbingStudioScreen.kt` — MVI studio state (`StudioSheetTab`: `VOICES_DICT`, `AUDIO_AI`, `SUBTITLES_EXPORT`; `selectedSegmentIdsForRetranslate`, `isMultiSelectMode`, `activeTranslationProvider`, `hasGeminiApiKey`, `isRailCollapsed`, `installedTtsPackIds`, `nanoClonedVoices`, `isCloningNanoVoice`, `ocrModelInstalled`, `pronunciationDict`, `ShareGeneratedSrt` effect), `BackHandler` exiting multi-select before closing Studio, floating rail expand button when collapsed, ExoPlayer live dub overlay preview, `displayCutout` fullscreen insets.
-- `studio/StudioTopBar.kt` — Minimal bar: Back · title+meta · compact `MoreVert` menu (re-translate, save/share video, share `.srt`) · 1 primary CTA.
+- `DubbingHomeViewModel.kt`, `DubbingHomeScreen.kt`, `home/{ProjectCard.kt, PermissionCard.kt}`, `BackgroundPermissionUtils.kt` — Simplified clean Home (brand mark, New Project, Import from Files/SAF, Workflow Setup entry, Recent Projects grid, Settings icon, optional permission card; `displayCutout` insets).
+- `DubbingStudioViewModel.kt`, `DubbingStudioScreen.kt` — MVI studio state (`StudioSheetTab`: `VOICES_DICT`, `AUDIO_AI`, `SUBTITLES_EXPORT`; `selectedSegmentIdsForRetranslate`, `isMultiSelectMode`, `activeTranslationProvider`, `hasGeminiApiKey`, `quotaNotice: TranslationQuotaNotice?`, `isRailCollapsed`, `installedTtsPackIds`, `nanoClonedVoices`, `isCloningNanoVoice`, `ocrModelInstalled`, `pronunciationDict`, `ShareGeneratedSrt` effect), `BackHandler` exiting multi-select before closing Studio, floating `QuotaExhaustedBanner` with quick Workflow Setup switch & retry on Kilo quota/429 errors, floating rail expand button when collapsed, ExoPlayer live dub overlay preview, `displayCutout` fullscreen insets.
+- `workflow/WorkflowSetupViewModel.kt`, `workflow/WorkflowSetupScreen.kt`, `workflow/WorkflowStage1And4Content.kt`, `workflow/WorkflowStage2TranslationContent.kt`, `workflow/WorkflowStage3VoiceContent.kt` — 4-stage landscape Workflow Setup screen (`Thiết lập Quy trình`) with silent 5-min TTL Kilo catalog auto-refresh & model sanitization, Built-in + Custom Saved Workflow Presets (`StudioRightSheet` save/manage/rename/delete), Stage 2 3-option expandable accordion (`Online` / `Offline` / `Tự động thông minh` + Smart Auto switch), Stage 3 per-model expandable accordion (Piper / VieNeu Nano + cloned voices / VieNeu Turbo + per-model tuning), and live Preflight check footer.
+- `studio/StudioTopBar.kt` — Minimal bar: Back · title+meta · Workflow Setup quick button · compact `MoreVert` menu (re-translate, save/share video, share `.srt`) · 1 primary CTA.
 - `studio/StudioToolRail.kt` — Collapsible left rail (`studio_rail_toggle_button`) with 4 tabs (`Lời thoại`, `Giọng & Từ`, `Âm & AI`, `Phụ đề`).
 - `studio/VoicePickerSection.kt` — Multi-model voice picker (installed pack tabs, fallback engine chips, search box, gender/region filters for VieNeu, 0–64 grid for VIVOS, VieNeu Nano-only voice cloning card, Clone badge + Rename/Delete actions on cloned Nano voices, missing-pack Models Hub banner).
 - `studio/sheets/StudioRightSheet.kt` — Shared right side sheet container with `displayCutout` padding.
 - `studio/sheets/VoicesAndDictSheet.kt` — Unified 3-tab sheet (`Mặc định`, `Nhân vật`, `Phát âm`) with model-aware `VoiceTuningCard`, SAF `OpenDocument("audio/*")` Nano voice cloning flow + Name/Rename/Delete dialogs, cached speaker preview icons, and SAF JSON import/export (`Merge`/`Replace`).
 - `studio/sheets/SubtitlesExportSheet.kt` — Subtitle lane toggle, companion `.SRT` & bilingual switches, deferred burn-in note (`beta.md`), Save Video, Export `.SRT` Only, Share Video, Share `.SRT`.
 - `studio/SegmentInspector.kt` — Keyed inline segment editor, `TtsVoiceCatalog` voice label resolution, inline expandable speed slider, review filter chips & `combinedClickable` long-press multi-select with `MultiSelectActionBar` in `AllSegmentsList`, and compact `48.dp` icon action bar (Audition / Merge / Mute).
-- `studio/RetranslateSelectedDialog.kt` — Confirmation dialog for selective re-translation with provider override chips (`Default` / `Gemini Online` / `Offline GGUF`) and optional one-off instruction input.
+- `studio/RetranslateSelectedDialog.kt` — Confirmation dialog for selective re-translation with provider override chips (`Default` / `Kilo Free` / `Gemini Online` / `Offline GGUF`) and optional one-off instruction input.
 - `studio/timeline/MultiTrackTimeline.kt` — CapCut-style vertically scrollable multi-track timeline with pinned clear buttons, `84.dp` header column, long-press clip multi-select + selection outlines, scrub/zoom, and stronger dividers.
 - `studio/{TransportBar.kt, VideoPreviewPane.kt}`, `StudioFormatUtils.kt` — Playback controls and video preview with live subtitle & A/B audio switch.
 - `DubbingDialogs.kt` — `SegmentEditDialog` and focused `AudioSettingsDialog` (audio mixing + GPU Vulkan + PaddleOCR v4 toggle with installed status & download link).
 - `SpeakerGlossaryDialog.kt` — *(Legacy; superseded by `studio/sheets/VoicesAndDictSheet.kt`.)*
-- `PipelineProgressComponents.kt` — `ProcessingOverlay` (4-step stepper, equalizer Canvas, elapsed/ETA, live feed), `DockedProcessingBanner`, `CompletionSummaryBanner`.
+- `PipelineProgressComponents.kt` — `ProcessingOverlay` (4-step stepper, equalizer Canvas, elapsed/ETA, live feed), `DockedProcessingBanner`, `CompletionSummaryBanner`, `QuotaExhaustedBanner`.
 - `DubbingUiText.kt` — Localized string mappings for errors/phases/languages.
 
 ### `:feature:settings:api` & `:feature:settings:impl`
-- `SettingsApi.kt` — `SettingsRoute`, `ThemeMode`, `AppLanguageMode`, `AppSettings` (incl. `onlineTranslation`, `hasGeminiApiKey`), `AppAboutInfo`, `SettingsRepository` (incl. encrypted Gemini API key & online config/style methods, `ttsPackId`, `speakerId`, `voiceKey`, `exportSrtBilingual`).
+- `SettingsApi.kt` — `SettingsRoute`, `ThemeMode`, `AppLanguageMode`, `AppSettings` (incl. `onlineTranslation`, `hasGeminiApiKey`, `savedWorkflowPresets`, `activeWorkflowPresetId`), `AppAboutInfo`, `SettingsRepository` (incl. encrypted Gemini API key, Kilo Free model/catalog, online style methods, full `DubbingAudioConfig` save, and custom workflow preset CRUD/apply).
 - `AndroidKeystoreSecretCipher.kt` — AES-256-GCM encryption via `AndroidKeyStore` (with app-private fallback in JVM/Robolectric tests) for protecting user Gemini API keys at rest.
-- `DataStoreSettingsRepository.kt` — DataStore Preferences persistence (incl. encrypted `gemini_api_key_enc_v1`, cached Gemini models JSON, style presets & custom instruction) + cache size/cleanup.
-- `OnlineTranslationSettingsCard.kt` — Online Models sub-section UI: default provider selector, Gemini BYOK key input + Save & Load Free Models button + Free-only filter + dynamic `ExposedDropdownMenuBox` model dropdown + style preset `FilterChip`s & custom style note + offline fallback switch + disabled greyed-out Firebase AI Logic `Beta` card.
-- `SettingsViewModel.kt`, `SettingsScreen.kt` — Theme, app language, **grouped Offline & Online Models card**, default source language/TTS/speed/GPU/ducking/SRT/bilingual-SRT, permissions, cache cleanup, about info (`Nguyen Thanh An`), `displayCutout` insets.
+- `DataStoreSettingsRepository.kt` — DataStore Preferences persistence (incl. encrypted `gemini_api_key_enc_v1`, cached Gemini & Kilo Free models JSON, style presets & custom instruction, full `VoiceTuningParams` & audio config, and custom `savedWorkflowPresets` JSON) + cache size/cleanup.
+- `OnlineTranslationSettingsCard.kt` — Online Models sub-section UI: 4-provider selector (`Offline`, `Kilo Free`, `Gemini API`, `Tự động`), Kilo Free keyless model refresh & dropdown, Gemini BYOK key input + Save & Load Free Models + dynamic dropdown, style preset `FilterChip`s & custom style note, offline fallback switch, and disabled greyed-out Firebase AI Logic `Beta` card.
+- `SettingsViewModel.kt`, `SettingsScreen.kt` — Workflow Setup entry card, theme, app language, **grouped Offline & Online Models card**, default source language/TTS/speed/GPU/ducking/SRT/bilingual-SRT, permissions, cache cleanup, about info (`Nguyen Thanh An`), `displayCutout` insets.
 
 ### `/buildSrc` & `/.github/`
 - `buildSrc/src/main/kotlin/com/nexo/transvideo/buildsrc/{VersionManifest.kt, GitVersionValidator.kt, ChangelogGenerator.kt, SimpleJson.kt}` — Gradle versioning & changelog tasks (`validateVersionManifest`, `generateChangelog`).
@@ -219,16 +224,16 @@
 
 ---
 
-## 8. Test Suite Map (27 test files; 101/101 passing)
+## 8. Test Suite Map (29 test files)
 - `:app` — `DubbingPipelineServiceRobolectricTest.kt`, `NexoTransVAppRobolectricTest.kt`
 - `:buildSrc` — `GitVersionValidatorTest.kt`
 - `:core:common` — `AnchorTimeAlignerTest.kt`, `AsrSegmentRefinerTest.kt`, `DictionaryJsonCodecTest.kt`, `MajorUpgradesTest.kt`, `TranslationQualityEvalTest.kt`, `VietnameseTtsNormalizerTest.kt`
 - `:core:media` — `MediaRemuxHelperTest.kt`, `PcmAudioResamplerTest.kt`, `StreamingAudioEngineTest.kt`
 - `:core:speech` — `PaddleOcrAndVoiceCatalogTest.kt`, `RemoteNativeGatewaysTest.kt`, `vieneu/VieNeuTurboComponentsTest.kt`
-- `:core:translate` — `OfflineLlamaTranslationEngineTest.kt`, `GeminiTranslationEngineTest.kt`
+- `:core:translate` — `OfflineLlamaTranslationEngineTest.kt`, `GeminiTranslationEngineTest.kt`, `KiloTranslationEngineTest.kt`
 - `:core:ui` — `theme/SegmentVisualStateTest.kt`
 - `:feature:models:impl` — `DefaultModelCatalogRepositoryTest.kt`, `DefaultModelCatalogTtsAndOcrTest.kt`, `ModelsScreenRobolectricTest.kt`
-- `:feature:dubbing:impl` — `AsrPcmSanityTest.kt`, `DefaultDubbingRepositoryBackgroundTest.kt`, `DubbingHomeRobolectricTest.kt`, `DubbingSpeedAndCoverTest.kt`, `DubbingStudioRobolectricTest.kt`, `MultiTrackTimelineSubtitleTest.kt`, `NanoVoiceCloningFeatureTest.kt`, `SelectiveRetranslateTest.kt`, `SubtitleWorkflowRepositoryTest.kt`, `VoiceFavoritesTest.kt`
+- `:feature:dubbing:impl` — `AsrPcmSanityTest.kt`, `DefaultDubbingRepositoryBackgroundTest.kt`, `DubbingHomeRobolectricTest.kt`, `DubbingSpeedAndCoverTest.kt`, `DubbingStudioRobolectricTest.kt`, `MultiTrackTimelineSubtitleTest.kt`, `NanoVoiceCloningFeatureTest.kt`, `SelectiveRetranslateTest.kt`, `SubtitleWorkflowRepositoryTest.kt`, `VoiceFavoritesTest.kt`, `WorkflowSetupTest.kt`
 - `:feature:settings:impl` — `DataStoreSettingsRepositoryTest.kt`, `OnlineTranslationSettingsTest.kt`, `SettingsScreenRobolectricTest.kt`
 
 ---

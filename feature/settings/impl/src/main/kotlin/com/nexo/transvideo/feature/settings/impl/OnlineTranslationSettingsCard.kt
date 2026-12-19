@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -34,9 +36,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,8 +55,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.model.OnlineGeminiModelOption
+import com.nexo.transvideo.core.model.OnlineKiloModelOption
 import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.model.TranslationStylePreset
+import com.nexo.transvideo.core.translate.OkHttpKiloModelCatalogGateway
 import com.nexo.transvideo.core.ui.components.NexoChip
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
 import com.nexo.transvideo.core.ui.theme.NexoShapes
@@ -74,6 +75,7 @@ internal fun OnlineModelsSectionContent(
     val onlineCfg = state.settings.onlineTranslation
     var showApiKey by remember { mutableStateOf(false) }
     var modelDropdownExpanded by remember { mutableStateOf(false) }
+    var kiloDropdownExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -99,53 +101,184 @@ internal fun OnlineModelsSectionContent(
             )
         }
 
-        // Translation provider selector (Offline GGUF vs Online Gemini API)
+        // Translation provider selector (Offline, Kilo Free, Gemini API, Auto Smart)
         Text(
             text = stringResource(R.string.settings_translation_source_label),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             val activeProviders = listOf(
-                TranslationProvider.OFFLINE_LLAMA,
-                TranslationProvider.GEMINI_API,
+                Triple(TranslationProvider.OFFLINE_LLAMA, R.string.settings_provider_offline, Icons.Default.Memory),
+                Triple(TranslationProvider.KILO_FREE, R.string.settings_provider_kilo, Icons.Default.Bolt),
+                Triple(TranslationProvider.GEMINI_API, R.string.settings_provider_gemini, Icons.Default.Cloud),
+                Triple(TranslationProvider.AUTO_SMART, R.string.settings_provider_auto, Icons.Default.AutoAwesome),
             )
-            activeProviders.forEachIndexed { idx, provider ->
-                SegmentedButton(
+            activeProviders.forEach { (provider, labelRes, icon) ->
+                FilterChip(
                     selected = onlineCfg.provider == provider,
                     onClick = { onEvent(SettingsUiEvent.SelectTranslationProvider(provider)) },
-                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = activeProviders.size),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = palette.activeChip.container,
-                        activeContentColor = palette.activeChip.content,
-                    ),
-                    icon = {
+                    leadingIcon = {
                         Icon(
-                            imageVector = if (provider == TranslationProvider.OFFLINE_LLAMA) {
-                                Icons.Default.Memory
-                            } else {
-                                Icons.Default.Cloud
-                            },
+                            imageVector = icon,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp),
                         )
                     },
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("settings_provider_${provider.name.lowercase(Locale.US)}"),
+                    label = {
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    modifier = Modifier.testTag("settings_provider_${provider.name.lowercase(Locale.US)}"),
+                )
+            }
+        }
+
+        // Option K: Kilo Free (No API Key)
+        Surface(
+            shape = NexoShapes.Control,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (onlineCfg.provider == TranslationProvider.KILO_FREE) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_kilo_free_card"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = stringResource(
-                            if (provider == TranslationProvider.OFFLINE_LLAMA) {
-                                R.string.settings_provider_offline
-                            } else {
-                                R.string.settings_provider_gemini
-                            }
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Icon(
+                        imageVector = Icons.Default.Bolt,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
                     )
+                    Text(
+                        text = stringResource(R.string.settings_kilo_section_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    NexoChip(
+                        text = stringResource(R.string.settings_kilo_badge_free),
+                        colors = palette.activeChip,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.settings_kilo_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                NexoTonalButton(
+                    onClick = { onEvent(SettingsUiEvent.LoadKiloModels) },
+                    enabled = !state.isLoadingKiloModels,
+                    shape = NexoShapes.Control,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_kilo_load_models_button"),
+                ) {
+                    if (state.isLoadingKiloModels) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.settings_kilo_loading_models))
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.CloudDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.settings_kilo_load_models))
+                    }
+                }
+                if (!state.kiloModelsError.isNullOrBlank()) {
+                    Text(
+                        text = state.kiloModelsError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("settings_kilo_error_text"),
+                    )
+                }
+                val kiloModels: List<OnlineKiloModelOption> =
+                    onlineCfg.cachedKiloModels.ifEmpty { OkHttpKiloModelCatalogGateway.FALLBACK_MODELS }
+                val selectedKilo = kiloModels.firstOrNull { it.modelId == onlineCfg.kiloModelId }
+                val kiloDisplay = selectedKilo?.let { "${it.displayName} (${it.modelId})" } ?: onlineCfg.kiloModelId
+                ExposedDropdownMenuBox(
+                    expanded = kiloDropdownExpanded,
+                    onExpandedChange = { kiloDropdownExpanded = it },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    OutlinedTextField(
+                        value = kiloDisplay,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(stringResource(R.string.settings_kilo_model_dropdown_label)) },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = kiloDropdownExpanded)
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
+                            .testTag("settings_kilo_model_dropdown"),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = kiloDropdownExpanded,
+                        onDismissRequest = { kiloDropdownExpanded = false },
+                    ) {
+                        kiloModels.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = option.displayName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = option.modelId,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    kiloDropdownExpanded = false
+                                    onEvent(SettingsUiEvent.SelectKiloModel(option.modelId))
+                                },
+                                modifier = Modifier.testTag("settings_kilo_model_item_${option.modelId}"),
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -446,4 +446,12 @@
     <string name="dubbing_retranslate_confirm">Re-translate</string>
     <string name="dubbing_msg_retranslate_done">Re-translated %1$d selected lines.</string>
     <string name="dubbing_msg_retranslate_err">Failed to re-translate selected lines.</string>
+
+    <!-- Kilo Free Quota / Rate-Limit Quick-Action Banner -->
+    <string name="dubbing_quota_banner_title">Kilo Free hourly quota reached</string>
+    <string name="dubbing_rate_limit_banner_title">Kilo Free temporarily rate-limited</string>
+    <string name="dubbing_quota_banner_desc">Switch to Gemini API or Offline in Workflow Setup, or retry shortly.</string>
+    <string name="dubbing_quota_banner_retry_hint">Retry in ~%1$ds or switch to Gemini / Offline now.</string>
+    <string name="dubbing_quota_banner_switch_cta">Switch provider</string>
+    <string name="dubbing_quota_banner_retry_cta">Retry</string>
 </resources>

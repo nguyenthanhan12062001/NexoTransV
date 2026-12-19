@@ -12,12 +12,18 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.model.ModelReadiness
 import com.nexo.transvideo.core.model.OnlineGeminiModelOption
+import com.nexo.transvideo.core.model.OnlineKiloModelOption
 import com.nexo.transvideo.core.model.OnlineTranslationConfig
+import com.nexo.transvideo.core.model.SavedWorkflowPreset
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.model.TranslationStylePreset
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.model.WorkflowOnlineProvider
+import com.nexo.transvideo.core.model.WorkflowPresetConfig
+import com.nexo.transvideo.core.model.WorkflowTranslationMode
 import com.nexo.transvideo.core.translate.GeminiModelCatalogGateway
+import com.nexo.transvideo.core.translate.KiloModelCatalogGateway
 import com.nexo.transvideo.feature.settings.api.AppAboutInfo
 import com.nexo.transvideo.feature.settings.api.AppSettings
 import com.nexo.transvideo.feature.settings.api.SettingsRepository
@@ -182,6 +188,176 @@ class OnlineTranslationSettingsTest {
         assertEquals("Giữ khẩu ngữ tự nhiên", repo.settings.value.onlineTranslation.customStyleInstruction)
     }
 
+    @Test
+    fun `DataStoreSettingsRepository persists Kilo Free config and workflow preset CRUD`() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val dispatchers = object : DispatcherProvider {
+            override val main: CoroutineDispatcher = Dispatchers.Main
+            override val io: CoroutineDispatcher = Dispatchers.IO
+            override val default: CoroutineDispatcher = Dispatchers.Default
+        }
+        val ds = PreferenceDataStoreFactory.create(
+            scope = scope,
+            produceFile = { File(tempFolder.newFolder("ds_kilo_wf"), "settings_kilo_wf.preferences_pb") },
+        )
+        val repo = DataStoreSettingsRepository(
+            context = context,
+            dispatchers = dispatchers,
+            dataStore = ds,
+            scope = scope,
+        )
+
+        val kiloModels = listOf(
+            OnlineKiloModelOption("kilo-auto/free", "Kilo Auto Free", "Auto-selected free model"),
+            OnlineKiloModelOption("z-ai/glm-5:free", "GLM-5 Free", "Free general model"),
+        )
+        repo.setTranslationProvider(TranslationProvider.KILO_FREE)
+        repo.setCachedKiloModels(kiloModels)
+        repo.setKiloModelId("z-ai/glm-5:free")
+
+        val afterKilo = withTimeout(3_000L) {
+            repo.settings.first {
+                it.onlineTranslation.provider == TranslationProvider.KILO_FREE &&
+                    it.onlineTranslation.kiloModelId == "z-ai/glm-5:free" &&
+                    it.onlineTranslation.cachedKiloModels.size == 2
+            }
+        }
+        assertEquals(OnlineTranslationConfig.KILO_CATALOG_SOURCE, afterKilo.onlineTranslation.kiloCatalogSource)
+
+        val customPreset = SavedWorkflowPreset(
+            id = "custom_review_1",
+            name = "Review Anime",
+            description = "Kilo Free + Nano",
+            isBuiltIn = false,
+            config = WorkflowPresetConfig(
+                sourceLanguage = SourceLanguage.JAPANESE,
+                translationMode = WorkflowTranslationMode.ONLINE,
+                onlineProvider = WorkflowOnlineProvider.KILO_FREE,
+                kiloModelId = "z-ai/glm-5:free",
+                stylePreset = TranslationStylePreset.STORYTELLING,
+                ttsEngineKind = TtsEngineKind.VIENEU_NANO,
+                exportSrt = true,
+                exportSrtBilingual = true,
+            ),
+        )
+        repo.saveWorkflowPreset(customPreset)
+        val saved = withTimeout(3_000L) {
+            repo.settings.first { it.savedWorkflowPresets.any { p -> p.id == "custom_review_1" } }
+        }
+        assertEquals("Review Anime", saved.savedWorkflowPresets.first { it.id == "custom_review_1" }.name)
+
+        repo.renameWorkflowPreset("custom_review_1", "Review Anime Pro")
+        val renamed = withTimeout(3_000L) {
+            repo.settings.first { it.savedWorkflowPresets.firstOrNull { p -> p.id == "custom_review_1" }?.name == "Review Anime Pro" }
+        }
+        assertEquals("Review Anime Pro", renamed.savedWorkflowPresets.first { it.id == "custom_review_1" }.name)
+
+        repo.applyWorkflowPreset(customPreset.config, presetId = customPreset.id)
+        val applied = withTimeout(3_000L) {
+            repo.settings.first {
+                it.activeWorkflowPresetId == "custom_review_1" &&
+                    it.defaultSourceLanguage == SourceLanguage.JAPANESE &&
+                    it.defaultAudioConfig.ttsEngineKind == TtsEngineKind.VIENEU_NANO &&
+                    it.defaultAudioConfig.exportSrtBilingual
+            }
+        }
+        assertEquals(TranslationProvider.KILO_FREE, applied.onlineTranslation.provider)
+
+        repo.deleteWorkflowPreset("custom_review_1")
+        val deleted = withTimeout(3_000L) {
+            repo.settings.first { it.savedWorkflowPresets.none { p -> p.id == "custom_review_1" } }
+        }
+        assertEquals(null, deleted.activeWorkflowPresetId)
+        scope.cancel()
+    }
+
+    @Test
+    fun `SettingsScreen supports Kilo Free keyless model refresh and workflow setup entry`() {
+        val repo = InMemoryOnlineSettingsRepository()
+        var workflowOpened = false
+        val fakeKiloGateway = object : KiloModelCatalogGateway {
+            override suspend fun fetchFreeModels(): Result<List<OnlineKiloModelOption>> = Result.success(
+                listOf(
+                    OnlineKiloModelOption("kilo-auto/free", "Kilo Auto Free", "Auto free"),
+                    OnlineKiloModelOption("z-ai/glm-5:free", "GLM-5 Free", "GLM-5"),
+                )
+            )
+        }
+        val vm = SettingsViewModel(
+            settingsRepository = repo,
+            aboutInfo = AppAboutInfo("NexoTransV", "Nguyen Thanh An", "2.1.0", 21),
+            kiloModelCatalogGateway = fakeKiloGateway,
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    viewModel = vm,
+                    onBack = {},
+                    modelReadiness = ModelReadiness(true, true, false, true),
+                    onManageModels = {},
+                    onOpenWorkflowSetup = { workflowOpened = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_workflow_setup_button").performScrollTo().performClick()
+        assertTrue(workflowOpened)
+
+        composeRule.onNodeWithTag("settings_provider_kilo_free").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(TranslationProvider.KILO_FREE, repo.settings.value.onlineTranslation.provider)
+
+        composeRule.onNodeWithTag("settings_kilo_load_models_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, repo.settings.value.onlineTranslation.cachedKiloModels.size)
+    }
+
+    @Test
+    fun `SettingsViewModel silently auto-refreshes stale Kilo catalog and sanitizes retired model`() {
+        val repo = InMemoryOnlineSettingsRepository()
+        runBlocking {
+            repo.setKiloModelId("retired/old-model:free")
+        }
+        var fetchCalls = 0
+        val fakeKiloGateway = object : KiloModelCatalogGateway {
+            override suspend fun fetchFreeModels(): Result<List<OnlineKiloModelOption>> {
+                fetchCalls++
+                return Result.success(
+                    listOf(
+                        OnlineKiloModelOption("kilo-auto/free", "Kilo Auto Free", "Auto free"),
+                        OnlineKiloModelOption("deepseek/deepseek-v3:free", "DeepSeek V3 Free", "DeepSeek"),
+                    )
+                )
+            }
+        }
+        val vm = SettingsViewModel(
+            settingsRepository = repo,
+            aboutInfo = AppAboutInfo("NexoTransV", "Nguyen Thanh An", "2.1.0", 21),
+            kiloModelCatalogGateway = fakeKiloGateway,
+        )
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    viewModel = vm,
+                    onBack = {},
+                    modelReadiness = ModelReadiness(true, true, false, true),
+                    onManageModels = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, fetchCalls)
+        assertEquals(2, repo.settings.value.onlineTranslation.cachedKiloModels.size)
+        assertEquals(
+            OnlineTranslationConfig.DEFAULT_KILO_MODEL_ID,
+            repo.settings.value.onlineTranslation.kiloModelId,
+        )
+    }
+
     private class InMemoryOnlineSettingsRepository : SettingsRepository {
         override val settings = MutableStateFlow(AppSettings())
         private var savedKey: String = ""
@@ -256,6 +432,25 @@ class OnlineTranslationSettingsTest {
                     } else {
                         it.onlineTranslation
                     },
+                )
+            }
+        }
+
+        override suspend fun setKiloModelId(modelId: String) {
+            settings.update { it.copy(onlineTranslation = it.onlineTranslation.copy(kiloModelId = modelId)) }
+        }
+
+        override suspend fun setCachedKiloModels(
+            models: List<OnlineKiloModelOption>,
+            catalogSource: String,
+        ) {
+            settings.update {
+                it.copy(
+                    onlineTranslation = it.onlineTranslation.copy(
+                        cachedKiloModels = models,
+                        kiloCatalogSource = catalogSource,
+                        kiloCatalogUpdatedAtEpochMs = if (models.isEmpty()) 0L else System.currentTimeMillis(),
+                    )
                 )
             }
         }

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -44,6 +45,7 @@ internal fun StudioTopBar(
     onSaveGallery: () -> Unit,
     onShareVideo: () -> Unit,
     onShareSrt: () -> Unit,
+    onOpenWorkflowSetup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -81,6 +83,18 @@ internal fun StudioTopBar(
             }
         },
         actions = {
+            IconButton(
+                onClick = onOpenWorkflowSetup,
+                enabled = !isBusy,
+                modifier = Modifier.testTag("studio_workflow_setup_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = stringResource(R.string.dubbing_studio_workflow_setup),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
             if (project.segments.isNotEmpty()) {
                 Box {
                     IconButton(

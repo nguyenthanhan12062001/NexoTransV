@@ -439,6 +439,7 @@
     <string name="dubbing_retranslate_dialog_desc">Các câu xung quanh được giữ nguyên làm ngữ cảnh để bảo toàn xưng hô và mạch thoại.</string>
     <string name="dubbing_retranslate_provider_label">Nguồn dịch</string>
     <string name="dubbing_retranslate_provider_default">Theo cài đặt</string>
+    <string name="dubbing_retranslate_provider_kilo">Kilo Free</string>
     <string name="dubbing_retranslate_provider_gemini">Gemini Online</string>
     <string name="dubbing_retranslate_provider_offline">Offline (GGUF)</string>
     <string name="dubbing_retranslate_note_label">Ghi chú cho đợt dịch này (tùy chọn)</string>
@@ -446,4 +447,47 @@
     <string name="dubbing_retranslate_confirm">Dịch lại ngay</string>
     <string name="dubbing_msg_retranslate_done">Đã dịch lại %1$d câu phụ đề đã chọn.</string>
     <string name="dubbing_msg_retranslate_err">Không thể dịch lại các câu đã chọn.</string>
+
+    <!-- Workflow Setup Screen & Saved Presets -->
+    <string name="dubbing_home_workflow_setup">Thiết lập Quy trình</string>
+    <string name="dubbing_studio_workflow_setup">Thiết lập quy trình</string>
+    <string name="wf_title">Thiết lập Quy trình</string>
+    <string name="wf_subtitle">Cấu hình 4 chặng &amp; lưu Preset quy trình của bạn</string>
+    <string name="wf_save_preset_btn">Lưu Preset</string>
+    <string name="wf_manage_presets_btn">Quản lý (%1$d)</string>
+    <string name="wf_stage1_title">1. Nguồn &amp; Phụ đề</string>
+    <string name="wf_stage2_title">2. Dịch thuật AI</string>
+    <string name="wf_stage3_title">3. Giọng đọc &amp; Âm thanh</string>
+    <string name="wf_stage4_title">4. Xuất bản</string>
+    <string name="wf_stage_ready">Sẵn sàng</string>
+    <string name="wf_stage_missing">Cần bổ sung</string>
+    <string name="wf_preflight_ready">Sẵn sàng chạy toàn bộ 4 chặng</string>
+    <string name="wf_preflight_missing">Còn thiếu: %1$s</string>
+    <string name="wf_open_models_hub">Kho mô hình</string>
+    <string name="wf_save_default_btn">Lưu mặc định</string>
+    <string name="wf_apply_project_btn">Áp dụng cho dự án</string>
+    <string name="wf_apply_default_btn">Áp dụng &amp; Đóng</string>
+    <string name="wf_mode_online_title">Online (Dịch qua mạng)</string>
+    <string name="wf_mode_online_desc">Chọn Kilo Free không cần API Key hoặc Gemini API cá nhân.</string>
+    <string name="wf_mode_offline_title">Offline (Chạy trên máy)</string>
+    <string name="wf_mode_offline_desc">Dịch hoàn toàn cục bộ bằng mô hình GGUF, không cần internet.</string>
+    <string name="wf_mode_auto_title">Tự động thông minh</string>
+    <string name="wf_mode_auto_desc">Tự chọn nguồn tối ưu (Gemini → Kilo Free → Offline) và tự chuyển dự phòng khi lỗi.</string>
+    <string name="wf_smart_auto_switch_title">Bật chế độ Auto thông minh</string>
+    <string name="wf_smart_auto_switch_desc">Tắt để tự chọn thủ công Online hoặc Offline.</string>
+    <string name="wf_save_preset_sheet_title">Lưu Preset Quy trình</string>
+    <string name="wf_save_preset_name_label">Tên preset quy trình</string>
+    <string name="wf_save_preset_name_hint">VD: Phim cổ trang Kilo + VieNeu Nano</string>
+    <string name="wf_save_preset_desc_label">Mô tả ngắn (tùy chọn)</string>
+    <string name="wf_manage_presets_sheet_title">Quản lý Preset đã lưu</string>
+    <string name="wf_manage_presets_empty">Chưa có preset cá nhân nào. Hãy tinh chỉnh 4 chặng rồi bấm Lưu Preset.</string>
+    <string name="wf_rename_preset_title">Đổi tên Preset</string>
+
+    <!-- Kilo Free Quota / Rate-Limit Quick-Action Banner -->
+    <string name="dubbing_quota_banner_title">Kilo Free đã hết hạn mức miễn phí giờ này</string>
+    <string name="dubbing_rate_limit_banner_title">Kilo Free đang giới hạn tốc độ tạm thời</string>
+    <string name="dubbing_quota_banner_desc">Đổi sang Gemini API / Offline trong Quy trình hoặc chờ khung giờ mới.</string>
+    <string name="dubbing_quota_banner_retry_hint">Có thể thử lại sau ~%1$d giây hoặc đổi sang Gemini / Offline ngay.</string>
+    <string name="dubbing_quota_banner_switch_cta">Đổi nguồn dịch</string>
+    <string name="dubbing_quota_banner_retry_cta">Thử lại</string>
 </resources>

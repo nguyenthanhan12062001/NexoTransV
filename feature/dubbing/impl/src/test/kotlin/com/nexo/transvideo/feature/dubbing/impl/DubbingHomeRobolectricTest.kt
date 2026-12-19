@@ -99,6 +99,7 @@ class DubbingHomeRobolectricTest {
 
 internal class FakeDubbingRepository(
     initialProjects: List<DubbingProject> = emptyList(),
+    private val phase1Result: Result<DubbingProject>? = null,
 ) : DubbingRepository {
     override val projects = MutableStateFlow(initialProjects)
     override val pronunciationDict = MutableStateFlow<List<PronunciationDictEntry>>(emptyList())
@@ -123,7 +124,7 @@ internal class FakeDubbingRepository(
     ): Result<DubbingProject> = Result.failure(IllegalStateException("unused"))
 
     override suspend fun runPhase1AnalyzeAndTranslate(projectId: String): Result<DubbingProject> =
-        Result.success(projects.value.first { it.id == projectId })
+        phase1Result ?: Result.success(projects.value.first { it.id == projectId })
 
     override suspend fun updateSegment(
         projectId: String,

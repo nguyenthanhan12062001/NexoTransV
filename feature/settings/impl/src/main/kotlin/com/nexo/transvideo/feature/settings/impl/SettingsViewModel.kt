@@ -3,11 +3,14 @@ package com.nexo.transvideo.feature.settings.impl
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nexo.transvideo.core.model.OnlineTranslationConfig
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.model.TranslationStylePreset
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.translate.GeminiModelCatalogGateway
+import com.nexo.transvideo.core.translate.KiloModelCatalogGateway
+import com.nexo.transvideo.core.translate.OkHttpKiloModelCatalogGateway
 import com.nexo.transvideo.feature.settings.api.AppAboutInfo
 import com.nexo.transvideo.feature.settings.api.AppLanguageMode
 import com.nexo.transvideo.feature.settings.api.AppSettings
@@ -32,6 +35,8 @@ data class SettingsUiState(
     val isLoadingGeminiModels: Boolean = false,
     val geminiModelsError: String? = null,
     val geminiModelsLoadedCount: Int? = null,
+    val isLoadingKiloModels: Boolean = false,
+    val kiloModelsError: String? = null,
 )
 
 sealed interface SettingsUiEvent {
@@ -49,6 +54,8 @@ sealed interface SettingsUiEvent {
     data object SaveAndLoadGeminiModels : SettingsUiEvent
     data object ClearGeminiApiKey : SettingsUiEvent
     data class SelectGeminiModel(val modelId: String) : SettingsUiEvent
+    data object LoadKiloModels : SettingsUiEvent
+    data class SelectKiloModel(val modelId: String) : SettingsUiEvent
     data class SetOnlyFreeGeminiModels(val enabled: Boolean) : SettingsUiEvent
     data class SelectTranslationStyle(val preset: TranslationStylePreset) : SettingsUiEvent
     data class UpdateCustomStyleInstruction(val instruction: String) : SettingsUiEvent
@@ -63,23 +70,26 @@ sealed interface SettingsEffect {
     data class ShowMessage(val message: String) : SettingsEffect
 }
 
-private data class GeminiEditorState(
+private data class OnlineEditorState(
     val apiKeyInput: String = "",
-    val isLoadingModels: Boolean = false,
-    val error: String? = null,
-    val loadedCount: Int? = null,
+    val isLoadingGeminiModels: Boolean = false,
+    val geminiError: String? = null,
+    val geminiLoadedCount: Int? = null,
+    val isLoadingKiloModels: Boolean = false,
+    val kiloError: String? = null,
 )
 
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     aboutInfo: AppAboutInfo = AppAboutInfo(),
     private val geminiModelCatalogGateway: GeminiModelCatalogGateway? = null,
+    private val kiloModelCatalogGateway: KiloModelCatalogGateway? = null,
 ) : ViewModel() {
 
     private val cacheSizeFlow = MutableStateFlow(settingsRepository.getCacheSizeBytes())
     private val clearingFlow = MutableStateFlow(false)
     private val aboutFlow = MutableStateFlow(aboutInfo)
-    private val geminiEditorFlow = MutableStateFlow(GeminiEditorState())
+    private val onlineEditorFlow = MutableStateFlow(OnlineEditorState())
     private val _effects = Channel<SettingsEffect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
 
@@ -87,11 +97,12 @@ class SettingsViewModel(
         viewModelScope.launch {
             val savedKey = runCatching { settingsRepository.getGeminiApiKey() }.getOrDefault("")
             if (savedKey.isNotBlank()) {
-                geminiEditorFlow.update { current ->
+                onlineEditorFlow.update { current ->
                     if (current.apiKeyInput.isBlank()) current.copy(apiKeyInput = savedKey) else current
                 }
             }
         }
+        refreshKiloModels(force = false)
     }
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -99,17 +110,19 @@ class SettingsViewModel(
         aboutFlow,
         cacheSizeFlow,
         clearingFlow,
-        geminiEditorFlow,
-    ) { settings, about, cacheBytes, clearing, geminiEditor ->
+        onlineEditorFlow,
+    ) { settings, about, cacheBytes, clearing, editor ->
         SettingsUiState(
             settings = settings,
             aboutInfo = about,
             cacheSizeBytes = cacheBytes,
             isClearingCache = clearing,
-            geminiApiKeyInput = geminiEditor.apiKeyInput,
-            isLoadingGeminiModels = geminiEditor.isLoadingModels,
-            geminiModelsError = geminiEditor.error,
-            geminiModelsLoadedCount = geminiEditor.loadedCount,
+            geminiApiKeyInput = editor.apiKeyInput,
+            isLoadingGeminiModels = editor.isLoadingGeminiModels,
+            geminiModelsError = editor.geminiError,
+            geminiModelsLoadedCount = editor.geminiLoadedCount,
+            isLoadingKiloModels = editor.isLoadingKiloModels,
+            kiloModelsError = editor.kiloError,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -156,21 +169,21 @@ class SettingsViewModel(
                 }
             }
             is SettingsUiEvent.UpdateGeminiApiKeyInput -> {
-                geminiEditorFlow.update { it.copy(apiKeyInput = event.value, error = null) }
+                onlineEditorFlow.update { it.copy(apiKeyInput = event.value, geminiError = null) }
             }
             SettingsUiEvent.SaveAndLoadGeminiModels -> {
-                if (geminiEditorFlow.value.isLoadingModels) return
-                val key = geminiEditorFlow.value.apiKeyInput.trim()
+                if (onlineEditorFlow.value.isLoadingGeminiModels) return
+                val key = onlineEditorFlow.value.apiKeyInput.trim()
                 if (key.isEmpty()) {
-                    geminiEditorFlow.update { it.copy(error = "Vui lòng nhập Gemini API Key.") }
+                    onlineEditorFlow.update { it.copy(geminiError = "Vui lòng nhập Gemini API Key.") }
                     return
                 }
                 viewModelScope.launch {
-                    geminiEditorFlow.update { it.copy(isLoadingModels = true, error = null) }
+                    onlineEditorFlow.update { it.copy(isLoadingGeminiModels = true, geminiError = null) }
                     settingsRepository.setGeminiApiKey(key)
                     val gateway = geminiModelCatalogGateway
                     if (gateway == null) {
-                        geminiEditorFlow.update { it.copy(isLoadingModels = false) }
+                        onlineEditorFlow.update { it.copy(isLoadingGeminiModels = false) }
                         _effects.trySend(SettingsEffect.ShowResourceMessage(R.string.settings_gemini_key_saved))
                         return@launch
                     }
@@ -184,11 +197,11 @@ class SettingsViewModel(
                                 settingsRepository.setGeminiModelId(first.modelId)
                             }
                         }
-                        geminiEditorFlow.update {
+                        onlineEditorFlow.update {
                             it.copy(
-                                isLoadingModels = false,
-                                error = null,
-                                loadedCount = models.size,
+                                isLoadingGeminiModels = false,
+                                geminiError = null,
+                                geminiLoadedCount = models.size,
                             )
                         }
                         _effects.trySend(
@@ -196,8 +209,8 @@ class SettingsViewModel(
                         )
                     }.onFailure { err ->
                         val msg = err.message ?: "Không thể tải danh sách model Gemini."
-                        geminiEditorFlow.update {
-                            it.copy(isLoadingModels = false, error = msg)
+                        onlineEditorFlow.update {
+                            it.copy(isLoadingGeminiModels = false, geminiError = msg)
                         }
                         _effects.trySend(SettingsEffect.ShowMessage(msg))
                     }
@@ -209,18 +222,24 @@ class SettingsViewModel(
                 if (settingsRepository.settings.value.onlineTranslation.provider == TranslationProvider.GEMINI_API) {
                     settingsRepository.setTranslationProvider(TranslationProvider.OFFLINE_LLAMA)
                 }
-                geminiEditorFlow.value = GeminiEditorState()
+                onlineEditorFlow.update {
+                    it.copy(apiKeyInput = "", isLoadingGeminiModels = false, geminiError = null, geminiLoadedCount = null)
+                }
                 _effects.trySend(SettingsEffect.ShowResourceMessage(R.string.settings_gemini_key_cleared))
             }
             is SettingsUiEvent.SelectGeminiModel -> viewModelScope.launch {
                 settingsRepository.setGeminiModelId(event.modelId)
             }
+            SettingsUiEvent.LoadKiloModels -> refreshKiloModels(force = true)
+            is SettingsUiEvent.SelectKiloModel -> viewModelScope.launch {
+                settingsRepository.setKiloModelId(event.modelId)
+            }
             is SettingsUiEvent.SetOnlyFreeGeminiModels -> viewModelScope.launch {
                 settingsRepository.setOnlyFreeGeminiModels(event.enabled)
-                val key = geminiEditorFlow.value.apiKeyInput.trim()
+                val key = onlineEditorFlow.value.apiKeyInput.trim()
                 val gateway = geminiModelCatalogGateway
-                if (key.isNotEmpty() && gateway != null && !geminiEditorFlow.value.isLoadingModels) {
-                    geminiEditorFlow.update { it.copy(isLoadingModels = true, error = null) }
+                if (key.isNotEmpty() && gateway != null && !onlineEditorFlow.value.isLoadingGeminiModels) {
+                    onlineEditorFlow.update { it.copy(isLoadingGeminiModels = true, geminiError = null) }
                     gateway.fetchAvailableModels(apiKey = key, freeOnly = event.enabled)
                         .onSuccess { models ->
                             settingsRepository.setCachedGeminiModels(models)
@@ -228,12 +247,12 @@ class SettingsViewModel(
                             if (models.none { it.modelId == currentModelId }) {
                                 models.firstOrNull()?.let { settingsRepository.setGeminiModelId(it.modelId) }
                             }
-                            geminiEditorFlow.update {
-                                it.copy(isLoadingModels = false, error = null, loadedCount = models.size)
+                            onlineEditorFlow.update {
+                                it.copy(isLoadingGeminiModels = false, geminiError = null, geminiLoadedCount = models.size)
                             }
                         }.onFailure { err ->
-                            geminiEditorFlow.update {
-                                it.copy(isLoadingModels = false, error = err.message)
+                            onlineEditorFlow.update {
+                                it.copy(isLoadingGeminiModels = false, geminiError = err.message)
                             }
                         }
                 }
@@ -278,9 +297,66 @@ class SettingsViewModel(
             }
             SettingsUiEvent.ResetDefaults -> viewModelScope.launch {
                 settingsRepository.resetDefaults()
-                geminiEditorFlow.value = GeminiEditorState()
+                onlineEditorFlow.value = OnlineEditorState()
                 _effects.trySend(SettingsEffect.ShowResourceMessage(R.string.settings_reset_done))
             }
+        }
+    }
+
+    private fun refreshKiloModels(force: Boolean) {
+        if (onlineEditorFlow.value.isLoadingKiloModels) return
+        val gateway = kiloModelCatalogGateway ?: return
+        viewModelScope.launch {
+            val online = settingsRepository.settings.value.onlineTranslation
+            if (force) {
+                onlineEditorFlow.update { it.copy(isLoadingKiloModels = true, kiloError = null) }
+            }
+            val result = gateway.fetchFreeModelsIfStale(
+                cachedModels = online.cachedKiloModels,
+                catalogSource = online.kiloCatalogSource,
+                updatedAtEpochMs = online.kiloCatalogUpdatedAtEpochMs,
+                forceRefresh = force,
+            )
+            if (result == null) {
+                if (force) {
+                    onlineEditorFlow.update { it.copy(isLoadingKiloModels = false) }
+                }
+                return@launch
+            }
+            result
+                .onSuccess { models ->
+                    settingsRepository.setCachedKiloModels(
+                        models = models,
+                        catalogSource = OnlineTranslationConfig.KILO_CATALOG_SOURCE,
+                    )
+                    val currentId = settingsRepository.settings.value.onlineTranslation.kiloModelId
+                    val sanitized = OkHttpKiloModelCatalogGateway.sanitizeKiloModelId(
+                        selectedModelId = currentId,
+                        cachedModels = models,
+                        catalogSource = OnlineTranslationConfig.KILO_CATALOG_SOURCE,
+                    )
+                    if (sanitized != currentId) {
+                        settingsRepository.setKiloModelId(sanitized)
+                    }
+                    onlineEditorFlow.update { it.copy(isLoadingKiloModels = false, kiloError = null) }
+                    if (force) {
+                        _effects.trySend(
+                            SettingsEffect.ShowMessage("Đã tải ${models.size} model Kilo Free khả dụng.")
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Không thể tải danh sách model Kilo Free."
+                    onlineEditorFlow.update {
+                        it.copy(
+                            isLoadingKiloModels = false,
+                            kiloError = if (force) msg else it.kiloError,
+                        )
+                    }
+                    if (force) {
+                        _effects.trySend(SettingsEffect.ShowMessage(msg))
+                    }
+                }
         }
     }
 }

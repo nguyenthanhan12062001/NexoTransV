@@ -2,11 +2,14 @@ package com.nexo.transvideo.feature.settings.api
 
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.OnlineGeminiModelOption
+import com.nexo.transvideo.core.model.OnlineKiloModelOption
 import com.nexo.transvideo.core.model.OnlineTranslationConfig
+import com.nexo.transvideo.core.model.SavedWorkflowPreset
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.model.TranslationStylePreset
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.model.WorkflowPresetConfig
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
@@ -35,6 +38,8 @@ data class AppSettings(
     val favoriteVoiceIds: Set<String> = emptySet(),
     val onlineTranslation: OnlineTranslationConfig = OnlineTranslationConfig(),
     val hasGeminiApiKey: Boolean = false,
+    val savedWorkflowPresets: List<SavedWorkflowPreset> = emptyList(),
+    val activeWorkflowPresetId: String? = null,
 )
 
 data class AppAboutInfo(
@@ -61,6 +66,7 @@ interface SettingsRepository {
         speakerId: Int,
         voiceKey: String?,
     ) = setDefaultTtsEngine(engine)
+    suspend fun setDefaultAudioConfig(config: DubbingAudioConfig) = Unit
     suspend fun setUseGpuIfAvailable(enabled: Boolean)
     suspend fun setAutoDucking(enabled: Boolean)
     suspend fun setExportSrt(enabled: Boolean)
@@ -72,11 +78,25 @@ interface SettingsRepository {
     suspend fun setGeminiApiKey(apiKey: String) = Unit
     suspend fun setTranslationProvider(provider: TranslationProvider) = Unit
     suspend fun setGeminiModelId(modelId: String) = Unit
+    suspend fun setKiloModelId(modelId: String) = Unit
+    suspend fun setCachedKiloModels(
+        models: List<OnlineKiloModelOption>,
+        catalogSource: String = OnlineTranslationConfig.KILO_CATALOG_SOURCE,
+    ) = Unit
     suspend fun setTranslationStylePreset(preset: TranslationStylePreset) = Unit
     suspend fun setCustomStyleInstruction(instruction: String) = Unit
     suspend fun setFallbackToOfflineOnError(enabled: Boolean) = Unit
     suspend fun setOnlyFreeGeminiModels(enabled: Boolean) = Unit
     suspend fun setCachedGeminiModels(models: List<OnlineGeminiModelOption>) = Unit
+
+    suspend fun saveWorkflowPreset(preset: SavedWorkflowPreset) = Unit
+    suspend fun renameWorkflowPreset(presetId: String, newName: String) = Unit
+    suspend fun deleteWorkflowPreset(presetId: String) = Unit
+    suspend fun setActiveWorkflowPresetId(presetId: String?) = Unit
+    suspend fun applyWorkflowPreset(
+        config: WorkflowPresetConfig,
+        presetId: String? = null,
+    ) = Unit
 
     suspend fun resetDefaults()
 

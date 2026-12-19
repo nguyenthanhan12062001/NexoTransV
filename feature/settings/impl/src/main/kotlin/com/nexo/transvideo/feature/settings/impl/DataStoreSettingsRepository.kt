@@ -12,17 +12,23 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.OnlineGeminiModelOption
+import com.nexo.transvideo.core.model.OnlineKiloModelOption
 import com.nexo.transvideo.core.model.OnlineTranslationConfig
+import com.nexo.transvideo.core.model.SavedWorkflowPreset
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.model.TranslationStylePreset
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.model.VoiceTuningParams
+import com.nexo.transvideo.core.model.WorkflowPresetConfig
+import com.nexo.transvideo.core.translate.OkHttpKiloModelCatalogGateway
 import com.nexo.transvideo.feature.settings.api.AppLanguageMode
 import com.nexo.transvideo.feature.settings.api.AppSettings
 import com.nexo.transvideo.feature.settings.api.SettingsRepository
@@ -113,6 +119,28 @@ class DataStoreSettingsRepository(
         }
     }
 
+    override suspend fun setDefaultAudioConfig(config: DubbingAudioConfig) {
+        val tuningEncoded = runCatching {
+            json.encodeToString(VoiceTuningParams.serializer(), config.voiceTuning)
+        }.getOrDefault("")
+        dataStore.edit { prefs ->
+            prefs[KEY_TTS_ENGINE] = config.ttsEngineKind.name
+            if (config.ttsPackId.isNullOrBlank()) prefs.remove(KEY_TTS_PACK_ID) else prefs[KEY_TTS_PACK_ID] = config.ttsPackId!!
+            prefs[KEY_TTS_SPEAKER_ID] = config.speakerId
+            if (config.voiceKey.isNullOrBlank()) prefs.remove(KEY_TTS_VOICE_KEY) else prefs[KEY_TTS_VOICE_KEY] = config.voiceKey!!
+            prefs[KEY_USE_GPU] = config.useGpuIfAvailable
+            prefs[KEY_AUTO_DUCKING] = config.autoDucking
+            prefs[KEY_EXPORT_SRT] = config.exportSrt
+            prefs[KEY_EXPORT_SRT_BILINGUAL] = config.exportSrtBilingual
+            prefs[KEY_MAX_SPEED_CAP] = config.maxSpeedCap.coerceIn(1.1f, 1.6f)
+            prefs[KEY_DUB_VOLUME] = config.dubVolume.coerceIn(0f, 1.5f)
+            prefs[KEY_ORIGINAL_VOLUME] = config.originalVolume.coerceIn(0f, 1f)
+            prefs[KEY_ENABLE_OCR] = config.enableHardcodedSubtitleOcr
+            prefs[KEY_AUTO_TRANSLATE_AFTER_EXTRACT] = config.autoTranslateAfterExtract
+            if (tuningEncoded.isBlank()) prefs.remove(KEY_VOICE_TUNING_JSON) else prefs[KEY_VOICE_TUNING_JSON] = tuningEncoded
+        }
+    }
+
     override suspend fun setUseGpuIfAvailable(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[KEY_USE_GPU] = enabled }
     }
@@ -180,6 +208,32 @@ class DataStoreSettingsRepository(
         dataStore.edit { prefs -> prefs[KEY_GEMINI_MODEL_ID] = trimmed }
     }
 
+    override suspend fun setKiloModelId(modelId: String) {
+        val trimmed = modelId.trim()
+        if (trimmed.isEmpty()) return
+        dataStore.edit { prefs -> prefs[KEY_KILO_MODEL_ID] = trimmed }
+    }
+
+    override suspend fun setCachedKiloModels(
+        models: List<OnlineKiloModelOption>,
+        catalogSource: String,
+    ) {
+        val encoded = runCatching {
+            json.encodeToString(ListSerializer(OnlineKiloModelOption.serializer()), models)
+        }.getOrDefault("[]")
+        dataStore.edit { prefs ->
+            if (models.isEmpty()) {
+                prefs.remove(KEY_CACHED_KILO_MODELS_JSON)
+                prefs.remove(KEY_KILO_CATALOG_SOURCE)
+                prefs.remove(KEY_KILO_CATALOG_UPDATED_AT)
+            } else {
+                prefs[KEY_CACHED_KILO_MODELS_JSON] = encoded
+                prefs[KEY_KILO_CATALOG_SOURCE] = catalogSource
+                prefs[KEY_KILO_CATALOG_UPDATED_AT] = System.currentTimeMillis()
+            }
+        }
+    }
+
     override suspend fun setTranslationStylePreset(preset: TranslationStylePreset) {
         dataStore.edit { prefs -> prefs[KEY_TRANSLATION_STYLE_PRESET] = preset.name }
     }
@@ -216,6 +270,106 @@ class DataStoreSettingsRepository(
         }
     }
 
+    override suspend fun saveWorkflowPreset(preset: SavedWorkflowPreset) {
+        val normalized = preset.copy(
+            name = preset.name.trim().ifBlank { "Quy trình tùy chỉnh" },
+            isBuiltIn = false,
+            updatedAtEpochMs = if (preset.updatedAtEpochMs > 0L) preset.updatedAtEpochMs else System.currentTimeMillis(),
+        )
+        dataStore.edit { prefs ->
+            val current = decodeSavedWorkflowPresets(prefs[KEY_SAVED_WORKFLOW_PRESETS_JSON])
+            val updated = (current.filterNot { it.id == normalized.id } + normalized)
+                .sortedByDescending { it.updatedAtEpochMs }
+            prefs[KEY_SAVED_WORKFLOW_PRESETS_JSON] = encodeSavedWorkflowPresets(updated)
+            prefs[KEY_ACTIVE_WORKFLOW_PRESET_ID] = normalized.id
+        }
+    }
+
+    override suspend fun renameWorkflowPreset(presetId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = decodeSavedWorkflowPresets(prefs[KEY_SAVED_WORKFLOW_PRESETS_JSON])
+            val updated = current.map { item ->
+                if (item.id == presetId) item.copy(name = trimmed, updatedAtEpochMs = System.currentTimeMillis()) else item
+            }
+            prefs[KEY_SAVED_WORKFLOW_PRESETS_JSON] = encodeSavedWorkflowPresets(updated)
+        }
+    }
+
+    override suspend fun deleteWorkflowPreset(presetId: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSavedWorkflowPresets(prefs[KEY_SAVED_WORKFLOW_PRESETS_JSON])
+            val updated = current.filterNot { it.id == presetId }
+            if (updated.isEmpty()) {
+                prefs.remove(KEY_SAVED_WORKFLOW_PRESETS_JSON)
+            } else {
+                prefs[KEY_SAVED_WORKFLOW_PRESETS_JSON] = encodeSavedWorkflowPresets(updated)
+            }
+            if (prefs[KEY_ACTIVE_WORKFLOW_PRESET_ID] == presetId) {
+                prefs.remove(KEY_ACTIVE_WORKFLOW_PRESET_ID)
+            }
+        }
+    }
+
+    override suspend fun setActiveWorkflowPresetId(presetId: String?) {
+        dataStore.edit { prefs ->
+            if (presetId.isNullOrBlank()) {
+                prefs.remove(KEY_ACTIVE_WORKFLOW_PRESET_ID)
+            } else {
+                prefs[KEY_ACTIVE_WORKFLOW_PRESET_ID] = presetId
+            }
+        }
+    }
+
+    override suspend fun applyWorkflowPreset(
+        config: WorkflowPresetConfig,
+        presetId: String?,
+    ) {
+        val audioCfg = config.toAudioConfig()
+        val tuningEncoded = runCatching {
+            json.encodeToString(VoiceTuningParams.serializer(), audioCfg.voiceTuning)
+        }.getOrDefault("")
+        dataStore.edit { prefs ->
+            prefs[KEY_SOURCE_LANG] = config.sourceLanguage.code
+            prefs[KEY_TTS_ENGINE] = audioCfg.ttsEngineKind.name
+            if (audioCfg.ttsPackId.isNullOrBlank()) prefs.remove(KEY_TTS_PACK_ID) else prefs[KEY_TTS_PACK_ID] = audioCfg.ttsPackId!!
+            prefs[KEY_TTS_SPEAKER_ID] = audioCfg.speakerId
+            if (audioCfg.voiceKey.isNullOrBlank()) prefs.remove(KEY_TTS_VOICE_KEY) else prefs[KEY_TTS_VOICE_KEY] = audioCfg.voiceKey!!
+            prefs[KEY_USE_GPU] = audioCfg.useGpuIfAvailable
+            prefs[KEY_AUTO_DUCKING] = audioCfg.autoDucking
+            prefs[KEY_EXPORT_SRT] = audioCfg.exportSrt
+            prefs[KEY_EXPORT_SRT_BILINGUAL] = audioCfg.exportSrtBilingual
+            prefs[KEY_MAX_SPEED_CAP] = audioCfg.maxSpeedCap
+            prefs[KEY_DUB_VOLUME] = audioCfg.dubVolume
+            prefs[KEY_ORIGINAL_VOLUME] = audioCfg.originalVolume
+            prefs[KEY_ENABLE_OCR] = audioCfg.enableHardcodedSubtitleOcr
+            prefs[KEY_AUTO_TRANSLATE_AFTER_EXTRACT] = audioCfg.autoTranslateAfterExtract
+            if (tuningEncoded.isBlank()) prefs.remove(KEY_VOICE_TUNING_JSON) else prefs[KEY_VOICE_TUNING_JSON] = tuningEncoded
+
+            val provider = config.toTranslationProvider()
+            if (provider != TranslationProvider.FIREBASE_AI_LOGIC) {
+                prefs[KEY_TRANSLATION_PROVIDER] = provider.name
+            }
+            if (config.kiloModelId.isNotBlank()) prefs[KEY_KILO_MODEL_ID] = config.kiloModelId.trim()
+            if (config.geminiModelId.isNotBlank()) prefs[KEY_GEMINI_MODEL_ID] = config.geminiModelId.trim()
+            prefs[KEY_TRANSLATION_STYLE_PRESET] = config.stylePreset.name
+            val trimmedCustom = config.customStyleInstruction.trim()
+            if (trimmedCustom.isEmpty()) {
+                prefs.remove(KEY_CUSTOM_STYLE_INSTRUCTION)
+            } else {
+                prefs[KEY_CUSTOM_STYLE_INSTRUCTION] = trimmedCustom
+            }
+            prefs[KEY_FALLBACK_TO_OFFLINE] = config.fallbackToOfflineOnError
+
+            if (presetId.isNullOrBlank()) {
+                prefs.remove(KEY_ACTIVE_WORKFLOW_PRESET_ID)
+            } else {
+                prefs[KEY_ACTIVE_WORKFLOW_PRESET_ID] = presetId
+            }
+        }
+    }
+
     override suspend fun resetDefaults() {
         dataStore.edit { prefs -> prefs.clear() }
     }
@@ -242,6 +396,17 @@ class DataStoreSettingsRepository(
             .sumOf { it.length() }
     }
 
+    private fun decodeSavedWorkflowPresets(raw: String?): List<SavedWorkflowPreset> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            json.decodeFromString(ListSerializer(SavedWorkflowPreset.serializer()), raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeSavedWorkflowPresets(list: List<SavedWorkflowPreset>): String = runCatching {
+        json.encodeToString(ListSerializer(SavedWorkflowPreset.serializer()), list)
+    }.getOrDefault("[]")
+
     private fun Preferences.toAppSettings(): AppSettings {
         val defaults = DubbingAudioConfig()
         val onlineDefaults = OnlineTranslationConfig()
@@ -266,7 +431,7 @@ class DataStoreSettingsRepository(
         val stylePreset = TranslationStylePreset.entries.firstOrNull { it.name == styleName }
             ?: onlineDefaults.stylePreset
 
-        val cachedModels = this[KEY_CACHED_GEMINI_MODELS_JSON]
+        val cachedGeminiModels = this[KEY_CACHED_GEMINI_MODELS_JSON]
             ?.takeIf { it.isNotBlank() }
             ?.let { raw ->
                 runCatching {
@@ -274,7 +439,32 @@ class DataStoreSettingsRepository(
                 }.getOrDefault(emptyList())
             }.orEmpty()
 
+        val kiloCatalogSource = this[KEY_KILO_CATALOG_SOURCE].orEmpty()
+        val cachedKiloModels = if (kiloCatalogSource == OnlineTranslationConfig.KILO_CATALOG_SOURCE) {
+            this[KEY_CACHED_KILO_MODELS_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw ->
+                    runCatching {
+                        json.decodeFromString(ListSerializer(OnlineKiloModelOption.serializer()), raw)
+                    }.getOrDefault(emptyList())
+                }.orEmpty()
+        } else {
+            emptyList()
+        }
+        val effectiveKiloModelId = OkHttpKiloModelCatalogGateway.sanitizeKiloModelId(
+            selectedModelId = this[KEY_KILO_MODEL_ID],
+            cachedModels = cachedKiloModels,
+            catalogSource = kiloCatalogSource,
+        )
+
+        val voiceTuning = this[KEY_VOICE_TUNING_JSON]
+            ?.takeIf { it.isNotBlank() }
+            ?.let { raw ->
+                runCatching { json.decodeFromString(VoiceTuningParams.serializer(), raw) }.getOrNull()
+            } ?: defaults.voiceTuning
+
         val hasKey = !this[KEY_GEMINI_API_KEY_ENC].isNullOrBlank()
+        val savedPresets = decodeSavedWorkflowPresets(this[KEY_SAVED_WORKFLOW_PRESETS_JSON])
 
         return AppSettings(
             themeMode = theme,
@@ -285,24 +475,35 @@ class DataStoreSettingsRepository(
                 ttsPackId = this[KEY_TTS_PACK_ID],
                 speakerId = this[KEY_TTS_SPEAKER_ID] ?: defaults.speakerId,
                 voiceKey = this[KEY_TTS_VOICE_KEY],
+                dubVolume = this[KEY_DUB_VOLUME] ?: defaults.dubVolume,
+                originalVolume = this[KEY_ORIGINAL_VOLUME] ?: defaults.originalVolume,
                 useGpuIfAvailable = this[KEY_USE_GPU] ?: defaults.useGpuIfAvailable,
                 autoDucking = this[KEY_AUTO_DUCKING] ?: defaults.autoDucking,
                 exportSrt = this[KEY_EXPORT_SRT] ?: defaults.exportSrt,
                 exportSrtBilingual = this[KEY_EXPORT_SRT_BILINGUAL] ?: defaults.exportSrtBilingual,
                 maxSpeedCap = this[KEY_MAX_SPEED_CAP] ?: defaults.maxSpeedCap,
+                enableHardcodedSubtitleOcr = this[KEY_ENABLE_OCR] ?: defaults.enableHardcodedSubtitleOcr,
+                autoTranslateAfterExtract = this[KEY_AUTO_TRANSLATE_AFTER_EXTRACT] ?: defaults.autoTranslateAfterExtract,
+                voiceTuning = voiceTuning,
             ),
             favoriteVoiceIds = this[KEY_FAVORITE_VOICE_IDS].orEmpty(),
             onlineTranslation = OnlineTranslationConfig(
                 provider = provider,
                 geminiModelId = this[KEY_GEMINI_MODEL_ID]?.takeIf { it.isNotBlank() }
                     ?: onlineDefaults.geminiModelId,
+                kiloModelId = effectiveKiloModelId,
+                kiloCatalogSource = kiloCatalogSource,
+                kiloCatalogUpdatedAtEpochMs = this[KEY_KILO_CATALOG_UPDATED_AT] ?: 0L,
                 stylePreset = stylePreset,
                 customStyleInstruction = this[KEY_CUSTOM_STYLE_INSTRUCTION].orEmpty(),
                 fallbackToOfflineOnError = this[KEY_FALLBACK_TO_OFFLINE] ?: onlineDefaults.fallbackToOfflineOnError,
                 onlyFreeModels = this[KEY_ONLY_FREE_GEMINI_MODELS] ?: onlineDefaults.onlyFreeModels,
-                cachedGeminiModels = cachedModels,
+                cachedGeminiModels = cachedGeminiModels,
+                cachedKiloModels = cachedKiloModels,
             ),
             hasGeminiApiKey = hasKey,
+            savedWorkflowPresets = savedPresets,
+            activeWorkflowPresetId = this[KEY_ACTIVE_WORKFLOW_PRESET_ID],
         )
     }
 
@@ -319,15 +520,27 @@ class DataStoreSettingsRepository(
         private val KEY_EXPORT_SRT = booleanPreferencesKey("default_export_srt")
         private val KEY_EXPORT_SRT_BILINGUAL = booleanPreferencesKey("default_export_srt_bilingual")
         private val KEY_MAX_SPEED_CAP = floatPreferencesKey("default_max_speed_cap")
+        private val KEY_DUB_VOLUME = floatPreferencesKey("default_dub_volume")
+        private val KEY_ORIGINAL_VOLUME = floatPreferencesKey("default_original_volume")
+        private val KEY_ENABLE_OCR = booleanPreferencesKey("default_enable_ocr")
+        private val KEY_AUTO_TRANSLATE_AFTER_EXTRACT = booleanPreferencesKey("default_auto_translate_after_extract")
+        private val KEY_VOICE_TUNING_JSON = stringPreferencesKey("default_voice_tuning_json")
         private val KEY_FAVORITE_VOICE_IDS = stringSetPreferencesKey("favorite_voice_ids")
 
         private val KEY_GEMINI_API_KEY_ENC = stringPreferencesKey("gemini_api_key_enc_v1")
         private val KEY_TRANSLATION_PROVIDER = stringPreferencesKey("translation_provider")
         private val KEY_GEMINI_MODEL_ID = stringPreferencesKey("gemini_model_id")
+        private val KEY_KILO_MODEL_ID = stringPreferencesKey("kilo_model_id")
+        private val KEY_KILO_CATALOG_SOURCE = stringPreferencesKey("kilo_catalog_source")
+        private val KEY_KILO_CATALOG_UPDATED_AT = longPreferencesKey("kilo_catalog_updated_at_ms")
+        private val KEY_CACHED_KILO_MODELS_JSON = stringPreferencesKey("kilo_cached_models_json")
         private val KEY_TRANSLATION_STYLE_PRESET = stringPreferencesKey("translation_style_preset")
         private val KEY_CUSTOM_STYLE_INSTRUCTION = stringPreferencesKey("translation_custom_style_instruction")
         private val KEY_FALLBACK_TO_OFFLINE = booleanPreferencesKey("translation_fallback_offline")
         private val KEY_ONLY_FREE_GEMINI_MODELS = booleanPreferencesKey("gemini_only_free_models")
         private val KEY_CACHED_GEMINI_MODELS_JSON = stringPreferencesKey("gemini_cached_models_json")
+
+        private val KEY_SAVED_WORKFLOW_PRESETS_JSON = stringPreferencesKey("saved_workflow_presets_json_v1")
+        private val KEY_ACTIVE_WORKFLOW_PRESET_ID = stringPreferencesKey("active_workflow_preset_id")
     }
 }

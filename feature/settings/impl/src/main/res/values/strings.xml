@@ -72,7 +72,18 @@
     <string name="settings_models_group_online">Model Online (dịch qua mạng)</string>
     <string name="settings_translation_source_label">Nguồn dịch phụ đề mặc định</string>
     <string name="settings_provider_offline">Offline (GGUF)</string>
+    <string name="settings_provider_kilo">Kilo Free</string>
     <string name="settings_provider_gemini">Gemini API</string>
+    <string name="settings_provider_auto">Tự động</string>
+    <string name="settings_kilo_section_title">Kilo Free (Không cần API Key)</string>
+    <string name="settings_kilo_badge_free">Miễn phí · Không cần Key</string>
+    <string name="settings_kilo_desc">Dùng miễn phí ngay qua Kilo Gateway (~200 lượt/giờ theo IP), không cần đăng nhập hay API Key.</string>
+    <string name="settings_kilo_load_models">Tải danh sách model Kilo Free</string>
+    <string name="settings_kilo_loading_models">Đang tải model Kilo Free…</string>
+    <string name="settings_kilo_model_dropdown_label">Chọn model Kilo Free</string>
+    <string name="settings_workflow_card_title">Thiết lập Quy trình (Workflow Setup)</string>
+    <string name="settings_workflow_card_desc">Cấu hình gọn 4 chặng (Nguồn → Dịch → Giọng đọc → Xuất) và lưu Preset quy trình cá nhân.</string>
+    <string name="settings_workflow_open_button">Mở Thiết lập Quy trình</string>
     <string name="settings_gemini_section_title">Gemini API (API Key cá nhân)</string>
     <string name="settings_gemini_key_label">Gemini API Key</string>
     <string name="settings_gemini_key_placeholder">Dán API Key lấy từ Google AI Studio…</string>
@@ -89,7 +100,7 @@
     <string name="settings_gemini_model_empty_hint">Nhập API Key và bấm tải để hiện danh sách model Free.</string>
     <string name="settings_gemini_model_free_badge">Free</string>
     <string name="settings_gemini_fallback_title">Tự chuyển về Offline nếu lỗi mạng / hết quota</string>
-    <string name="settings_gemini_fallback_subtitle">Dùng model GGUF cục bộ nếu đã tải sẵn khi Gemini gặp lỗi tạm thời.</string>
+    <string name="settings_gemini_fallback_subtitle">Dùng model GGUF cục bộ nếu đã tải sẵn khi model online gặp lỗi tạm thời.</string>
     <string name="settings_style_title">Phong cách dịch phụ đề</string>
     <string name="settings_style_natural">Tự nhiên</string>
     <string name="settings_style_storytelling">Kể chuyện / Review</string>

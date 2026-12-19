@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -77,6 +78,7 @@ fun DubbingHomeScreen(
     onOpenStudio: (String) -> Unit,
     onManageModels: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenWorkflowSetup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -244,6 +246,30 @@ fun DubbingHomeScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.dubbing_home_import_folder),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+
+                // Workflow Setup shortcut
+                NexoTonalButton(
+                    onClick = onOpenWorkflowSetup,
+                    shape = NexoShapes.Card,
+                    minHeight = 48.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_workflow_setup_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.dubbing_home_workflow_setup),
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,

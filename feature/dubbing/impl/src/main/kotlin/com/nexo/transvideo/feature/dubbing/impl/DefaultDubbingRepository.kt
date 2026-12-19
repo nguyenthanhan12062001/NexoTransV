@@ -23,6 +23,7 @@ import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.DurationFitStatus
+import com.nexo.transvideo.core.model.OnlineTranslationConfig
 import com.nexo.transvideo.core.model.PipelinePhase
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.ProgressLogItem
@@ -424,12 +425,19 @@ class DefaultDubbingRepository(
             val resumeFromExtractedSubtitles =
                 initial.stage == ProjectStage.SUBTITLES_READY && initial.segments.isNotEmpty()
 
-            val onlineCfg = settingsRepository?.settings?.value?.onlineTranslation
-            val isGeminiOnlineActive = onlineCfg?.provider == TranslationProvider.GEMINI_API &&
-                (settingsRepository?.settings?.value?.hasGeminiApiKey == true)
+            val appSettings = settingsRepository?.settings?.value
+            val onlineCfg = appSettings?.onlineTranslation
+            val hasGeminiKey = appSettings?.hasGeminiApiKey == true
+            val isOnlineTranslationActive = when (onlineCfg?.provider) {
+                TranslationProvider.GEMINI_API -> hasGeminiKey
+                TranslationProvider.KILO_FREE,
+                TranslationProvider.AUTO_SMART,
+                -> true
+                else -> false
+            }
             val models = modelCatalog.resolvePhase1Models(
                 sourceLanguage = initial.sourceLanguage,
-                requireOfflineTranslation = !isGeminiOnlineActive,
+                requireOfflineTranslation = !isOnlineTranslationActive,
             ).getOrElse { err ->
                 pipelineNotifier.onPipelineFailed(projectId, initial.title, err.message ?: "Thiếu model giai đoạn 1.")
                 return@withContext Result.failure(err)
@@ -794,13 +802,30 @@ class DefaultDubbingRepository(
             val speakerProfileByLabel = current.speakerProfiles.associateBy { it.speakerLabel }
             val trContentCache = storage.loadTranslationContentCache(projectId)
             val pendingIndices = (0 until totalLines).filter { !translatedByIndex.containsKey(it) }
-            val activeTranslationSignature = if (isGeminiOnlineActive && onlineCfg != null) {
-                "gemini:${onlineCfg.geminiModelId}|${onlineCfg.stylePreset.name}|${onlineCfg.customStyleInstruction.trim()}"
+            val activeTranslationSignature = if (isOnlineTranslationActive && onlineCfg != null) {
+                val modelKey = when (onlineCfg.provider) {
+                    TranslationProvider.KILO_FREE -> "kilo:${onlineCfg.kiloModelId}"
+                    TranslationProvider.AUTO_SMART -> if (hasGeminiKey) {
+                        "auto:gemini:${onlineCfg.geminiModelId}"
+                    } else {
+                        "auto:kilo:${onlineCfg.kiloModelId}"
+                    }
+                    else -> "gemini:${onlineCfg.geminiModelId}"
+                }
+                "$modelKey|${onlineCfg.stylePreset.name}|${onlineCfg.customStyleInstruction.trim()}"
             } else {
                 models.translationModelPath
             }
-            val backendLabel = if (isGeminiOnlineActive && onlineCfg != null) {
-                "Gemini • ${onlineCfg.geminiModelId}"
+            val backendLabel = if (isOnlineTranslationActive && onlineCfg != null) {
+                when (onlineCfg.provider) {
+                    TranslationProvider.KILO_FREE -> "Kilo Free • ${onlineCfg.kiloModelId}"
+                    TranslationProvider.AUTO_SMART -> if (hasGeminiKey) {
+                        "Auto • Gemini (${onlineCfg.geminiModelId})"
+                    } else {
+                        "Auto • Kilo Free (${onlineCfg.kiloModelId})"
+                    }
+                    else -> "Gemini • ${onlineCfg.geminiModelId}"
+                }
             } else if (useGpu) {
                 "llama.cpp Vulkan"
             } else {
@@ -828,7 +853,7 @@ class DefaultDubbingRepository(
                 ),
             )
 
-            val batchSize = if (isGeminiOnlineActive) 25 else 10
+            val batchSize = if (isOnlineTranslationActive) 25 else 10
             var cacheMutated = false
             pendingIndices.chunked(batchSize).forEach { batchIndices ->
                 if (isCancelled(projectId)) return@withContext markCancelled(projectId, current)
@@ -1553,14 +1578,22 @@ class DefaultDubbingRepository(
                 if (eval.fitStatus == DurationFitStatus.OVERFLOW || eval.recommendedSpeed > 1.18f) idx to seg else null
             }
             if (overflowEntries.isNotEmpty() && !isCancelled(projectId)) {
-                val isGeminiOnlineActive = settingsRepository?.settings?.value?.let {
-                    it.onlineTranslation.provider == TranslationProvider.GEMINI_API && it.hasGeminiApiKey
+                val isOnlineTranslationActive = settingsRepository?.settings?.value?.let {
+                    when (it.onlineTranslation.provider) {
+                        TranslationProvider.GEMINI_API -> it.hasGeminiApiKey
+                        TranslationProvider.KILO_FREE,
+                        TranslationProvider.AUTO_SMART,
+                        -> true
+                        TranslationProvider.OFFLINE_LLAMA,
+                        TranslationProvider.FIREBASE_AI_LOGIC,
+                        -> false
+                    }
                 } == true
                 val translationModelPath = modelCatalog.resolvePhase1Models(
                     sourceLanguage = current.sourceLanguage,
-                    requireOfflineTranslation = !isGeminiOnlineActive,
+                    requireOfflineTranslation = !isOnlineTranslationActive,
                 ).getOrNull()?.translationModelPath.orEmpty()
-                if (translationModelPath.isNotBlank() || isGeminiOnlineActive) {
+                if (translationModelPath.isNotBlank() || isOnlineTranslationActive) {
                     updateProgress(
                         projectId,
                         PipelineProgress(
@@ -2135,14 +2168,24 @@ class DefaultDubbingRepository(
             return@withContext Result.failure(IllegalArgumentException("Không tìm thấy câu phụ đề đã chọn."))
         }
 
-        val onlineCfg = settingsRepository?.settings?.value?.onlineTranslation
+        val appSettings = settingsRepository?.settings?.value
+        val onlineCfg = appSettings?.onlineTranslation
+        val hasGeminiKey = appSettings?.hasGeminiApiKey == true
         val effectiveProvider = providerOverride ?: onlineCfg?.provider ?: TranslationProvider.OFFLINE_LLAMA
-        val useOnlineGemini = effectiveProvider == TranslationProvider.GEMINI_API
+        val useOnlineBackend = when (effectiveProvider) {
+            TranslationProvider.GEMINI_API,
+            TranslationProvider.KILO_FREE,
+            TranslationProvider.AUTO_SMART,
+            -> true
+            TranslationProvider.OFFLINE_LLAMA,
+            TranslationProvider.FIREBASE_AI_LOGIC,
+            -> false
+        }
         val translationModelPath = modelCatalog.resolvePhase1Models(
             sourceLanguage = initial.sourceLanguage,
-            requireOfflineTranslation = !useOnlineGemini,
+            requireOfflineTranslation = !useOnlineBackend,
         ).getOrElse { err ->
-            if (useOnlineGemini) {
+            if (useOnlineBackend) {
                 com.nexo.transvideo.feature.models.api.ResolvedPhase1Models("", "", "", "", "")
             } else {
                 return@withContext Result.failure(err)
@@ -2155,12 +2198,19 @@ class DefaultDubbingRepository(
 
         cancelledIds.remove(projectId)
         val startedAtMs = System.currentTimeMillis()
-        val backendLabel = if (useOnlineGemini) {
-            "Gemini • ${onlineCfg?.geminiModelId ?: "Online"}"
-        } else if (useGpu) {
-            "llama.cpp Vulkan"
-        } else {
-            "llama.cpp CPU"
+        val backendLabel = when {
+            effectiveProvider == TranslationProvider.KILO_FREE ->
+                "Kilo Free • ${onlineCfg?.kiloModelId ?: OnlineTranslationConfig.DEFAULT_KILO_MODEL_ID}"
+            effectiveProvider == TranslationProvider.AUTO_SMART ->
+                if (hasGeminiKey) {
+                    "Auto • Gemini (${onlineCfg?.geminiModelId ?: "Online"})"
+                } else {
+                    "Auto • Kilo Free (${onlineCfg?.kiloModelId ?: OnlineTranslationConfig.DEFAULT_KILO_MODEL_ID})"
+                }
+            effectiveProvider == TranslationProvider.GEMINI_API ->
+                "Gemini • ${onlineCfg?.geminiModelId ?: "Online"}"
+            useGpu -> "llama.cpp Vulkan"
+            else -> "llama.cpp CPU"
         }
 
         val totalSelected = selectedIndices.size

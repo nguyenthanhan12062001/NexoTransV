@@ -34,6 +34,7 @@ import com.nexo.transvideo.core.speech.TtsSynthesisResult
 import com.nexo.transvideo.core.speech.TtsSynthesizeRequest
 import com.nexo.transvideo.core.speech.VadAsrEngine
 import com.nexo.transvideo.core.speech.VadAsrRequest
+import com.nexo.transvideo.core.translate.KiloApiException
 import com.nexo.transvideo.core.translate.TranslationBatchRequest
 import com.nexo.transvideo.core.translate.TranslationEngine
 import kotlinx.coroutines.CoroutineDispatcher
@@ -43,6 +44,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -293,6 +295,57 @@ class DubbingStudioRobolectricTest {
 
         composeRule.onNodeWithTag("completion_summary_banner").assertDoesNotExist()
         assertEquals("seg_1", vm.uiState.value.selectedSegmentId)
+    }
+
+    @Test
+    fun `kilo quota exhaustion reveals quick-switch banner opening workflow setup`() {
+        val project = DubbingProject(
+            id = "p_quota",
+            title = "Quota_Clip",
+            sourceUriString = "",
+            sourceLanguage = SourceLanguage.CHINESE,
+            durationMs = 10_000L,
+            stage = ProjectStage.CREATED,
+        )
+        val failingRepo = FakeDubbingRepository(
+            initialProjects = listOf(project),
+            phase1Result = Result.failure(
+                KiloApiException(
+                    httpCode = 429,
+                    errorCode = "kilo_free_quota_exhausted",
+                    isQuotaExhausted = true,
+                    isTransient = false,
+                    retryAfterSeconds = 45L,
+                    message = "Kilo Free đã hết hạn mức miễn phí trong giờ này.",
+                )
+            )
+        )
+        val modelRepo = FakeModelCatalogRepository(ready = true)
+        val vm = DubbingStudioViewModel("p_quota", failingRepo, modelRepo)
+        var workflowOpened = false
+
+        composeRule.setContent {
+            MaterialTheme {
+                DubbingStudioScreen(
+                    viewModel = vm,
+                    onBack = {},
+                    onOpenModelsManager = {},
+                    onOpenWorkflowSetup = { workflowOpened = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        vm.onEvent(DubbingStudioUiEvent.StartPhase1Analyze)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("kilo_quota_notice_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("quota_banner_retry_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("quota_banner_switch_provider_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(workflowOpened)
+        composeRule.onNodeWithTag("kilo_quota_notice_banner").assertDoesNotExist()
     }
 
     @OptIn(ExperimentalTestApi::class)

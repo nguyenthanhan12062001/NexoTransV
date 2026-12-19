@@ -1,16 +1,16 @@
 package com.nexo.transvideo.feature.dubbing.impl.studio
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +27,7 @@ import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.feature.dubbing.impl.R
 import com.nexo.transvideo.feature.dubbing.impl.studio.sheets.StudioRightSheet
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RetranslateSelectedDialog(
     selectedCount: Int,
@@ -75,6 +76,8 @@ internal fun RetranslateSelectedDialog(
 
         val defaultSuffix = when (activeProvider) {
             TranslationProvider.GEMINI_API -> " (Gemini)"
+            TranslationProvider.KILO_FREE -> " (Kilo Free)"
+            TranslationProvider.AUTO_SMART -> " (Tự động)"
             else -> " (Offline)"
         }
         val options = listOf(
@@ -82,6 +85,11 @@ internal fun RetranslateSelectedDialog(
                 null,
                 stringResource(R.string.dubbing_retranslate_provider_default) + defaultSuffix,
                 true to "retranslate_provider_default",
+            ),
+            Triple(
+                TranslationProvider.KILO_FREE,
+                stringResource(R.string.dubbing_retranslate_provider_kilo),
+                true to "retranslate_provider_kilo",
             ),
             Triple(
                 TranslationProvider.GEMINI_API,
@@ -94,23 +102,26 @@ internal fun RetranslateSelectedDialog(
                 true to "retranslate_provider_offline",
             ),
         )
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            options.forEachIndexed { idx, (provider, label, enabledAndTag) ->
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEach { (provider, label, enabledAndTag) ->
                 val (isEnabled, tag) = enabledAndTag
-                SegmentedButton(
+                FilterChip(
                     selected = selectedOverride == provider,
                     onClick = { selectedOverride = provider },
                     enabled = isEnabled,
-                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = options.size),
+                    label = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     modifier = Modifier.testTag(tag),
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                )
             }
         }
 
