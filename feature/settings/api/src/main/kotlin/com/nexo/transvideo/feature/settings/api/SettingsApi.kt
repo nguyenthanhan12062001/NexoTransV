@@ -1,7 +1,11 @@
 package com.nexo.transvideo.feature.settings.api
 
 import com.nexo.transvideo.core.model.DubbingAudioConfig
+import com.nexo.transvideo.core.model.OnlineGeminiModelOption
+import com.nexo.transvideo.core.model.OnlineTranslationConfig
 import com.nexo.transvideo.core.model.SourceLanguage
+import com.nexo.transvideo.core.model.TranslationProvider
+import com.nexo.transvideo.core.model.TranslationStylePreset
 import com.nexo.transvideo.core.model.TtsEngineKind
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -29,6 +33,8 @@ data class AppSettings(
     val defaultSourceLanguage: SourceLanguage = SourceLanguage.CHINESE,
     val defaultAudioConfig: DubbingAudioConfig = DubbingAudioConfig(),
     val favoriteVoiceIds: Set<String> = emptySet(),
+    val onlineTranslation: OnlineTranslationConfig = OnlineTranslationConfig(),
+    val hasGeminiApiKey: Boolean = false,
 )
 
 data class AppAboutInfo(
@@ -61,6 +67,17 @@ interface SettingsRepository {
     suspend fun setExportSrtBilingual(enabled: Boolean) = Unit
     suspend fun setMaxSpeedCap(speedCap: Float)
     suspend fun toggleFavoriteVoice(voiceId: String) = Unit
+
+    suspend fun getGeminiApiKey(): String = ""
+    suspend fun setGeminiApiKey(apiKey: String) = Unit
+    suspend fun setTranslationProvider(provider: TranslationProvider) = Unit
+    suspend fun setGeminiModelId(modelId: String) = Unit
+    suspend fun setTranslationStylePreset(preset: TranslationStylePreset) = Unit
+    suspend fun setCustomStyleInstruction(instruction: String) = Unit
+    suspend fun setFallbackToOfflineOnError(enabled: Boolean) = Unit
+    suspend fun setOnlyFreeGeminiModels(enabled: Boolean) = Unit
+    suspend fun setCachedGeminiModels(models: List<OnlineGeminiModelOption>) = Unit
+
     suspend fun resetDefaults()
 
     fun getCacheSizeBytes(): Long

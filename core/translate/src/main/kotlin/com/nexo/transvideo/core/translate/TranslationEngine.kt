@@ -4,6 +4,7 @@ import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.common.TranslationContextCodec
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TargetLanguage
+import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.speech.NativeLlmTranslationGateway
 import com.nexo.transvideo.core.speech.NativeTranslateRequest
 import kotlinx.coroutines.withContext
@@ -17,6 +18,10 @@ data class TranslationBatchRequest(
     val useGpu: Boolean = true,
     val conciseMode: Boolean = false,
     val lineContexts: List<TranslationContextCodec.LineContext?>? = null,
+    val providerOverride: TranslationProvider? = null,
+    val customInstruction: String? = null,
+    val surroundingContextBefore: List<String> = emptyList(),
+    val surroundingContextAfter: List<String> = emptyList(),
 )
 
 interface TranslationEngine {

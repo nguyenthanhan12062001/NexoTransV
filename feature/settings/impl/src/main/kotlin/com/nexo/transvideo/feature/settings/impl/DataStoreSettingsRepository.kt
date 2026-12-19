@@ -17,7 +17,11 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.model.DubbingAudioConfig
+import com.nexo.transvideo.core.model.OnlineGeminiModelOption
+import com.nexo.transvideo.core.model.OnlineTranslationConfig
 import com.nexo.transvideo.core.model.SourceLanguage
+import com.nexo.transvideo.core.model.TranslationProvider
+import com.nexo.transvideo.core.model.TranslationStylePreset
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.feature.settings.api.AppLanguageMode
 import com.nexo.transvideo.feature.settings.api.AppSettings
@@ -29,9 +33,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 
@@ -44,6 +51,12 @@ class DataStoreSettingsRepository(
     ),
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.io),
 ) : SettingsRepository {
+
+    private val secretCipher = AndroidKeystoreSecretCipher(context.applicationContext)
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
 
     private val _settings = MutableStateFlow(AppSettings())
     override val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -134,6 +147,75 @@ class DataStoreSettingsRepository(
         }
     }
 
+    override suspend fun getGeminiApiKey(): String = withContext(dispatchers.io) {
+        val prefs = dataStore.data
+            .catch { err -> if (err is IOException) emit(emptyPreferences()) else throw err }
+            .first()
+        val encrypted = prefs[KEY_GEMINI_API_KEY_ENC].orEmpty()
+        secretCipher.decrypt(encrypted)
+    }
+
+    override suspend fun setGeminiApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        val encrypted = withContext(dispatchers.io) {
+            if (trimmed.isEmpty()) "" else secretCipher.encrypt(trimmed)
+        }
+        dataStore.edit { prefs ->
+            if (encrypted.isEmpty()) {
+                prefs.remove(KEY_GEMINI_API_KEY_ENC)
+            } else {
+                prefs[KEY_GEMINI_API_KEY_ENC] = encrypted
+            }
+        }
+    }
+
+    override suspend fun setTranslationProvider(provider: TranslationProvider) {
+        if (provider == TranslationProvider.FIREBASE_AI_LOGIC) return
+        dataStore.edit { prefs -> prefs[KEY_TRANSLATION_PROVIDER] = provider.name }
+    }
+
+    override suspend fun setGeminiModelId(modelId: String) {
+        val trimmed = modelId.trim()
+        if (trimmed.isEmpty()) return
+        dataStore.edit { prefs -> prefs[KEY_GEMINI_MODEL_ID] = trimmed }
+    }
+
+    override suspend fun setTranslationStylePreset(preset: TranslationStylePreset) {
+        dataStore.edit { prefs -> prefs[KEY_TRANSLATION_STYLE_PRESET] = preset.name }
+    }
+
+    override suspend fun setCustomStyleInstruction(instruction: String) {
+        dataStore.edit { prefs ->
+            val trimmed = instruction.trim()
+            if (trimmed.isEmpty()) {
+                prefs.remove(KEY_CUSTOM_STYLE_INSTRUCTION)
+            } else {
+                prefs[KEY_CUSTOM_STYLE_INSTRUCTION] = trimmed
+            }
+        }
+    }
+
+    override suspend fun setFallbackToOfflineOnError(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_FALLBACK_TO_OFFLINE] = enabled }
+    }
+
+    override suspend fun setOnlyFreeGeminiModels(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_ONLY_FREE_GEMINI_MODELS] = enabled }
+    }
+
+    override suspend fun setCachedGeminiModels(models: List<OnlineGeminiModelOption>) {
+        val encoded = runCatching {
+            json.encodeToString(ListSerializer(OnlineGeminiModelOption.serializer()), models)
+        }.getOrDefault("[]")
+        dataStore.edit { prefs ->
+            if (models.isEmpty()) {
+                prefs.remove(KEY_CACHED_GEMINI_MODELS_JSON)
+            } else {
+                prefs[KEY_CACHED_GEMINI_MODELS_JSON] = encoded
+            }
+        }
+    }
+
     override suspend fun resetDefaults() {
         dataStore.edit { prefs -> prefs.clear() }
     }
@@ -162,6 +244,7 @@ class DataStoreSettingsRepository(
 
     private fun Preferences.toAppSettings(): AppSettings {
         val defaults = DubbingAudioConfig()
+        val onlineDefaults = OnlineTranslationConfig()
         val themeName = this[KEY_THEME_MODE]
         val theme = ThemeMode.entries.firstOrNull { it.name == themeName } ?: ThemeMode.SYSTEM
 
@@ -173,6 +256,25 @@ class DataStoreSettingsRepository(
 
         val appLangName = this[KEY_APP_LANGUAGE]
         val appLang = AppLanguageMode.entries.firstOrNull { it.name == appLangName } ?: AppLanguageMode.SYSTEM
+
+        val providerName = this[KEY_TRANSLATION_PROVIDER]
+        val provider = TranslationProvider.entries.firstOrNull { it.name == providerName }
+            ?.takeIf { it != TranslationProvider.FIREBASE_AI_LOGIC }
+            ?: onlineDefaults.provider
+
+        val styleName = this[KEY_TRANSLATION_STYLE_PRESET]
+        val stylePreset = TranslationStylePreset.entries.firstOrNull { it.name == styleName }
+            ?: onlineDefaults.stylePreset
+
+        val cachedModels = this[KEY_CACHED_GEMINI_MODELS_JSON]
+            ?.takeIf { it.isNotBlank() }
+            ?.let { raw ->
+                runCatching {
+                    json.decodeFromString(ListSerializer(OnlineGeminiModelOption.serializer()), raw)
+                }.getOrDefault(emptyList())
+            }.orEmpty()
+
+        val hasKey = !this[KEY_GEMINI_API_KEY_ENC].isNullOrBlank()
 
         return AppSettings(
             themeMode = theme,
@@ -190,6 +292,17 @@ class DataStoreSettingsRepository(
                 maxSpeedCap = this[KEY_MAX_SPEED_CAP] ?: defaults.maxSpeedCap,
             ),
             favoriteVoiceIds = this[KEY_FAVORITE_VOICE_IDS].orEmpty(),
+            onlineTranslation = OnlineTranslationConfig(
+                provider = provider,
+                geminiModelId = this[KEY_GEMINI_MODEL_ID]?.takeIf { it.isNotBlank() }
+                    ?: onlineDefaults.geminiModelId,
+                stylePreset = stylePreset,
+                customStyleInstruction = this[KEY_CUSTOM_STYLE_INSTRUCTION].orEmpty(),
+                fallbackToOfflineOnError = this[KEY_FALLBACK_TO_OFFLINE] ?: onlineDefaults.fallbackToOfflineOnError,
+                onlyFreeModels = this[KEY_ONLY_FREE_GEMINI_MODELS] ?: onlineDefaults.onlyFreeModels,
+                cachedGeminiModels = cachedModels,
+            ),
+            hasGeminiApiKey = hasKey,
         )
     }
 
@@ -207,5 +320,14 @@ class DataStoreSettingsRepository(
         private val KEY_EXPORT_SRT_BILINGUAL = booleanPreferencesKey("default_export_srt_bilingual")
         private val KEY_MAX_SPEED_CAP = floatPreferencesKey("default_max_speed_cap")
         private val KEY_FAVORITE_VOICE_IDS = stringSetPreferencesKey("favorite_voice_ids")
+
+        private val KEY_GEMINI_API_KEY_ENC = stringPreferencesKey("gemini_api_key_enc_v1")
+        private val KEY_TRANSLATION_PROVIDER = stringPreferencesKey("translation_provider")
+        private val KEY_GEMINI_MODEL_ID = stringPreferencesKey("gemini_model_id")
+        private val KEY_TRANSLATION_STYLE_PRESET = stringPreferencesKey("translation_style_preset")
+        private val KEY_CUSTOM_STYLE_INSTRUCTION = stringPreferencesKey("translation_custom_style_instruction")
+        private val KEY_FALLBACK_TO_OFFLINE = booleanPreferencesKey("translation_fallback_offline")
+        private val KEY_ONLY_FREE_GEMINI_MODELS = booleanPreferencesKey("gemini_only_free_models")
+        private val KEY_CACHED_GEMINI_MODELS_JSON = stringPreferencesKey("gemini_cached_models_json")
     }
 }

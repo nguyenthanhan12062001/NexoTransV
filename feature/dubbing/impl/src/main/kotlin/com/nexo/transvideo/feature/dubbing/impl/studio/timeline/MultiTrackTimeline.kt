@@ -52,8 +52,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextMeasurer
@@ -102,10 +104,13 @@ internal fun MultiTrackTimeline(
     showImportedSubtitleLane: Boolean = importedSegments.isNotEmpty(),
     maxViewportHeight: Dp = Dp.Unspecified,
     onClearSubtitleLane: ((SubtitleLane) -> Unit)? = null,
+    selectedSegmentIds: Set<String> = emptySet(),
+    onLongPressSegment: ((DubSegment) -> Unit)? = null,
 ) {
     val safeDurationMs = durationMs.coerceAtLeast(1_000L)
     val palette = NexoTheme.colors
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     val textMeasurer: TextMeasurer = rememberTextMeasurer()
 
     val rulerHeight = 20.dp
@@ -141,6 +146,8 @@ internal fun MultiTrackTimeline(
     val latestOnScrubTo by rememberUpdatedState(onScrubTo)
     val latestOnSelectSegment by rememberUpdatedState(onSelectSegment)
     val latestOnZoomChange by rememberUpdatedState(onZoomChange)
+    val latestSelectedSegmentIds by rememberUpdatedState(selectedSegmentIds)
+    val latestOnLongPressSegment by rememberUpdatedState(onLongPressSegment)
 
     val decodedThumbs = remember { mutableStateMapOf<Long, ImageBitmap>() }
     LaunchedEffect(thumbnails) {
@@ -207,13 +214,12 @@ internal fun MultiTrackTimeline(
 
     fun Modifier.tapForPlayheadOrSegment(allowSegmentHit: Boolean): Modifier =
         this.pointerInput(safeDurationMs, pxPerSec, allowSegmentHit) {
-            detectTapGestures { offset ->
-                val centerX = size.width * 0.5f
-                val tappedMs = (latestPlayheadMs + ((offset.x - centerX) / pxPerSec) * 1000f)
-                    .roundToLong()
-                    .coerceIn(0L, safeDurationMs)
-                val hitSegment = if (allowSegmentHit) {
-                    findTappedSegment(
+            detectTapGestures(
+                onLongPress = { offset ->
+                    val longPressCb = latestOnLongPressSegment ?: return@detectTapGestures
+                    if (!allowSegmentHit) return@detectTapGestures
+                    val centerX = size.width * 0.5f
+                    val hitSegment = findTappedSegment(
                         tapX = offset.x,
                         centerX = centerX,
                         playheadMs = latestPlayheadMs,
@@ -221,15 +227,40 @@ internal fun MultiTrackTimeline(
                         segments = latestSegments,
                         minHitWidthPx = minHitWidthPx,
                     )
-                } else {
-                    null
-                }
-                if (hitSegment != null) {
-                    latestOnSelectSegment(hitSegment)
-                } else {
-                    latestOnScrubTo(tappedMs)
-                }
-            }
+                    if (hitSegment != null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        longPressCb(hitSegment)
+                    }
+                },
+                onTap = { offset ->
+                    val centerX = size.width * 0.5f
+                    val tappedMs = (latestPlayheadMs + ((offset.x - centerX) / pxPerSec) * 1000f)
+                        .roundToLong()
+                        .coerceIn(0L, safeDurationMs)
+                    val hitSegment = if (allowSegmentHit) {
+                        findTappedSegment(
+                            tapX = offset.x,
+                            centerX = centerX,
+                            playheadMs = latestPlayheadMs,
+                            pxPerSec = pxPerSec,
+                            segments = latestSegments,
+                            minHitWidthPx = minHitWidthPx,
+                        )
+                    } else {
+                        null
+                    }
+                    if (hitSegment != null) {
+                        val longPressCb = latestOnLongPressSegment
+                        if (latestSelectedSegmentIds.isNotEmpty() && longPressCb != null) {
+                            longPressCb(hitSegment)
+                        } else {
+                            latestOnSelectSegment(hitSegment)
+                        }
+                    } else {
+                        latestOnScrubTo(tappedMs)
+                    }
+                },
+            )
         }
 
     val scrollAreaModifier = if (maxViewportHeight != Dp.Unspecified) {
@@ -467,7 +498,16 @@ internal fun MultiTrackTimeline(
                                 size = Size(blockWidth, clipH),
                                 cornerRadius = CornerRadius(clipCornerPx, clipCornerPx),
                             )
-                            if (isSelected) {
+                            val isMultiSelected = seg.id in selectedSegmentIds
+                            if (isMultiSelected) {
+                                drawRoundRect(
+                                    color = dubAccent,
+                                    topLeft = Offset(xStart - 2f, clipPadPx - 2f),
+                                    size = Size(blockWidth + 4f, clipH + 4f),
+                                    cornerRadius = CornerRadius(clipCornerPx + 2f, clipCornerPx + 2f),
+                                    style = Stroke(width = 4.5f),
+                                )
+                            } else if (isSelected) {
                                 drawRoundRect(
                                     color = playheadColor,
                                     topLeft = Offset(xStart - 1.5f, clipPadPx - 1.5f),
@@ -542,6 +582,8 @@ internal fun MultiTrackTimeline(
                                 textColor = subTextColor,
                                 preferSourceText = true,
                                 textMeasurer = textMeasurer,
+                                selectedSegmentIds = selectedSegmentIds,
+                                selectionStrokeColor = dubAccent,
                             )
                         }
                     }
@@ -620,6 +662,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSubtitleClips(
     textColor: Color,
     preferSourceText: Boolean,
     textMeasurer: TextMeasurer,
+    selectedSegmentIds: Set<String> = emptySet(),
+    selectionStrokeColor: Color = Color.Unspecified,
 ) {
     val centerX = size.width * 0.5f
     fun msToX(ms: Long): Float =
@@ -631,12 +675,26 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSubtitleClips(
         val xEnd = msToX(seg.endMs)
         if (xEnd < -20f || xStart > size.width + 20f) continue
         val blockWidth = (xEnd - xStart).coerceAtLeast(6f)
+        val isMultiSelected = seg.id in selectedSegmentIds
         drawRoundRect(
-            color = clipColor,
+            color = if (isMultiSelected && selectionStrokeColor != Color.Unspecified) {
+                selectionStrokeColor.copy(alpha = 0.34f)
+            } else {
+                clipColor
+            },
             topLeft = Offset(xStart, clipPadPx),
             size = Size(blockWidth, clipH),
             cornerRadius = CornerRadius(clipCornerPx, clipCornerPx),
         )
+        if (isMultiSelected && selectionStrokeColor != Color.Unspecified) {
+            drawRoundRect(
+                color = selectionStrokeColor,
+                topLeft = Offset(xStart - 1.5f, clipPadPx - 1.5f),
+                size = Size(blockWidth + 3f, clipH + 3f),
+                cornerRadius = CornerRadius(clipCornerPx + 1.5f, clipCornerPx + 1.5f),
+                style = Stroke(width = 4f),
+            )
+        }
         if (blockWidth > 28f) {
             val maxChars = (blockWidth / 12f).toInt().coerceIn(3, 28)
             val rawText = if (preferSourceText) {

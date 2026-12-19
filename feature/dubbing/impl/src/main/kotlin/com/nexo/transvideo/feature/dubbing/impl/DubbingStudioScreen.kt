@@ -71,6 +71,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.nexo.transvideo.core.media.LiveDubOverlayAudioProcessor
 import com.nexo.transvideo.core.media.LiveDubOverlayClip
+import com.nexo.transvideo.feature.dubbing.impl.studio.RetranslateSelectedDialog
 import com.nexo.transvideo.feature.dubbing.impl.studio.SegmentInspector
 import com.nexo.transvideo.feature.dubbing.impl.studio.StudioToolRail
 import com.nexo.transvideo.feature.dubbing.impl.studio.StudioTopBar
@@ -101,6 +102,7 @@ fun DubbingStudioScreen(
     val haptic = LocalHapticFeedback.current
     var askedNotificationThisSession by remember { mutableStateOf(false) }
     var pendingPipelineEvent by remember { mutableStateOf<DubbingStudioUiEvent?>(null) }
+    var showRetranslateDialog by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -152,6 +154,10 @@ fun DubbingStudioScreen(
     }
 
     BackHandler(onBack = onBack)
+    BackHandler(enabled = state.isMultiSelectMode) {
+        showRetranslateDialog = false
+        viewModel.onEvent(DubbingStudioUiEvent.ClearSegmentMultiSelect)
+    }
 
     val project = state.project
     val activeVideoUri = remember(
@@ -478,6 +484,22 @@ fun DubbingStudioScreen(
                                         onToggleMute = { seg ->
                                             viewModel.onEvent(DubbingStudioUiEvent.ToggleMuteSegment(seg))
                                         },
+                                        onToggleMultiSelect = { seg ->
+                                            viewModel.onEvent(DubbingStudioUiEvent.ToggleSegmentMultiSelect(seg.id))
+                                        },
+                                        onSelectReviewForRetranslate = {
+                                            viewModel.onEvent(DubbingStudioUiEvent.SelectReviewSegmentsForRetranslate)
+                                        },
+                                        onSelectAllForRetranslate = {
+                                            viewModel.onEvent(DubbingStudioUiEvent.SelectAllSegmentsForRetranslate)
+                                        },
+                                        onClearMultiSelect = {
+                                            showRetranslateDialog = false
+                                            viewModel.onEvent(DubbingStudioUiEvent.ClearSegmentMultiSelect)
+                                        },
+                                        onRequestRetranslateSelected = {
+                                            showRetranslateDialog = true
+                                        },
                                     )
                                 }
 
@@ -537,6 +559,10 @@ fun DubbingStudioScreen(
                                     onZoomChange = { factor -> viewModel.onEvent(DubbingStudioUiEvent.ChangeZoom(factor)) },
                                     onClearSubtitleLane = { lane ->
                                         viewModel.onEvent(DubbingStudioUiEvent.ClearSubtitleLane(lane))
+                                    },
+                                    selectedSegmentIds = state.selectedSegmentIdsForRetranslate,
+                                    onLongPressSegment = { seg ->
+                                        viewModel.onEvent(DubbingStudioUiEvent.ToggleSegmentMultiSelect(seg.id))
                                     },
                                 )
                             }
@@ -640,6 +666,8 @@ fun DubbingStudioScreen(
                         audioConfig = project.audioConfig,
                         installedTtsPackIds = state.installedTtsPackIds,
                         favoriteVoiceIds = state.favoriteVoiceIds,
+                        nanoClonedVoices = state.nanoClonedVoices,
+                        isCloningNanoVoice = state.isCloningNanoVoice,
                         knownSpeakerLabels = project.segments.map { it.speakerLabel }.distinct(),
                         initialProfiles = project.speakerProfiles,
                         initialPronunciationDict = state.pronunciationDict,
@@ -656,6 +684,29 @@ fun DubbingStudioScreen(
                                     speakerId = speakerId,
                                     voiceKey = voiceKey,
                                 )
+                            )
+                        },
+                        onCloneNanoVoice = { audioFilePath, name, gender, selectAsDefault ->
+                            viewModel.onEvent(
+                                DubbingStudioUiEvent.CloneNanoVoice(
+                                    audioFilePath = audioFilePath,
+                                    name = name,
+                                    gender = gender,
+                                    selectAsDefault = selectAsDefault,
+                                )
+                            )
+                        },
+                        onRenameNanoClonedVoice = { voiceId, newName ->
+                            viewModel.onEvent(
+                                DubbingStudioUiEvent.RenameNanoClonedVoice(
+                                    voiceId = voiceId,
+                                    newName = newName,
+                                )
+                            )
+                        },
+                        onDeleteNanoClonedVoice = { voiceId ->
+                            viewModel.onEvent(
+                                DubbingStudioUiEvent.DeleteNanoClonedVoice(voiceId = voiceId)
                             )
                         },
                         onUpdateVoiceTuning = { tuning ->
@@ -707,6 +758,23 @@ fun DubbingStudioScreen(
                         onShareVideo = { viewModel.onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
                         onShareSrt = { viewModel.onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
                         onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
+                    )
+                }
+                if (showRetranslateDialog && state.isMultiSelectMode) {
+                    RetranslateSelectedDialog(
+                        selectedCount = state.selectedSegmentIdsForRetranslate.size,
+                        activeProvider = state.activeTranslationProvider,
+                        hasGeminiApiKey = state.hasGeminiApiKey,
+                        onDismiss = { showRetranslateDialog = false },
+                        onConfirm = { providerOverride, customNote ->
+                            showRetranslateDialog = false
+                            launchWithNotificationPrompt(
+                                DubbingStudioUiEvent.RetranslateSelectedSegments(
+                                    providerOverride = providerOverride,
+                                    customInstruction = customNote,
+                                )
+                            )
+                        },
                     )
                 }
             }

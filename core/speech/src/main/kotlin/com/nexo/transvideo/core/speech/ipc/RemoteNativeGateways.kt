@@ -1,7 +1,9 @@
 package com.nexo.transvideo.core.speech.ipc
 
+import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
 import com.nexo.transvideo.core.model.HardwareCapability
 import com.nexo.transvideo.core.speech.HardwareProbeGateway
+import com.nexo.transvideo.core.speech.NanoVoiceCloneRequest
 import com.nexo.transvideo.core.speech.NativeLlmTranslationGateway
 import com.nexo.transvideo.core.speech.NativeTranslateRequest
 import com.nexo.transvideo.core.speech.RecognizedSpeechSegment
@@ -147,6 +149,7 @@ class RemoteTtsEngine(
                 speakerId = request.speakerId,
                 voiceKey = request.voiceKey,
                 referenceAudioPath = request.referenceAudioPath,
+                cloningDir = request.cloningDir,
                 numThreads = request.numThreads,
                 useGpu = request.useGpu,
             ),
@@ -163,6 +166,39 @@ class RemoteTtsEngine(
                     sampleRate = dto.sampleRate,
                     durationMs = dto.durationMs,
                     activeBackend = dto.activeBackend,
+                )
+            }
+        } finally {
+            activeRequestId.set(-1L)
+        }
+    }
+
+    override suspend fun enrollNanoClonedVoice(request: NanoVoiceCloneRequest): Result<ClonedNanoVoiceInfo> {
+        val payload = workerJson.encodeToString(
+            WorkerEnrollNanoVoicePayload.serializer(),
+            WorkerEnrollNanoVoicePayload(
+                modelDir = request.modelDir,
+                audioFilePath = request.audioFilePath,
+                voiceName = request.voiceName,
+                gender = request.gender,
+                cloningDir = request.cloningDir,
+                numThreads = request.numThreads,
+                denoise = request.denoise,
+            ),
+        )
+        return try {
+            client.execute(
+                command = NativeWorkerProtocol.MSG_ENROLL_NANO_VOICE,
+                payloadJson = payload,
+                onRequestIdAssigned = { activeRequestId.set(it) },
+            ).mapCatching { raw ->
+                val dto = workerJson.decodeFromString(WorkerEnrollNanoVoiceResult.serializer(), raw)
+                ClonedNanoVoiceInfo(
+                    id = dto.id,
+                    name = dto.name,
+                    gender = dto.gender,
+                    description = dto.description,
+                    createdAtEpochMs = dto.createdAtEpochMs,
                 )
             }
         } finally {

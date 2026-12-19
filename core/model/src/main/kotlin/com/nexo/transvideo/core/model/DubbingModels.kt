@@ -10,6 +10,18 @@ enum class TtsEngineKind(val nativeId: Int, val displayName: String) {
 }
 
 @Serializable
+data class ClonedNanoVoiceInfo(
+    val id: String,
+    val name: String,
+    val gender: String = "Đa dạng",
+    val description: String = "",
+    val createdAtEpochMs: Long = 0L,
+) {
+    val voiceKey: String
+        get() = "clone:$id"
+}
+
+@Serializable
 enum class DurationFitStatus {
     FITS,
     TIGHT,

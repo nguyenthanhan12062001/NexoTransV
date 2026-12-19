@@ -1,9 +1,11 @@
 package com.nexo.transvideo.feature.dubbing.impl.studio
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,9 +31,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MergeType
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -62,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -69,6 +76,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -110,6 +118,11 @@ internal fun SegmentInspector(
     onMergeWithNext: (DubSegment) -> Unit,
     onToggleMute: (DubSegment) -> Unit,
     modifier: Modifier = Modifier,
+    onToggleMultiSelect: (DubSegment) -> Unit = {},
+    onSelectReviewForRetranslate: () -> Unit = {},
+    onSelectAllForRetranslate: () -> Unit = {},
+    onClearMultiSelect: () -> Unit = {},
+    onRequestRetranslateSelected: () -> Unit = {},
 ) {
     NexoCard(
         contentPadding = PaddingValues(10.dp),
@@ -117,44 +130,159 @@ internal fun SegmentInspector(
             .width(292.dp)
             .fillMaxHeight(),
     ) {
-        when {
-            project.segments.isEmpty() -> {
-                EmptyInspectorState(
-                    lastError = project.lastError,
+        Column(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (state.isMultiSelectMode && project.segments.isNotEmpty()) {
+                MultiSelectActionBar(
+                    selectedCount = state.selectedSegmentIdsForRetranslate.size,
+                    reviewCount = project.segments.count { it.needsReview },
                     isBusy = state.progress != null,
-                    autoTranslateAfterExtract = project.audioConfig.autoTranslateAfterExtract,
-                    onToggleAutoTranslate = onToggleAutoTranslate,
-                    onAnalyze = onAnalyze,
+                    onSelectReview = onSelectReviewForRetranslate,
+                    onSelectAll = onSelectAllForRetranslate,
+                    onClear = onClearMultiSelect,
+                    onRetranslate = onRequestRetranslateSelected,
                 )
             }
-            state.inspectorTab == InspectorTab.ALL_SEGMENTS -> {
-                AllSegmentsList(
-                    segments = project.segments,
-                    selectedSegmentId = state.selectedSegmentId,
-                    playheadMs = state.playheadMs,
-                    onSelectSegment = onSelectSegment,
-                )
-            }
-            else -> {
-                val active = state.activePlayheadSegment ?: project.segments.first()
-                val segIdx = project.segments.indexOfFirst { it.id == active.id }
-                val canMerge = segIdx in 0 until project.segments.lastIndex
-                key(active.id) {
-                    SelectedSegmentDetail(
-                        segment = active,
-                        project = project,
-                        compact = compact,
-                        canMergeWithNext = canMerge,
-                        isAuditioning = state.isAuditioning,
-                        onOpenEditSheet = { onOpenEditSheet(active) },
-                        onSaveInlineEdit = { newText -> onSaveInlineEdit(active, newText) },
-                        onUpdateSpeaker = { label -> onUpdateSpeaker(active, label) },
-                        onSetSpeed = { speed -> onSetSegmentSpeed(active, speed) },
-                        onAudition = { onAudition(active) },
-                        onMergeWithNext = { onMergeWithNext(active) },
-                        onToggleMute = { onToggleMute(active) },
-                    )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                when {
+                    project.segments.isEmpty() -> {
+                        EmptyInspectorState(
+                            lastError = project.lastError,
+                            isBusy = state.progress != null,
+                            autoTranslateAfterExtract = project.audioConfig.autoTranslateAfterExtract,
+                            onToggleAutoTranslate = onToggleAutoTranslate,
+                            onAnalyze = onAnalyze,
+                        )
+                    }
+                    state.inspectorTab == InspectorTab.ALL_SEGMENTS -> {
+                        AllSegmentsList(
+                            segments = project.segments,
+                            selectedSegmentId = state.selectedSegmentId,
+                            selectedSegmentIdsForRetranslate = state.selectedSegmentIdsForRetranslate,
+                            playheadMs = state.playheadMs,
+                            onSelectSegment = onSelectSegment,
+                            onToggleMultiSelect = onToggleMultiSelect,
+                        )
+                    }
+                    else -> {
+                        val active = state.activePlayheadSegment ?: project.segments.first()
+                        val segIdx = project.segments.indexOfFirst { it.id == active.id }
+                        val canMerge = segIdx in 0 until project.segments.lastIndex
+                        key(active.id) {
+                            SelectedSegmentDetail(
+                                segment = active,
+                                project = project,
+                                nanoClonedVoices = state.nanoClonedVoices,
+                                compact = compact,
+                                canMergeWithNext = canMerge,
+                                isAuditioning = state.isAuditioning,
+                                onOpenEditSheet = { onOpenEditSheet(active) },
+                                onSaveInlineEdit = { newText -> onSaveInlineEdit(active, newText) },
+                                onUpdateSpeaker = { label -> onUpdateSpeaker(active, label) },
+                                onSetSpeed = { speed -> onSetSegmentSpeed(active, speed) },
+                                onAudition = { onAudition(active) },
+                                onMergeWithNext = { onMergeWithNext(active) },
+                                onToggleMute = { onToggleMute(active) },
+                            )
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiSelectActionBar(
+    selectedCount: Int,
+    reviewCount: Int,
+    isBusy: Boolean,
+    onSelectReview: () -> Unit,
+    onSelectAll: () -> Unit,
+    onClear: () -> Unit,
+    onRetranslate: () -> Unit,
+) {
+    Surface(
+        shape = NexoShapes.Control,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("inspector_multiselect_bar"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.dubbing_select_count_label, selectedCount),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.testTag("inspector_multiselect_count"),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (reviewCount > 0) {
+                        TextButton(
+                            onClick = onSelectReview,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.testTag("inspector_multiselect_review_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.dubbing_select_review_short),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = onSelectAll,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.testTag("inspector_multiselect_all_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dubbing_select_all_short),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    IconButton(
+                        onClick = onClear,
+                        modifier = Modifier.testTag("inspector_multiselect_clear_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.dubbing_select_clear_cd),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            NexoPrimaryFillButton(
+                onClick = onRetranslate,
+                enabled = !isBusy && selectedCount > 0,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("inspector_retranslate_selected_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Translate,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.dubbing_select_retranslate_cta, selectedCount))
             }
         }
     }
@@ -224,6 +352,7 @@ private fun EmptyInspectorState(
 private fun SelectedSegmentDetail(
     segment: DubSegment,
     project: DubbingProject,
+    nanoClonedVoices: List<com.nexo.transvideo.core.model.ClonedNanoVoiceInfo>,
     compact: Boolean,
     canMergeWithNext: Boolean,
     isAuditioning: Boolean,
@@ -293,8 +422,14 @@ private fun SelectedSegmentDetail(
     val effectivePackId = activeProfile?.ttsPackId ?: project.audioConfig.ttsPackId
     val effectiveVoiceId = activeProfile?.speakerId ?: project.audioConfig.speakerId
     val effectiveVoiceKey = activeProfile?.voiceKey ?: project.audioConfig.voiceKey
-    val voiceLabel = remember(effectiveEngine, effectivePackId, effectiveVoiceId, effectiveVoiceKey) {
-        TtsVoiceCatalog.resolveDisplayLabel(effectiveEngine, effectivePackId, effectiveVoiceId, effectiveVoiceKey)
+    val voiceLabel = remember(effectiveEngine, effectivePackId, effectiveVoiceId, effectiveVoiceKey, nanoClonedVoices) {
+        TtsVoiceCatalog.resolveDisplayLabel(
+            engineKind = effectiveEngine,
+            packId = effectivePackId,
+            speakerId = effectiveVoiceId,
+            voiceKey = effectiveVoiceKey,
+            clonedNanoVoices = nanoClonedVoices,
+        )
     }
 
     Column(
@@ -670,19 +805,24 @@ private fun SelectedSegmentDetail(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AllSegmentsList(
     segments: List<DubSegment>,
     selectedSegmentId: String?,
+    selectedSegmentIdsForRetranslate: Set<String>,
     playheadMs: Long,
     onSelectSegment: (DubSegment) -> Unit,
+    onToggleMultiSelect: (DubSegment) -> Unit,
 ) {
     val palette = NexoTheme.colors
+    val haptic = LocalHapticFeedback.current
     var reviewOnly by remember { mutableStateOf(false) }
     val reviewCount = remember(segments) { segments.count { it.needsReview } }
     val displayed = remember(segments, reviewOnly) {
         if (reviewOnly) segments.filter { it.needsReview } else segments
     }
+    val inMultiSelectMode = selectedSegmentIdsForRetranslate.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -718,6 +858,16 @@ private fun AllSegmentsList(
             )
         }
 
+        if (!inMultiSelectMode && segments.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.dubbing_select_longpress_hint),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -728,26 +878,63 @@ private fun AllSegmentsList(
             items(displayed, key = { it.id }) { seg ->
                 val visual = resolveSegmentVisualStyle(seg, palette)
                 val isActive = seg.id == selectedSegmentId || playheadMs in seg.startMs..seg.endMs
+                val isMultiSelected = seg.id in selectedSegmentIdsForRetranslate
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(
-                            if (isActive) MaterialTheme.colorScheme.surfaceContainerHigh
-                            else MaterialTheme.colorScheme.surfaceContainer
+                            when {
+                                isMultiSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                isActive -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                else -> MaterialTheme.colorScheme.surfaceContainer
+                            }
                         )
-                        .clickable { onSelectSegment(seg) }
-                        .padding(horizontal = 8.dp),
+                        .then(
+                            if (isMultiSelected) {
+                                Modifier.border(
+                                    width = 1.5.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = RoundedCornerShape(8.dp),
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .combinedClickable(
+                            onClick = {
+                                if (inMultiSelectMode) {
+                                    onToggleMultiSelect(seg)
+                                } else {
+                                    onSelectSegment(seg)
+                                }
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onToggleMultiSelect(seg)
+                            },
+                        )
+                        .padding(horizontal = 8.dp)
+                        .testTag("inspector_segment_row_${seg.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(visual.clipColor),
-                    )
+                    if (inMultiSelectMode) {
+                        Icon(
+                            imageVector = if (isMultiSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                            contentDescription = null,
+                            tint = if (isMultiSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(visual.clipColor),
+                        )
+                    }
                     Text(
                         text = "#${seg.index + 1}",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),

@@ -399,4 +399,51 @@
     <string name="dubbing_msg_imported_sub_cleared">Cleared all imported subtitles.</string>
     <string name="dubbing_msg_imported_sub_prioritized">Selected %1$d imported subtitles as the primary track.</string>
     <string name="dubbing_msg_no_sub_to_continue">No subtitles available to continue.</string>
+
+    <!-- VieNeu-TTS v3 Nano-Only Voice Cloning -->
+    <string name="dubbing_nano_clone_title">Voice Cloning (VieNeu Nano only)</string>
+    <string name="dubbing_nano_clone_desc">Pick a clear 5–15s audio clip. Cloned voices appear directly inside the VieNeu Nano voice list.</string>
+    <string name="dubbing_nano_clone_cta">Clone new voice</string>
+    <string name="dubbing_nano_clone_working">Cloning voice...</string>
+    <string name="dubbing_nano_clone_badge">Clone</string>
+    <string name="dubbing_nano_clone_dialog_title">Name cloned voice (VieNeu Nano)</string>
+    <string name="dubbing_nano_clone_dialog_file">Sample file: %1$s</string>
+    <string name="dubbing_nano_clone_name_label">Voice name</string>
+    <string name="dubbing_nano_clone_name_hint">e.g., My narrator voice</string>
+    <string name="dubbing_nano_clone_gender_label">Gender tag (optional)</string>
+    <string name="dubbing_nano_clone_gender_any">Any</string>
+    <string name="dubbing_nano_clone_confirm">Create cloned voice</string>
+    <string name="dubbing_nano_rename_dialog_title">Rename cloned voice</string>
+    <string name="dubbing_nano_rename_confirm">Save name</string>
+    <string name="dubbing_nano_rename_cd">Rename voice %1$s</string>
+    <string name="dubbing_nano_delete_dialog_title">Delete cloned voice?</string>
+    <string name="dubbing_nano_delete_dialog_desc">Remove \"%1$s\" from the VieNeu Nano voice list?</string>
+    <string name="dubbing_nano_delete_confirm">Delete voice</string>
+    <string name="dubbing_nano_delete_cd">Delete voice %1$s</string>
+    <string name="dubbing_msg_nano_clone_ok">Added cloned voice \"%1$s\" to VieNeu Nano.</string>
+    <string name="dubbing_msg_nano_clone_err">Failed to clone VieNeu Nano voice.</string>
+    <string name="dubbing_msg_nano_clone_audio_err">Could not read selected audio file.</string>
+    <string name="dubbing_msg_nano_rename_ok">Renamed voice to \"%1$s\".</string>
+    <string name="dubbing_msg_nano_rename_err">Failed to rename cloned voice.</string>
+    <string name="dubbing_msg_nano_delete_ok">Cloned voice deleted.</string>
+    <string name="dubbing_msg_nano_delete_err">Failed to delete cloned voice.</string>
+
+    <!-- Long-Press Multi-Select & Selective Re-Translation -->
+    <string name="dubbing_select_count_label">%1$d selected</string>
+    <string name="dubbing_select_review_short">Review</string>
+    <string name="dubbing_select_all_short">All</string>
+    <string name="dubbing_select_clear_cd">Clear selection</string>
+    <string name="dubbing_select_retranslate_cta">Re-translate (%1$d)</string>
+    <string name="dubbing_select_longpress_hint">Long-press a subtitle to multi-select for re-translation</string>
+    <string name="dubbing_retranslate_dialog_title">Re-translate %1$d selected lines</string>
+    <string name="dubbing_retranslate_dialog_desc">Surrounding lines are kept as read-only context to preserve pronouns and narrative flow.</string>
+    <string name="dubbing_retranslate_provider_label">Translation engine</string>
+    <string name="dubbing_retranslate_provider_default">Default</string>
+    <string name="dubbing_retranslate_provider_gemini">Gemini Online</string>
+    <string name="dubbing_retranslate_provider_offline">Offline (GGUF)</string>
+    <string name="dubbing_retranslate_note_label">One-off note for these lines (optional)</string>
+    <string name="dubbing_retranslate_note_hint">e.g. More natural spoken phrasing, keep shorter…</string>
+    <string name="dubbing_retranslate_confirm">Re-translate</string>
+    <string name="dubbing_msg_retranslate_done">Re-translated %1$d selected lines.</string>
+    <string name="dubbing_msg_retranslate_err">Failed to re-translate selected lines.</string>
 </resources>

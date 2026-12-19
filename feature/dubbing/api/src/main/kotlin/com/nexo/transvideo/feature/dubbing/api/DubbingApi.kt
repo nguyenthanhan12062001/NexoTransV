@@ -1,5 +1,6 @@
 package com.nexo.transvideo.feature.dubbing.api
 
+import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
@@ -23,12 +24,30 @@ interface DubbingRepository {
     val projects: StateFlow<List<DubbingProject>>
     val pronunciationDict: StateFlow<List<PronunciationDictEntry>>
         get() = MutableStateFlow(emptyList())
+    val nanoClonedVoices: StateFlow<List<ClonedNanoVoiceInfo>>
+        get() = MutableStateFlow(emptyList())
 
     fun observeProject(projectId: String): Flow<DubbingProject?>
     fun observeProgress(projectId: String): Flow<PipelineProgress?>
     fun observeWaveform(projectId: String): Flow<List<Float>>
 
     suspend fun refreshProjects()
+    suspend fun refreshNanoClonedVoices() = Unit
+
+    suspend fun enrollNanoClonedVoice(
+        audioFilePath: String,
+        name: String,
+        gender: String = "Đa dạng",
+    ): Result<ClonedNanoVoiceInfo> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun renameNanoClonedVoice(
+        voiceId: String,
+        newName: String,
+    ): Result<Unit> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun deleteNanoClonedVoice(
+        voiceId: String,
+    ): Result<Unit> = Result.failure(UnsupportedOperationException("Not implemented"))
 
     suspend fun createProjectFromVideo(
         videoUriString: String,
@@ -128,6 +147,13 @@ interface DubbingRepository {
 
     suspend fun commitPrimarySubtitleLane(
         projectId: String,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun retranslateSegments(
+        projectId: String,
+        segmentIds: Set<String>,
+        providerOverride: com.nexo.transvideo.core.model.TranslationProvider? = null,
+        customInstruction: String? = null,
     ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
 
     suspend fun deleteProject(projectId: String): Result<Unit>

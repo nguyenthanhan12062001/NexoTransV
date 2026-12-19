@@ -14,9 +14,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.speech.TtsVoiceCatalog
 import com.nexo.transvideo.core.speech.TtsVoiceOption
@@ -79,6 +84,11 @@ internal fun VoicePickerSection(
     onToggleFavoriteVoice: ((String) -> Unit)? = null,
     onPreviewVoice: ((TtsVoiceOption) -> Unit)? = null,
     previewingKey: String? = null,
+    nanoClonedVoices: List<ClonedNanoVoiceInfo> = emptyList(),
+    isCloningNanoVoice: Boolean = false,
+    onRequestCloneNanoVoice: (() -> Unit)? = null,
+    onRenameNanoClonedVoice: ((ClonedNanoVoiceInfo) -> Unit)? = null,
+    onDeleteNanoClonedVoice: ((ClonedNanoVoiceInfo) -> Unit)? = null,
     onManageModels: () -> Unit,
     testTagPrefix: String = "voice_picker",
     modifier: Modifier = Modifier,
@@ -119,8 +129,13 @@ internal fun VoicePickerSection(
                         selected = activePackId == packId,
                         onClick = { activePackId = packId },
                         label = {
+                            val cloneCount = if (packId == TtsVoiceCatalog.PACK_VIENEU_NANO) {
+                                nanoClonedVoices.size
+                            } else {
+                                0
+                            }
                             Text(
-                                text = TtsVoiceCatalog.shortPackLabel(packId),
+                                text = TtsVoiceCatalog.shortPackLabel(packId, cloneCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                             )
@@ -150,7 +165,9 @@ internal fun VoicePickerSection(
                             onClick = {
                                 val fallbackPack = TtsVoiceCatalog.defaultPackForEngine(kind)
                                 activePackId = fallbackPack
-                                TtsVoiceCatalog.voicesForPack(fallbackPack).firstOrNull()?.let(onSelectVoice)
+                                TtsVoiceCatalog.voicesForPack(fallbackPack, nanoClonedVoices)
+                                    .firstOrNull()
+                                    ?.let(onSelectVoice)
                             },
                             label = { Text(kind.displayName, style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.testTag("${testTagPrefix}_fallback_${kind.name.lowercase()}"),
@@ -160,11 +177,86 @@ internal fun VoicePickerSection(
             }
         }
 
-        val allVoices = remember(activePackId) { TtsVoiceCatalog.voicesForPack(activePackId) }
-        val isVieNeu = activePackId == TtsVoiceCatalog.PACK_VIENEU_NANO ||
+        val allVoices = remember(activePackId, nanoClonedVoices) {
+            TtsVoiceCatalog.voicesForPack(activePackId, nanoClonedVoices)
+        }
+        val clonedByVoiceKey = remember(nanoClonedVoices) {
+            nanoClonedVoices.associateBy { it.voiceKey }
+        }
+        val isNano = activePackId == TtsVoiceCatalog.PACK_VIENEU_NANO
+        val isNanoInstalled = TtsVoiceCatalog.PACK_VIENEU_NANO in installedPackIds
+        val isVieNeu = isNano ||
             activePackId == TtsVoiceCatalog.PACK_VIENEU_ONNX ||
             activePackId == TtsVoiceCatalog.PACK_VIENEU_GGUF
         val isVivos = activePackId == TtsVoiceCatalog.PACK_PIPER_VIVOS
+
+        // Strictly show offline voice cloning controls ONLY when VieNeu-TTS v3 Nano is active.
+        if (isNano && onRequestCloneNanoVoice != null) {
+            NexoCard(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                contentPadding = PaddingValues(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${testTagPrefix}_nano_clone_card"),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.dubbing_nano_clone_title),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.dubbing_nano_clone_desc),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                NexoTonalButton(
+                    onClick = onRequestCloneNanoVoice,
+                    enabled = !isCloningNanoVoice && isNanoInstalled,
+                    shape = NexoShapes.Control,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("${testTagPrefix}_nano_clone_button"),
+                ) {
+                    if (isCloningNanoVoice) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Text(
+                            text = stringResource(R.string.dubbing_nano_clone_working),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.dubbing_nano_clone_cta),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+        }
 
         if (isVivos || isVieNeu) {
             OutlinedTextField(
@@ -325,16 +417,38 @@ internal fun VoicePickerSection(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 val meta = listOf(voice.gender, voice.region).filter { it.isNotBlank() }.joinToString(" · ")
-                                Text(
-                                    text = if (meta.isNotBlank()) "${voice.displayName}  ($meta)" else voice.displayName,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                    ),
-                                    color = if (isSelected) palette.activeChip.content else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = if (meta.isNotBlank()) "${voice.displayName}  ($meta)" else voice.displayName,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        ),
+                                        color = if (isSelected) palette.activeChip.content else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (voice.isCloned) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.dubbing_nano_clone_badge),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                }
                                 if (voice.description.isNotBlank()) {
                                     Text(
                                         text = voice.description,
@@ -352,6 +466,39 @@ internal fun VoicePickerSection(
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp),
                                 )
+                            }
+                            val clonedInfo = if (voice.isCloned) clonedByVoiceKey[voice.voiceKey] else null
+                            if (clonedInfo != null && onRenameNanoClonedVoice != null) {
+                                IconButton(
+                                    onClick = { onRenameNanoClonedVoice(clonedInfo) },
+                                    modifier = Modifier.testTag("${testTagPrefix}_rename_${voice.voiceKey}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = stringResource(
+                                            R.string.dubbing_nano_rename_cd,
+                                            voice.displayName,
+                                        ),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            if (clonedInfo != null && onDeleteNanoClonedVoice != null) {
+                                IconButton(
+                                    onClick = { onDeleteNanoClonedVoice(clonedInfo) },
+                                    modifier = Modifier.testTag("${testTagPrefix}_delete_${voice.voiceKey}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = stringResource(
+                                            R.string.dubbing_nano_delete_cd,
+                                            voice.displayName,
+                                        ),
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                             if (onToggleFavoriteVoice != null) {
                                 IconButton(

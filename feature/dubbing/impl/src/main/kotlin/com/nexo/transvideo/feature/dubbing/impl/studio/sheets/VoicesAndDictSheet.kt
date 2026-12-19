@@ -1,6 +1,8 @@
 package com.nexo.transvideo.feature.dubbing.impl.studio.sheets
 
+import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.common.DictionaryJsonCodec
 import com.nexo.transvideo.core.common.ImportedDictionary
+import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
@@ -61,6 +64,8 @@ import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.feature.dubbing.impl.R
 import com.nexo.transvideo.feature.dubbing.impl.studio.VoicePickerSection
 import com.nexo.transvideo.feature.dubbing.impl.studio.VoiceTuningCard
+import java.io.File
+import java.io.FileOutputStream
 
 private enum class VoicesDictTab {
     DEFAULT_VOICE,
@@ -68,12 +73,21 @@ private enum class VoicesDictTab {
     PRONUNCIATION,
 }
 
+private data class PendingNanoCloneDraft(
+    val tempFilePath: String,
+    val sourceDisplayName: String,
+    val suggestedVoiceName: String,
+    val selectAsDefault: Boolean,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VoicesAndDictSheet(
     audioConfig: DubbingAudioConfig,
     installedTtsPackIds: Set<String>,
     favoriteVoiceIds: Set<String> = emptySet(),
+    nanoClonedVoices: List<ClonedNanoVoiceInfo> = emptyList(),
+    isCloningNanoVoice: Boolean = false,
     knownSpeakerLabels: List<String>,
     initialProfiles: List<SpeakerVoiceProfile>,
     initialPronunciationDict: List<PronunciationDictEntry>,
@@ -81,6 +95,9 @@ internal fun VoicesAndDictSheet(
     onDismiss: () -> Unit,
     onToggleFavoriteVoice: (String) -> Unit = {},
     onSelectDefaultVoice: (packId: String, engineKind: TtsEngineKind, speakerId: Int, voiceKey: String) -> Unit,
+    onCloneNanoVoice: (audioFilePath: String, name: String, gender: String, selectAsDefault: Boolean) -> Unit = { _, _, _, _ -> },
+    onRenameNanoClonedVoice: (voiceId: String, newName: String) -> Unit = { _, _ -> },
+    onDeleteNanoClonedVoice: (voiceId: String) -> Unit = {},
     onUpdateVoiceTuning: (VoiceTuningParams) -> Unit,
     onPreviewVoice: (voice: TtsVoiceOption, sampleText: String, tuning: VoiceTuningParams) -> Unit,
     onPreviewPronunciation: (entry: PronunciationDictEntry, tuning: VoiceTuningParams) -> Unit,
@@ -161,6 +178,35 @@ internal fun VoicesAndDictSheet(
         }.onFailure {
             onShowMessage(R.string.dubbing_msg_dict_err)
         }
+    }
+
+    var cloneSelectAsDefault by remember { mutableStateOf(true) }
+    var pendingNanoClone by remember { mutableStateOf<PendingNanoCloneDraft?>(null) }
+    var renameTarget by remember { mutableStateOf<ClonedNanoVoiceInfo?>(null) }
+    var deleteTarget by remember { mutableStateOf<ClonedNanoVoiceInfo?>(null) }
+
+    val cloneAudioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val copied = copyReferenceAudioToCache(context, uri)
+        if (copied == null) {
+            onShowMessage(R.string.dubbing_msg_nano_clone_audio_err)
+            return@rememberLauncherForActivityResult
+        }
+        val (tempFile, displayName) = copied
+        val suggested = displayName
+            .substringBeforeLast('.')
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .trim()
+            .ifBlank { "Giọng Nano" }
+        pendingNanoClone = PendingNanoCloneDraft(
+            tempFilePath = tempFile.absolutePath,
+            sourceDisplayName = displayName,
+            suggestedVoiceName = suggested,
+            selectAsDefault = cloneSelectAsDefault,
+        )
     }
 
     StudioRightSheet(
@@ -259,6 +305,14 @@ internal fun VoicesAndDictSheet(
                         onPreviewVoice(opt, textToSpeak, draftTuning)
                     },
                     previewingKey = previewingKey,
+                    nanoClonedVoices = nanoClonedVoices,
+                    isCloningNanoVoice = isCloningNanoVoice,
+                    onRequestCloneNanoVoice = {
+                        cloneSelectAsDefault = true
+                        cloneAudioPickerLauncher.launch(arrayOf("audio/*"))
+                    },
+                    onRenameNanoClonedVoice = { voice -> renameTarget = voice },
+                    onDeleteNanoClonedVoice = { voice -> deleteTarget = voice },
                     onManageModels = onManageModels,
                     testTagPrefix = "default_voice",
                 )
@@ -303,7 +357,13 @@ internal fun VoicesAndDictSheet(
                     val effPack = if (hasOverride) profile.ttsPackId ?: audioConfig.ttsPackId else audioConfig.ttsPackId
                     val effSpeakerId = if (hasOverride) profile.speakerId else audioConfig.speakerId
                     val effVoiceKey = if (hasOverride) profile.voiceKey ?: audioConfig.voiceKey else audioConfig.voiceKey
-                    val voiceLabel = TtsVoiceCatalog.resolveDisplayLabel(effEngine, effPack, effSpeakerId, effVoiceKey)
+                    val voiceLabel = TtsVoiceCatalog.resolveDisplayLabel(
+                        engineKind = effEngine,
+                        packId = effPack,
+                        speakerId = effSpeakerId,
+                        voiceKey = effVoiceKey,
+                        clonedNanoVoices = nanoClonedVoices,
+                    )
                     val isExpanded = expandedSpeakerLabel == profile.speakerLabel
 
                     NexoCard(
@@ -366,6 +426,14 @@ internal fun VoicesAndDictSheet(
                                     onPreviewVoice(opt, textToSpeak, draftTuning)
                                 },
                                 previewingKey = previewingKey,
+                                nanoClonedVoices = nanoClonedVoices,
+                                isCloningNanoVoice = isCloningNanoVoice,
+                                onRequestCloneNanoVoice = {
+                                    cloneSelectAsDefault = false
+                                    cloneAudioPickerLauncher.launch(arrayOf("audio/*"))
+                                },
+                                onRenameNanoClonedVoice = { voice -> renameTarget = voice },
+                                onDeleteNanoClonedVoice = { voice -> deleteTarget = voice },
                                 onManageModels = onManageModels,
                                 testTagPrefix = "spk_voice_${profile.speakerLabel}",
                             )
@@ -572,7 +640,200 @@ internal fun VoicesAndDictSheet(
             },
         )
     }
+
+    pendingNanoClone?.let { draft ->
+        var voiceName by remember(draft.tempFilePath) { mutableStateOf(draft.suggestedVoiceName) }
+        var selectedGender by remember(draft.tempFilePath) { mutableStateOf("Đa dạng") }
+        AlertDialog(
+            onDismissRequest = {
+                runCatching { File(draft.tempFilePath).delete() }
+                pendingNanoClone = null
+            },
+            modifier = Modifier.testTag("nano_clone_dialog"),
+            title = { Text(stringResource(R.string.dubbing_nano_clone_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.dubbing_nano_clone_dialog_file, draft.sourceDisplayName),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    OutlinedTextField(
+                        value = voiceName,
+                        onValueChange = { voiceName = it },
+                        label = { Text(stringResource(R.string.dubbing_nano_clone_name_label)) },
+                        placeholder = { Text(stringResource(R.string.dubbing_nano_clone_name_hint)) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("nano_clone_name_input"),
+                    )
+                    Text(
+                        text = stringResource(R.string.dubbing_nano_clone_gender_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(
+                            "Đa dạng" to R.string.dubbing_nano_clone_gender_any,
+                            "Nữ" to R.string.dubbing_voice_filter_female,
+                            "Nam" to R.string.dubbing_voice_filter_male,
+                        ).forEach { (value, labelRes) ->
+                            FilterChip(
+                                selected = selectedGender == value,
+                                onClick = { selectedGender = value },
+                                label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = voiceName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            pendingNanoClone = null
+                            onCloneNanoVoice(draft.tempFilePath, trimmed, selectedGender, draft.selectAsDefault)
+                        }
+                    },
+                    enabled = voiceName.isNotBlank(),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("nano_clone_confirm_button"),
+                ) {
+                    Text(stringResource(R.string.dubbing_nano_clone_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        runCatching { File(draft.tempFilePath).delete() }
+                        pendingNanoClone = null
+                    },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text(stringResource(R.string.dubbing_cancel))
+                }
+            },
+        )
+    }
+
+    renameTarget?.let { target ->
+        var draftNewName by remember(target.id) { mutableStateOf(target.name) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            modifier = Modifier.testTag("nano_rename_dialog"),
+            title = { Text(stringResource(R.string.dubbing_nano_rename_dialog_title)) },
+            text = {
+                OutlinedTextField(
+                    value = draftNewName,
+                    onValueChange = { draftNewName = it },
+                    label = { Text(stringResource(R.string.dubbing_nano_clone_name_label)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("nano_rename_name_input"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = draftNewName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            renameTarget = null
+                            onRenameNanoClonedVoice(target.id, trimmed)
+                        }
+                    },
+                    enabled = draftNewName.isNotBlank(),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("nano_rename_confirm_button"),
+                ) {
+                    Text(stringResource(R.string.dubbing_nano_rename_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { renameTarget = null },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text(stringResource(R.string.dubbing_cancel))
+                }
+            },
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            modifier = Modifier.testTag("nano_delete_dialog"),
+            title = { Text(stringResource(R.string.dubbing_nano_delete_dialog_title)) },
+            text = {
+                Text(stringResource(R.string.dubbing_nano_delete_dialog_desc, target.name))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteTarget = null
+                        onDeleteNanoClonedVoice(target.id)
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("nano_delete_confirm_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.dubbing_nano_delete_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { deleteTarget = null },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text(stringResource(R.string.dubbing_cancel))
+                }
+            },
+        )
+    }
 }
+
+private fun copyReferenceAudioToCache(context: Context, uri: Uri): Pair<File, String>? {
+    val displayName = queryUriDisplayName(context, uri) ?: "voice_sample.wav"
+    val ext = displayName.substringAfterLast('.', "").lowercase().takeIf { it.length in 2..5 } ?: "wav"
+    val dir = File(context.cacheDir, "clone_import").apply { mkdirs() }
+    val outFile = File(dir, "ref_${System.currentTimeMillis()}.$ext")
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(outFile).use { output ->
+                input.copyTo(output)
+            }
+        } ?: error("Cannot open audio URI")
+        if (outFile.length() <= 0L) {
+            outFile.delete()
+            error("Empty audio file")
+        }
+        outFile to displayName
+    }.getOrNull()
+}
+
+private fun queryUriDisplayName(context: Context, uri: Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0) cursor.getString(idx) else null
+        } else {
+            null
+        }
+    }
+}.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
 
 @Composable
 private fun DictionaryIoRow(

@@ -1,5 +1,6 @@
 package com.nexo.transvideo.core.speech
 
+import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.speech.vieneu.VieNeuVoiceStore
 
@@ -13,13 +14,14 @@ data class TtsVoiceOption(
     val region: String = "",
     val description: String = "",
     val featuredRank: Int? = null,
+    val isCloned: Boolean = false,
 )
 
 /**
  * Unified catalog of selectable Vietnamese voices across all TTS model families:
  * - Piper VITS Vais1000 (`tts-piper-vi-vais1000`): 1 single-speaker voice
  * - Piper VITS VIVOS (`tts-piper-vi-vivos-x-low`): 65 voices (Speaker ID 0–64)
- * - VieNeu-TTS v3 Nano (`tts-vieneu-nano-onnx`): 11 named 24 kHz Flow-Matching presets
+ * - VieNeu-TTS v3 Nano (`tts-vieneu-nano-onnx`): 11 named 24 kHz Flow-Matching presets + Nano-only cloned voices
  * - VieNeu-TTS v3 Turbo (`tts-vieneu-turbo-onnx-fp32` / `tts-vieneu-turbo-48k`): 25 named presets
  */
 object TtsVoiceCatalog {
@@ -28,6 +30,7 @@ object TtsVoiceCatalog {
     const val PACK_VIENEU_NANO = "tts-vieneu-nano-onnx"
     const val PACK_VIENEU_ONNX = "tts-vieneu-turbo-onnx-fp32"
     const val PACK_VIENEU_GGUF = "tts-vieneu-turbo-48k"
+    const val CLONED_VOICE_KEY_PREFIX = "clone:"
 
     @Volatile
     private var cachedVieNeuVoices: List<TtsVoiceOption>? = null
@@ -37,7 +40,28 @@ object TtsVoiceCatalog {
 
     fun favoriteId(packId: String, voiceKey: String): String = "$packId::$voiceKey"
 
-    fun voicesForPack(packId: String): List<TtsVoiceOption> = when (packId) {
+    fun isClonedVoiceKey(voiceKey: String?): Boolean {
+        val k = voiceKey?.trim().orEmpty()
+        return k.startsWith(CLONED_VOICE_KEY_PREFIX) || k.startsWith("clone_")
+    }
+
+    fun clonedNanoVoiceOption(info: ClonedNanoVoiceInfo): TtsVoiceOption =
+        TtsVoiceOption(
+            packId = PACK_VIENEU_NANO,
+            engineKind = TtsEngineKind.VIENEU_NANO,
+            speakerId = 0,
+            voiceKey = info.voiceKey,
+            displayName = info.name,
+            gender = normalizeGenderLabel(info.gender),
+            region = "",
+            description = info.description.ifBlank { "Voice Cloning · VieNeu Nano" },
+            isCloned = true,
+        )
+
+    fun voicesForPack(
+        packId: String,
+        clonedNanoVoices: List<ClonedNanoVoiceInfo> = emptyList(),
+    ): List<TtsVoiceOption> = when (packId) {
         PACK_PIPER_VAIS1000 -> listOf(
             TtsVoiceOption(
                 packId = PACK_PIPER_VAIS1000,
@@ -60,7 +84,11 @@ object TtsVoiceCatalog {
                 description = "Giọng số $id trong bộ 65 giọng Piper VIVOS (16kHz).",
             )
         }
-        PACK_VIENEU_NANO -> loadVieNeuNanoPresets()
+        PACK_VIENEU_NANO -> {
+            // Strictly scope cloned voices to VieNeu-TTS v3 Nano only.
+            val clonedOptions = clonedNanoVoices.map(::clonedNanoVoiceOption)
+            clonedOptions + loadVieNeuNanoPresets()
+        }
         PACK_VIENEU_ONNX, PACK_VIENEU_GGUF -> loadVieNeuPresets().map { preset ->
             preset.copy(packId = packId)
         }
@@ -79,10 +107,10 @@ object TtsVoiceCatalog {
         else -> TtsEngineKind.PIPER
     }
 
-    fun shortPackLabel(packId: String): String = when (packId) {
+    fun shortPackLabel(packId: String, clonedNanoCount: Int = 0): String = when (packId) {
         PACK_PIPER_VAIS1000 -> "Vais1000 (1)"
         PACK_PIPER_VIVOS -> "VIVOS (65)"
-        PACK_VIENEU_NANO -> "VieNeu Nano (11)"
+        PACK_VIENEU_NANO -> if (clonedNanoCount > 0) "VieNeu Nano (11 + $clonedNanoCount)" else "VieNeu Nano (11)"
         PACK_VIENEU_ONNX -> "VieNeu ONNX (25)"
         PACK_VIENEU_GGUF -> "VieNeu GGUF (25)"
         else -> packId
@@ -93,9 +121,10 @@ object TtsVoiceCatalog {
         packId: String?,
         speakerId: Int,
         voiceKey: String?,
+        clonedNanoVoices: List<ClonedNanoVoiceInfo> = emptyList(),
     ): String {
         val effectivePack = packId?.takeIf { it.isNotBlank() } ?: defaultPackForEngine(engineKind)
-        val voices = voicesForPack(effectivePack)
+        val voices = voicesForPack(effectivePack, clonedNanoVoices)
         val match = when {
             !voiceKey.isNullOrBlank() -> voices.firstOrNull { it.voiceKey == voiceKey || it.displayName == voiceKey }
             else -> voices.firstOrNull { it.speakerId == speakerId }

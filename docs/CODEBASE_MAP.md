@@ -1,6 +1,6 @@
 # NexoTransV Codebase Map
 
-> Updated for `v2.0.7` (`versionCode = 18`) / `beta-v2.1.0-beta.8` (`versionCode = 19`) to reflect the full module tree, `:native` IPC architecture, VieNeu v3 Turbo & v3 Nano ONNX runtimes, Favorite Voices, PaddleOCR v4 integration, CapCut-style vertical timeline with subtitle pause & SRT export/import, JSON pronunciation dictionary, model catalog status, and test suites.
+> Updated for `v2.0.8` (`versionCode = 20`) / `beta-v2.1.0-beta.9` (`versionCode = 21`) to reflect the full module tree, `:native` IPC architecture, VieNeu v3 Turbo & v3 Nano ONNX runtimes (incl. Nano-only voice cloning), Online Gemini BYOK translation + style customization + disabled Firebase AI Logic Beta scaffold, long-press selective segment re-translation, Favorite Voices, PaddleOCR v4 integration, CapCut-style vertical timeline with subtitle pause & SRT export/import, JSON pronunciation dictionary, model catalog status, and test suites.
 
 ---
 
@@ -20,8 +20,8 @@
   - `onnxruntime` `v1.17.1` static lib (`arm64-v8a` / `x86_64`) for Direct-ORT Silero VAD, PaddleOCR PP-OCRv4, and VieNeu-TTS v3 Turbo / MOSS 48kHz codec decoder.
   - `llama.cpp` (rev `19cce6919992fdffd92e0ac152caaf1e2b8f254e`) with optional `GGML_VULKAN` (requires host `glslc`, Vulkan-Headers `v1.4.363`, SPIRV-Headers `vulkan-sdk-1.4.341.0`) and `GGML_CPU_KLEIDIAI` on `arm64-v8a`.
 - **App Versioning (`/version.json`):**
-  - `stable`: `2.0.7` (`versionCode = 18`, tag `v2.0.7`, draft)
-  - `beta`: `2.1.0-beta.8` (`versionCode = 19`, `baseStableVersionCode = 18`, tag `beta-v2.1.0-beta.8`, draft)
+  - `stable`: `2.0.8` (`versionCode = 20`, tag `v2.0.8`, draft)
+  - `beta`: `2.1.0-beta.9` (`versionCode = 21`, `baseStableVersionCode = 20`, tag `beta-v2.1.0-beta.9`, draft)
 - **Deferred Roadmap (`/beta.md`):** Hardcoded Vietnamese subtitle **burn-in** onto video frames (`OverlayEffect` re-encode mode).
 - **Testing (JVM-only in container):** JUnit `4.13.2`, `kotlinx-coroutines-test` `1.10.2`, Robolectric `4.16.1` (`@Config(sdk = [36])`), Compose UI Test.
 
@@ -34,9 +34,9 @@
 - `app/src/main/AndroidManifest.xml` — `sensorLandscape`, `FileProvider`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `POST_NOTIFICATIONS`, and `:native` worker service declaration.
 - `res/values-v28/themes.xml` — Sets `windowLayoutInDisplayCutoutMode=shortEdges` for edge-to-edge landscape fullscreen.
 - `NexoTransVApp.kt` — `Application` hosting `AppContainer`.
-- `AppContainer.kt` — Manual DI wiring: `dispatchers`, `applicationScope`, `RemoteNativeWorkerClient`, `RemoteHardwareProbeGateway`, `RemoteVadAsrEngine`, `RemoteLlmTranslationGateway`, `OfflineLlamaTranslationEngine`, `RemoteTtsEngine`, `PaddleOcrSubtitleGateway` (wired as `ocrGateway`), `AndroidMediaProcessor`, `DefaultModelCatalogRepository`, `DataStoreSettingsRepository`, `JsonProjectStorage`, `AndroidPipelineLifecycleNotifier`, `DefaultDubbingRepository` *(`vocalSeparator` and `diarizationGateway` remain unwired/`null`)*.
+- `AppContainer.kt` — Manual DI wiring: `dispatchers`, `applicationScope`, `DataStoreSettingsRepository`, `RemoteNativeWorkerClient`, `RemoteHardwareProbeGateway`, `RemoteVadAsrEngine`, `RemoteLlmTranslationGateway`, `OfflineLlamaTranslationEngine`, `OkHttpGeminiModelCatalogGateway`, `GeminiApiTranslationEngine`, `RoutingTranslationEngine` (wired as `translationEngine`), `RemoteTtsEngine`, `PaddleOcrSubtitleGateway` (wired as `ocrGateway`), `AndroidMediaProcessor`, `DefaultModelCatalogRepository`, `JsonProjectStorage`, `AndroidPipelineLifecycleNotifier`, `DefaultDubbingRepository` *(`vocalSeparator` and `diarizationGateway` remain unwired/`null`)*.
 - `PaddleOcrSubtitleGateway.kt` — Implements `HardcodedSubtitleOcrGateway` using `MediaMetadataRetriever` frame sampling on the bottom subtitle band + `PaddleOcrOnnxEngine`.
-- `MainActivity.kt` — Immersive fullscreen (`WindowCompat.setDecorFitsSystemWindows(window, false)`, `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`, `WindowInsetsControllerCompat` hiding status/nav bars with `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`) + `NexoTransVNavHost` wiring Home / Studio / Models / Settings (passing `modelReadiness` & `onManageModels` to `SettingsScreen`).
+- `MainActivity.kt` — Immersive fullscreen (`WindowCompat.setDecorFitsSystemWindows(window, false)`, `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`, `WindowInsetsControllerCompat` hiding status/nav bars with `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`) + `NexoTransVNavHost` wiring Home / Studio / Models / Settings (passing `modelReadiness`, `onManageModels`, and `geminiModelCatalogGateway` to Settings).
 - `service/DubbingPipelineService.kt` — `foregroundServiceType="dataSync"` service + `PARTIAL_WAKE_LOCK` + `AndroidPipelineLifecycleNotifier` (`nexo_pipeline_result` notification channel with live sentence snippets and `@drawable/ic_stat_nexotransv` small icon).
 - `res/mipmap-*/ic_launcher*.png`, `res/mipmap-anydpi-v26/ic_launcher*.xml`, `res/drawable/ic_launcher_{background,foreground,monochrome}.xml` — Adaptive + 5-density PNG32 launcher icon suite and monochrome themed silhouette.
 - `ui/theme/{Color.kt, Theme.kt, Type.kt}` — Dark + Light Material 3 palettes and bundled `plus_jakarta_sans.ttf` & `jetbrains_mono.ttf`.
@@ -47,8 +47,9 @@
 
 ### `:core:model` (pure Kotlin)
 - `SourceLanguage.kt` — `SourceLanguage` enum (`zh` MVP-ready; `yue`, `en`, `ja`, `ko`, `th` expansion slots) with `code`, `displayNameVi`, `promptLanguageName`; `TargetLanguage.VIETNAMESE`.
-- `DubbingModels.kt` — `TtsEngineKind` (`PIPER`, `VIENEU_TURBO`), `DurationFitStatus`, `SpeakerVoiceProfile` (`ttsPackId`, `voiceKey`), `DubbingGlossaryEntry`, `PronunciationDictEntry` (`id`, `source`, `replacement`, `caseSensitive`), `DubSegment` (`needsReview`, `qualityNote`, `confidence`, `speakerLabel`, `speedOverride`), `DubbingAudioConfig` (`ttsPackId`, `speakerId`, `voiceKey`, `exportSrt`, `exportSrtBilingual`, `enableVocalSeparation`, `enableMultiSpeakerDiarization`, `enableHardcodedSubtitleOcr`), `ProjectStage`, `PipelinePhase`, `ProgressLogItem`, `PipelineProgress`, `DubbingProject`.
+- `DubbingModels.kt` — `TtsEngineKind` (`PIPER`, `VIENEU_TURBO`, `VIENEU_NANO`), `ClonedNanoVoiceInfo` (`id`, `name`, `gender`, `voiceKey = "clone:$id"`), `DurationFitStatus`, `SpeakerVoiceProfile` (`ttsPackId`, `voiceKey`), `DubbingGlossaryEntry`, `PronunciationDictEntry` (`id`, `source`, `replacement`, `caseSensitive`), `DubSegment` (`needsReview`, `qualityNote`, `confidence`, `speakerLabel`, `speedOverride`), `DubbingAudioConfig` (`ttsPackId`, `speakerId`, `voiceKey`, `exportSrt`, `exportSrtBilingual`, `enableVocalSeparation`, `enableMultiSpeakerDiarization`, `enableHardcodedSubtitleOcr`, `autoTranslateAfterExtract`), `SubtitleLane`, `ProjectStage`, `PipelinePhase`, `ProgressLogItem`, `PipelineProgress`, `DubbingProject`.
 - `ModelPackModels.kt` — `ModelCategory`, `ModelFileSpec` (`sha256`, `expectedMinBytes`, `expectedExactBytes`, `extractedMarkerPath`, `extractedRequiredPaths`), `ModelInstallState`, `ModelPack`, `ModelReadiness`, `HardwareCapability`.
+- `TranslationModels.kt` — `TranslationProvider` (`OFFLINE_LLAMA`, `GEMINI_API`, `FIREBASE_AI_LOGIC`), `TranslationStylePreset` (`NATURAL`, `STORYTELLING`, `HISTORICAL`, `DRAMATIC`, `FORMAL`, `CUSTOM`), `OnlineGeminiModelOption`, `OnlineTranslationConfig` (no secrets).
 
 ### `:core:common` (pure Kotlin)
 - `DispatcherProvider.kt` — Coroutine dispatcher abstraction (`DefaultDispatcherProvider`).
@@ -71,54 +72,59 @@
 - `LiveDubOverlayAudioProcessor.kt` — Real-time ExoPlayer preview audio overlay processor.
 
 ### `:core:translate`
-- `TranslationEngine.kt` — `TranslationBatchRequest`, `TranslationEngine`, `OfflineLlamaTranslationEngine` (batches of `10` with cumulative progress, encoded `LineContext` + `__CONCISE__:` prefix, context leak stripping).
+- `TranslationEngine.kt` — `TranslationBatchRequest` (with optional `providerOverride`, `customInstruction`, `surroundingContextBefore`, `surroundingContextAfter`), `TranslationEngine`, `OfflineLlamaTranslationEngine` (batches of `10` with cumulative progress, encoded `LineContext` + `__CONCISE__:` prefix, context leak stripping).
+- `GeminiModelCatalogClient.kt` — `GeminiModelCatalogGateway` & `OkHttpGeminiModelCatalogGateway` (`GET /v1beta/models?pageSize=200` with `x-goog-api-key` header) filtering & ranking free-tier-friendly `generateContent` text models.
+- `GeminiApiTranslationEngine.kt` — Online Gemini REST translation engine (`POST /v1beta/models/{modelId}:generateContent`) with Vietnamese dubbing `systemInstruction`, style presets + custom/one-off instructions, structured JSON `responseSchema`, Gemma compatibility fallback, sliding 4-line context window, missing-ID single retry, and transient backoff.
+- `RoutingTranslationEngine.kt` — Routes translation batches across `OFFLINE_LLAMA`, `GEMINI_API` (optional transient fallback to offline when local GGUF exists), and rejects `FIREBASE_AI_LOGIC` (disabled Beta scaffold).
 
 ### `:core:speech`
 - **Kotlin Contracts & Engines:**
-  - `SpeechContracts.kt` — `HardwareProbeGateway`, `VadAsrEngine`, `NativeLlmTranslationGateway`, `TtsEngine`, `VocalSeparatorGateway`, `SpeakerDiarizationGateway`, `TtsSynthesizeRequest` (with `voiceKey`), `OcrModelPaths`, request/result DTOs.
+  - `SpeechContracts.kt` — `HardwareProbeGateway`, `VadAsrEngine`, `NativeLlmTranslationGateway`, `TtsEngine` (incl. `enrollNanoClonedVoice`), `VocalSeparatorGateway`, `SpeakerDiarizationGateway`, `TtsSynthesizeRequest` (with `voiceKey`, `cloningDir`), `NanoVoiceCloneRequest`, `OcrModelPaths`, request/result DTOs.
   - `NativeHardwareProbeGateway.kt` — Parses `nativeProbeHardwareJson()`.
   - `NativeVadAsrEngine.kt` — Calls `nativeRunVadAsrJson()`.
   - `NativeLlmTranslationGatewayImpl.kt` — Calls `nativeTranslateBatch()` passing canonical `sourceLanguage.code`.
-  - `NativeTtsEngine.kt` — Streams `nativeSynthesizeChunk()` float PCM chunks into a patched 16-bit mono WAV file; also houses `NativeLlamaTranslationGateway`.
+  - `NativeTtsEngine.kt` — Streams `nativeSynthesizeChunk()` float PCM chunks into a patched 16-bit mono WAV file; delegates VieNeu Turbo & VieNeu Nano (incl. `enrollNanoClonedVoice`) to pure-Kotlin ONNX synthesizers; also houses `NativeLlamaTranslationGateway`.
   - `PaddleOcrOnnxEngine.kt` — Pure-Kotlin ONNX Runtime PaddleOCR PP-OCRv4 engine (`DBNet` detection + `CRNN` CTC recognition) + `PaddleOcrHelpers` (CTC greedy decode, connected-component box extraction, frame luminance diff deduplication, cue merging).
-  - `TtsVoiceCatalog.kt` — Unified Vietnamese voice catalog exposing all 3 TTS model families: `tts-piper-vi-vais1000` (1 voice), `tts-piper-vi-vivos-x-low` (65 voices, ID 0–64), and `tts-vieneu-turbo-onnx-fp32` / `tts-vieneu-turbo-48k` (25 named presets via `VieNeuVoiceStore`).
+  - `TtsVoiceCatalog.kt` — Unified Vietnamese voice catalog exposing all TTS model families: `tts-piper-vi-vais1000` (1 voice), `tts-piper-vi-vivos-x-low` (65 voices, ID 0–64), `tts-vieneu-nano-onnx` (11 named 24 kHz Flow-Matching presets + Nano-only cloned voices), and `tts-vieneu-turbo-onnx-fp32` / `tts-vieneu-turbo-48k` (25 named presets via `VieNeuVoiceStore`).
   - `nativebridge/NativeNexoBridge.kt` — Singleton loading `libnexo_tts.so` and declaring all `external fun native*` JNI methods.
 - **Process-Isolated IPC (`ipc/`):**
-  - `NativeWorkerProtocol.kt` — Command/event constants & `@Serializable` payloads (incl. `voiceKey`).
-  - `NativeWorkerService.kt` — Bound service hosted in `android:process=":native"` executing hardware probe, VAD/ASR, translation, and TTS (forwarding `voiceKey` / `presetKey`).
+  - `NativeWorkerProtocol.kt` — Command/event constants & `@Serializable` payloads (incl. `voiceKey`, `cloningDir`, `MSG_ENROLL_NANO_VOICE`).
+  - `NativeWorkerService.kt` — Bound service hosted in `android:process=":native"` executing hardware probe, VAD/ASR, translation, TTS (forwarding `voiceKey` / `cloningDir`), and Nano voice cloning enrollment (`MSG_ENROLL_NANO_VOICE`).
   - `RemoteNativeWorkerClient.kt` — Binder/Messenger client handling auto-rebind, request tracking, cancellation, and crash recovery.
-  - `RemoteNativeGateways.kt` — `RemoteHardwareProbeGateway`, `RemoteVadAsrEngine`, `RemoteLlmTranslationGateway`, `RemoteTtsEngine`.
-- **Pure-Kotlin VieNeu-TTS v3 Turbo ONNX Stack (`vieneu/`, 23 files):**
-  - `VieNeuTurboOnnxEngine.kt`, `VieNeuTurboSynthesizer.kt`, `VieNeuTurboTokenizer.kt`, `VieNeuVoiceStore.kt`, `MossCodecRunner.kt`, `OnnxDenoiserRunner.kt`, `AudioPostProcessor.kt`, `VieNeuAudioDsp.kt`, `VieNeuChunker.kt`, `VieNeuTurboUtils.kt`, `VieNeuTypes.kt`, `NpzArchive.kt`
+  - `RemoteNativeGateways.kt` — `RemoteHardwareProbeGateway`, `RemoteVadAsrEngine`, `RemoteLlmTranslationGateway`, `RemoteTtsEngine` (incl. `enrollNanoClonedVoice`).
+- **Pure-Kotlin VieNeu-TTS v3 Turbo & v3 Nano ONNX Stack (`vieneu/`):**
+  - `VieNeuTurboOnnxEngine.kt`, `VieNeuTurboSynthesizer.kt`, `VieNeuTurboTokenizer.kt`, `VieNeuNanoOnnxEngine.kt`, `VieNeuNanoSynthesizer.kt` (preset + `clone:<id>` synthesis & offline enrollment), `AudioReferenceDecoder.kt` (pure-Kotlin WAV + MediaCodec audio decoder), `VieNeuVoiceStore.kt` (preset loading + Nano clone JSON store/rename/delete), `MossCodecRunner.kt`, `OnnxDenoiserRunner.kt`, `AudioPostProcessor.kt`, `VieNeuAudioDsp.kt`, `VieNeuChunker.kt`, `VieNeuTurboUtils.kt`, `VieNeuTypes.kt`, `NpzArchive.kt`
   - Vietnamese G2P / normalization: `SeaG2pMarkdown.kt`, `SeaG2pPhonemizer.kt`, `SeaG2pPuncNorm.kt`, `SeaViDateTime.kt`, `SeaViMisc.kt`, `SeaViNormalizer.kt`, `SeaViTechnical.kt`, `SeaViUnits.kt`, `SeapPhonemeDict.kt`, `ViNormalizerResources.kt`, `ViNumberWords.kt`.
 - **Native C++/CMake (`src/main/cpp/`):**
   - `CMakeLists.txt` — Fetches/caches deps, pre-caches `sherpa-onnx` sub-deps, patches `ggml-vulkan.cpp`, verifies `sherpa-onnx` `c-api.h` symbols.
   - `include/tts_engine.h`, `src/nexo_tts_jni.cpp`, `src/hardware_probe.cpp`, `src/sherpa_asr_engine.cpp`, `src/llama_translator_engine.cpp`, `src/sherpa_engine.cpp`, `src/vieneu_engine.cpp`, `src/sherpa_diarization_engine.cpp`, `src/sherpa_source_separation_engine.cpp`, `src/tts_unavailable.cpp`.
 
 ### `:feature:models:api` & `:feature:models:impl`
-- `ModelsApi.kt` — `ModelsRoute`, `ResolvedPhase1Models`, `ModelCatalogRepository` (incl. `resolveTtsModels(preferredKind, preferredPackId)` and `resolveOcrModels()`).
+- `ModelsApi.kt` — `ModelsRoute`, `ResolvedPhase1Models`, `ModelCatalogRepository` (incl. `resolvePhase1Models(sourceLanguage, requireOfflineTranslation)`, `resolveTtsModels(preferredKind, preferredPackId)`, and `resolveOcrModels()`).
 - `ModelCatalogDefaults.kt` — Default catalog of 11 model packs (see Section 5).
-- `DefaultModelCatalogRepository.kt` — OkHttp downloader with HTTP Range resume, HTML/JSON error-body rejection, size & optional SHA-256 verification (skipped for VieNeu packs), safe `.tar.bz2` extraction, pack-aware TTS resolution, and OCR model resolution.
+- `DefaultModelCatalogRepository.kt` — OkHttp downloader with HTTP Range resume, HTML/JSON error-body rejection, size & optional SHA-256 verification (skipped for VieNeu packs), safe `.tar.bz2` extraction, optional offline translator resolution when Gemini Online is active, pack-aware TTS resolution, and OCR model resolution.
 - `ModelsViewModel.kt`, `ModelsScreen.kt` — 2-column landscape model manager UI.
 
 ### `:feature:dubbing:api` & `:feature:dubbing:impl`
-- `DubbingApi.kt` — `DubbingHomeRoute`, `DubbingStudioRoute`, `DubbingRepository` (incl. `pronunciationDict`, `updatePronunciationDict`, `exportSrtToDevice`), `PipelineLifecycleNotifier`, `NoOpPipelineLifecycleNotifier`.
+- `DubbingApi.kt` — `DubbingHomeRoute`, `DubbingStudioRoute`, `DubbingRepository` (incl. `retranslateSegments`, `pronunciationDict`, `nanoClonedVoices`, `enrollNanoClonedVoice`, `renameNanoClonedVoice`, `deleteNanoClonedVoice`, `updatePronunciationDict`, `exportSrtToDevice`), `PipelineLifecycleNotifier`, `NoOpPipelineLifecycleNotifier`.
 - `JsonProjectStorage.kt` — Persists project JSON, waveform peaks, ASR/translation checkpoints, and `cache_translations.json` using per-project locks and atomic temp writes.
 - `DefaultDubbingRepository.kt` — Detached `applicationScope` 2-phase orchestrator:
-  - Persists global `nexo_pronunciation_dict.json` and applies pronunciation rules before TTS (without mutating displayed subtitle text).
+  - Persists global `nexo_pronunciation_dict.json` and Nano-only cloned voices in `filesDir/vieneu_nano_clones/` (`enrollNanoClonedVoice` / `renameNanoClonedVoice` / `deleteNanoClonedVoice`); forwards `cloningDir` in preview & Phase 2 TTS calls.
   - Resolves per-speaker & default `ttsPackId` / `voiceKey` (included in TTS cache key).
-  - Phase 1 supports optional `PaddleOcrSubtitleGateway` when `enableHardcodedSubtitleOcr` is enabled; saves companion `.srt` (mono/bilingual) and supports standalone `exportSrtToDevice`.
+  - Phase 1 supports Gemini Online translation without requiring an offline GGUF translator pack, optional `PaddleOcrSubtitleGateway` when `enableHardcodedSubtitleOcr` is enabled; saves companion `.srt` (mono/bilingual) and supports standalone `exportSrtToDevice`.
+  - Supports `retranslateSegments(projectId, segmentIds, providerOverride, customInstruction)` to selectively re-translate only chosen subtitle segments while preserving surrounding segments as read-only context.
   - Phase 2 handles `OVERFLOW` concise rewrite, per-voice rate calibration, TTS caching, `AnchorTimeAligner`, time-stretch, streaming auto-ducking mix, MP4 remux, and `.srt` export.
 - `DubbingHomeViewModel.kt`, `DubbingHomeScreen.kt`, `home/{ProjectCard.kt, PermissionCard.kt}`, `BackgroundPermissionUtils.kt` — Simplified clean Home (brand mark, New Project, Import from Files/SAF, Recent Projects grid, Settings icon, optional permission card; Source Language & Models Hub moved to Settings; `displayCutout` insets).
-- `DubbingStudioViewModel.kt`, `DubbingStudioScreen.kt` — MVI studio state (`StudioSheetTab`: `VOICES_DICT`, `AUDIO_AI`, `SUBTITLES_EXPORT`; `isRailCollapsed`, `installedTtsPackIds`, `ocrModelInstalled`, `pronunciationDict`, `ShareGeneratedSrt` effect), floating rail expand button when collapsed, ExoPlayer live dub overlay preview, `displayCutout` fullscreen insets.
+- `DubbingStudioViewModel.kt`, `DubbingStudioScreen.kt` — MVI studio state (`StudioSheetTab`: `VOICES_DICT`, `AUDIO_AI`, `SUBTITLES_EXPORT`; `selectedSegmentIdsForRetranslate`, `isMultiSelectMode`, `activeTranslationProvider`, `hasGeminiApiKey`, `isRailCollapsed`, `installedTtsPackIds`, `nanoClonedVoices`, `isCloningNanoVoice`, `ocrModelInstalled`, `pronunciationDict`, `ShareGeneratedSrt` effect), `BackHandler` exiting multi-select before closing Studio, floating rail expand button when collapsed, ExoPlayer live dub overlay preview, `displayCutout` fullscreen insets.
 - `studio/StudioTopBar.kt` — Minimal bar: Back · title+meta · compact `MoreVert` menu (re-translate, save/share video, share `.srt`) · 1 primary CTA.
 - `studio/StudioToolRail.kt` — Collapsible left rail (`studio_rail_toggle_button`) with 4 tabs (`Lời thoại`, `Giọng & Từ`, `Âm & AI`, `Phụ đề`).
-- `studio/VoicePickerSection.kt` — 3-model voice picker (installed pack tabs, fallback engine chips, search box, gender/region filters for VieNeu, 0–64 grid for VIVOS, missing-pack Models Hub banner).
+- `studio/VoicePickerSection.kt` — Multi-model voice picker (installed pack tabs, fallback engine chips, search box, gender/region filters for VieNeu, 0–64 grid for VIVOS, VieNeu Nano-only voice cloning card, Clone badge + Rename/Delete actions on cloned Nano voices, missing-pack Models Hub banner).
 - `studio/sheets/StudioRightSheet.kt` — Shared right side sheet container with `displayCutout` padding.
-- `studio/sheets/VoicesAndDictSheet.kt` — Unified 3-tab sheet (`Mặc định`, `Nhân vật`, `Phát âm`) with model-aware `VoiceTuningCard`, cached speaker preview icons, and SAF JSON import/export (`Merge`/`Replace`).
+- `studio/sheets/VoicesAndDictSheet.kt` — Unified 3-tab sheet (`Mặc định`, `Nhân vật`, `Phát âm`) with model-aware `VoiceTuningCard`, SAF `OpenDocument("audio/*")` Nano voice cloning flow + Name/Rename/Delete dialogs, cached speaker preview icons, and SAF JSON import/export (`Merge`/`Replace`).
 - `studio/sheets/SubtitlesExportSheet.kt` — Subtitle lane toggle, companion `.SRT` & bilingual switches, deferred burn-in note (`beta.md`), Save Video, Export `.SRT` Only, Share Video, Share `.SRT`.
-- `studio/SegmentInspector.kt` — Keyed inline segment editor, `TtsVoiceCatalog` voice label resolution, inline expandable speed slider, review filter chips in `AllSegmentsList`, and compact `48.dp` icon action bar (Audition / Merge / Mute).
-- `studio/timeline/MultiTrackTimeline.kt` — Multi-track timeline with tinted lanes, `84.dp` header column with colored indicator stripes & Material icons (`Video`, `Giọng gốc`, `Lồng tiếng`, `Phụ đề`), scrub/zoom, and stronger dividers.
+- `studio/SegmentInspector.kt` — Keyed inline segment editor, `TtsVoiceCatalog` voice label resolution, inline expandable speed slider, review filter chips & `combinedClickable` long-press multi-select with `MultiSelectActionBar` in `AllSegmentsList`, and compact `48.dp` icon action bar (Audition / Merge / Mute).
+- `studio/RetranslateSelectedDialog.kt` — Confirmation dialog for selective re-translation with provider override chips (`Default` / `Gemini Online` / `Offline GGUF`) and optional one-off instruction input.
+- `studio/timeline/MultiTrackTimeline.kt` — CapCut-style vertically scrollable multi-track timeline with pinned clear buttons, `84.dp` header column, long-press clip multi-select + selection outlines, scrub/zoom, and stronger dividers.
 - `studio/{TransportBar.kt, VideoPreviewPane.kt}`, `StudioFormatUtils.kt` — Playback controls and video preview with live subtitle & A/B audio switch.
 - `DubbingDialogs.kt` — `SegmentEditDialog` and focused `AudioSettingsDialog` (audio mixing + GPU Vulkan + PaddleOCR v4 toggle with installed status & download link).
 - `SpeakerGlossaryDialog.kt` — *(Legacy; superseded by `studio/sheets/VoicesAndDictSheet.kt`.)*
@@ -126,9 +132,11 @@
 - `DubbingUiText.kt` — Localized string mappings for errors/phases/languages.
 
 ### `:feature:settings:api` & `:feature:settings:impl`
-- `SettingsApi.kt` — `SettingsRoute`, `ThemeMode`, `AppLanguageMode`, `AppSettings`, `AppAboutInfo`, `SettingsRepository` (incl. `ttsPackId`, `speakerId`, `voiceKey`, `exportSrtBilingual`).
-- `DataStoreSettingsRepository.kt` — DataStore Preferences persistence + cache size/cleanup.
-- `SettingsViewModel.kt`, `SettingsScreen.kt` — Theme, app language, **Models Hub readiness card**, default source language/TTS/speed/GPU/ducking/SRT/bilingual-SRT, permissions, cache cleanup, about info (`Nguyen Thanh An`), `displayCutout` insets.
+- `SettingsApi.kt` — `SettingsRoute`, `ThemeMode`, `AppLanguageMode`, `AppSettings` (incl. `onlineTranslation`, `hasGeminiApiKey`), `AppAboutInfo`, `SettingsRepository` (incl. encrypted Gemini API key & online config/style methods, `ttsPackId`, `speakerId`, `voiceKey`, `exportSrtBilingual`).
+- `AndroidKeystoreSecretCipher.kt` — AES-256-GCM encryption via `AndroidKeyStore` (with app-private fallback in JVM/Robolectric tests) for protecting user Gemini API keys at rest.
+- `DataStoreSettingsRepository.kt` — DataStore Preferences persistence (incl. encrypted `gemini_api_key_enc_v1`, cached Gemini models JSON, style presets & custom instruction) + cache size/cleanup.
+- `OnlineTranslationSettingsCard.kt` — Online Models sub-section UI: default provider selector, Gemini BYOK key input + Save & Load Free Models button + Free-only filter + dynamic `ExposedDropdownMenuBox` model dropdown + style preset `FilterChip`s & custom style note + offline fallback switch + disabled greyed-out Firebase AI Logic `Beta` card.
+- `SettingsViewModel.kt`, `SettingsScreen.kt` — Theme, app language, **grouped Offline & Online Models card**, default source language/TTS/speed/GPU/ducking/SRT/bilingual-SRT, permissions, cache cleanup, about info (`Nguyen Thanh An`), `displayCutout` insets.
 
 ### `/buildSrc` & `/.github/`
 - `buildSrc/src/main/kotlin/com/nexo/transvideo/buildsrc/{VersionManifest.kt, GitVersionValidator.kt, ChangelogGenerator.kt, SimpleJson.kt}` — Gradle versioning & changelog tasks (`validateVersionManifest`, `generateChangelog`).
@@ -146,9 +154,10 @@
 | `MSG_PROBE_HARDWARE` | `1` | Client → `:native` | CPU topology + GGML Vulkan GPU check |
 | `MSG_RUN_VAD_ASR` | `2` | Client → `:native` | Silero VAD + SenseVoice/Paraformer ASR |
 | `MSG_TRANSLATE_BATCH` | `3` | Client → `:native` | Batched GGUF translation (model stays cached across batches) |
-| `MSG_TTS_SYNTHESIZE` | `4` | Client → `:native` | Synthesize single segment to WAV (with `speakerId` / `voiceKey`) |
+| `MSG_TTS_SYNTHESIZE` | `4` | Client → `:native` | Synthesize single segment to WAV (with `speakerId` / `voiceKey` / `cloningDir`) |
 | `MSG_TTS_RELEASE` | `5` | Client → `:native` | Release cached TTS & translator engines |
 | `MSG_CANCEL` | `6` | Client → `:native` | Cancel active request / native abort flag |
+| `MSG_ENROLL_NANO_VOICE` | `7` | Client → `:native` | Offline VieNeu-TTS v3 Nano voice cloning enrollment |
 | `MSG_PROGRESS` | `101` | `:native` → Client | Progress fraction & message |
 | `MSG_RESULT` | `102` | `:native` → Client | JSON-serialized result payload |
 | `MSG_ERROR` | `103` | `:native` → Client | Error message + `isCancelled` flag |
@@ -216,11 +225,11 @@
 - `:core:common` — `AnchorTimeAlignerTest.kt`, `AsrSegmentRefinerTest.kt`, `DictionaryJsonCodecTest.kt`, `MajorUpgradesTest.kt`, `TranslationQualityEvalTest.kt`, `VietnameseTtsNormalizerTest.kt`
 - `:core:media` — `MediaRemuxHelperTest.kt`, `PcmAudioResamplerTest.kt`, `StreamingAudioEngineTest.kt`
 - `:core:speech` — `PaddleOcrAndVoiceCatalogTest.kt`, `RemoteNativeGatewaysTest.kt`, `vieneu/VieNeuTurboComponentsTest.kt`
-- `:core:translate` — `OfflineLlamaTranslationEngineTest.kt`
+- `:core:translate` — `OfflineLlamaTranslationEngineTest.kt`, `GeminiTranslationEngineTest.kt`
 - `:core:ui` — `theme/SegmentVisualStateTest.kt`
 - `:feature:models:impl` — `DefaultModelCatalogRepositoryTest.kt`, `DefaultModelCatalogTtsAndOcrTest.kt`, `ModelsScreenRobolectricTest.kt`
-- `:feature:dubbing:impl` — `AsrPcmSanityTest.kt`, `DefaultDubbingRepositoryBackgroundTest.kt`, `DubbingHomeRobolectricTest.kt`, `DubbingSpeedAndCoverTest.kt`, `DubbingStudioRobolectricTest.kt`
-- `:feature:settings:impl` — `DataStoreSettingsRepositoryTest.kt`, `SettingsScreenRobolectricTest.kt`
+- `:feature:dubbing:impl` — `AsrPcmSanityTest.kt`, `DefaultDubbingRepositoryBackgroundTest.kt`, `DubbingHomeRobolectricTest.kt`, `DubbingSpeedAndCoverTest.kt`, `DubbingStudioRobolectricTest.kt`, `MultiTrackTimelineSubtitleTest.kt`, `NanoVoiceCloningFeatureTest.kt`, `SelectiveRetranslateTest.kt`, `SubtitleWorkflowRepositoryTest.kt`, `VoiceFavoritesTest.kt`
+- `:feature:settings:impl` — `DataStoreSettingsRepositoryTest.kt`, `OnlineTranslationSettingsTest.kt`, `SettingsScreenRobolectricTest.kt`
 
 ---
 

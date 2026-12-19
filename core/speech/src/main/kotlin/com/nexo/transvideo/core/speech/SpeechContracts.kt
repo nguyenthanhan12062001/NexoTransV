@@ -1,5 +1,6 @@
 package com.nexo.transvideo.core.speech
 
+import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
 import com.nexo.transvideo.core.model.HardwareCapability
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
@@ -51,8 +52,19 @@ data class TtsSynthesizeRequest(
     val speakerId: Int = 0,
     val voiceKey: String = "",
     val referenceAudioPath: String = "",
+    val cloningDir: String = "",
     val numThreads: Int = 4,
     val useGpu: Boolean = true,
+)
+
+data class NanoVoiceCloneRequest(
+    val modelDir: String,
+    val audioFilePath: String,
+    val voiceName: String,
+    val gender: String = "Đa dạng",
+    val cloningDir: String,
+    val numThreads: Int = 4,
+    val denoise: Boolean = true,
 )
 
 data class OcrModelPaths(
@@ -88,6 +100,8 @@ interface VadAsrEngine {
 
 interface TtsEngine {
     suspend fun synthesizeToWave(request: TtsSynthesizeRequest): Result<TtsSynthesisResult>
+    suspend fun enrollNanoClonedVoice(request: NanoVoiceCloneRequest): Result<ClonedNanoVoiceInfo> =
+        Result.failure(UnsupportedOperationException("VieNeu Nano voice cloning không khả dụng."))
     fun cancel()
     fun release()
 }

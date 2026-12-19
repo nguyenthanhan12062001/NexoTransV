@@ -399,4 +399,51 @@
     <string name="dubbing_msg_imported_sub_cleared">Đã xóa toàn bộ phụ đề đã nhập.</string>
     <string name="dubbing_msg_imported_sub_prioritized">Đã chọn %1$d câu phụ đề nhập làm phụ đề chính.</string>
     <string name="dubbing_msg_no_sub_to_continue">Chưa có dòng phụ đề nào để tiếp tục.</string>
+
+    <!-- VieNeu-TTS v3 Nano-Only Voice Cloning -->
+    <string name="dubbing_nano_clone_title">Nhân bản giọng (Chỉ VieNeu Nano)</string>
+    <string name="dubbing_nano_clone_desc">Chọn tệp âm thanh 5–15 giây rõ lời. Giọng sau khi clone sẽ nằm ngay trong danh sách VieNeu Nano.</string>
+    <string name="dubbing_nano_clone_cta">Clone giọng mới</string>
+    <string name="dubbing_nano_clone_working">Đang nhân bản giọng...</string>
+    <string name="dubbing_nano_clone_badge">Clone</string>
+    <string name="dubbing_nano_clone_dialog_title">Đặt tên giọng nhân bản (VieNeu Nano)</string>
+    <string name="dubbing_nano_clone_dialog_file">Tệp mẫu: %1$s</string>
+    <string name="dubbing_nano_clone_name_label">Tên giọng đọc</string>
+    <string name="dubbing_nano_clone_name_hint">VD: Giọng dẫn truyện của tôi</string>
+    <string name="dubbing_nano_clone_gender_label">Phân loại giới tính (tuỳ chọn)</string>
+    <string name="dubbing_nano_clone_gender_any">Đa dạng</string>
+    <string name="dubbing_nano_clone_confirm">Tạo giọng clone</string>
+    <string name="dubbing_nano_rename_dialog_title">Đổi tên giọng nhân bản</string>
+    <string name="dubbing_nano_rename_confirm">Lưu tên mới</string>
+    <string name="dubbing_nano_rename_cd">Đổi tên giọng %1$s</string>
+    <string name="dubbing_nano_delete_dialog_title">Xóa giọng nhân bản?</string>
+    <string name="dubbing_nano_delete_dialog_desc">Bạn có chắc muốn xóa giọng \"%1$s\" khỏi danh sách VieNeu Nano không?</string>
+    <string name="dubbing_nano_delete_confirm">Xóa giọng</string>
+    <string name="dubbing_nano_delete_cd">Xóa giọng %1$s</string>
+    <string name="dubbing_msg_nano_clone_ok">Đã tạo giọng \"%1$s\" trong danh sách VieNeu Nano.</string>
+    <string name="dubbing_msg_nano_clone_err">Không thể nhân bản giọng VieNeu Nano.</string>
+    <string name="dubbing_msg_nano_clone_audio_err">Không thể đọc tệp âm thanh đã chọn.</string>
+    <string name="dubbing_msg_nano_rename_ok">Đã đổi tên giọng thành \"%1$s\".</string>
+    <string name="dubbing_msg_nano_rename_err">Không thể đổi tên giọng nhân bản.</string>
+    <string name="dubbing_msg_nano_delete_ok">Đã xóa giọng nhân bản.</string>
+    <string name="dubbing_msg_nano_delete_err">Không thể xóa giọng nhân bản.</string>
+
+    <!-- Long-Press Multi-Select & Selective Re-Translation -->
+    <string name="dubbing_select_count_label">Đã chọn %1$d câu</string>
+    <string name="dubbing_select_review_short">Cần rà</string>
+    <string name="dubbing_select_all_short">Tất cả</string>
+    <string name="dubbing_select_clear_cd">Bỏ chọn tất cả</string>
+    <string name="dubbing_select_retranslate_cta">Dịch lại (%1$d)</string>
+    <string name="dubbing_select_longpress_hint">Nhấn giữ câu phụ đề để chọn nhiều câu dịch lại</string>
+    <string name="dubbing_retranslate_dialog_title">Dịch lại %1$d câu đã chọn</string>
+    <string name="dubbing_retranslate_dialog_desc">Các câu xung quanh được giữ nguyên làm ngữ cảnh để bảo toàn xưng hô và mạch thoại.</string>
+    <string name="dubbing_retranslate_provider_label">Nguồn dịch</string>
+    <string name="dubbing_retranslate_provider_default">Theo cài đặt</string>
+    <string name="dubbing_retranslate_provider_gemini">Gemini Online</string>
+    <string name="dubbing_retranslate_provider_offline">Offline (GGUF)</string>
+    <string name="dubbing_retranslate_note_label">Ghi chú cho đợt dịch này (tùy chọn)</string>
+    <string name="dubbing_retranslate_note_hint">VD: Xưng anh - em, ngắn gọn và tự nhiên hơn…</string>
+    <string name="dubbing_retranslate_confirm">Dịch lại ngay</string>
+    <string name="dubbing_msg_retranslate_done">Đã dịch lại %1$d câu phụ đề đã chọn.</string>
+    <string name="dubbing_msg_retranslate_err">Không thể dịch lại các câu đã chọn.</string>
 </resources>

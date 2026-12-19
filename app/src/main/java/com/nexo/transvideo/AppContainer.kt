@@ -15,8 +15,14 @@ import com.nexo.transvideo.core.speech.ipc.RemoteLlmTranslationGateway
 import com.nexo.transvideo.core.speech.ipc.RemoteNativeWorkerClient
 import com.nexo.transvideo.core.speech.ipc.RemoteTtsEngine
 import com.nexo.transvideo.core.speech.ipc.RemoteVadAsrEngine
+import com.nexo.transvideo.core.translate.GeminiApiTranslationEngine
+import com.nexo.transvideo.core.translate.GeminiModelCatalogGateway
+import com.nexo.transvideo.core.translate.GeminiRuntimeConfig
 import com.nexo.transvideo.core.translate.OfflineLlamaTranslationEngine
+import com.nexo.transvideo.core.translate.OkHttpGeminiModelCatalogGateway
+import com.nexo.transvideo.core.translate.RoutingTranslationEngine
 import com.nexo.transvideo.core.translate.TranslationEngine
+import com.nexo.transvideo.core.translate.TranslationRoutingDecision
 import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
 import com.nexo.transvideo.feature.dubbing.api.PipelineLifecycleNotifier
 import com.nexo.transvideo.feature.dubbing.impl.DefaultDubbingRepository
@@ -37,11 +43,46 @@ class AppContainer(context: Context) {
     val dispatchers: DispatcherProvider = DefaultDispatcherProvider()
     val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.io)
 
+    val settingsRepository: SettingsRepository = DataStoreSettingsRepository(
+        context = appContext,
+        dispatchers = dispatchers,
+        scope = applicationScope,
+    )
+
     val nativeWorkerClient: NativeWorkerClient = RemoteNativeWorkerClient(appContext)
     val hardwareProbe: HardwareProbeGateway = RemoteHardwareProbeGateway(nativeWorkerClient)
     val vadAsrEngine: VadAsrEngine = RemoteVadAsrEngine(nativeWorkerClient)
     val llmGateway: NativeLlmTranslationGateway = RemoteLlmTranslationGateway(nativeWorkerClient)
-    val translationEngine: TranslationEngine = OfflineLlamaTranslationEngine(llmGateway, dispatchers)
+
+    val geminiModelCatalogGateway: GeminiModelCatalogGateway = OkHttpGeminiModelCatalogGateway(
+        dispatchers = dispatchers,
+    )
+
+    private val offlineTranslationEngine: TranslationEngine = OfflineLlamaTranslationEngine(llmGateway, dispatchers)
+    private val geminiTranslationEngine: TranslationEngine = GeminiApiTranslationEngine(
+        configProvider = {
+            val online = settingsRepository.settings.value.onlineTranslation
+            GeminiRuntimeConfig(
+                apiKey = settingsRepository.getGeminiApiKey(),
+                modelId = online.geminiModelId,
+                stylePreset = online.stylePreset,
+                customStyleInstruction = online.customStyleInstruction,
+            )
+        },
+        dispatchers = dispatchers,
+    )
+    val translationEngine: TranslationEngine = RoutingTranslationEngine(
+        offlineEngine = offlineTranslationEngine,
+        geminiEngine = geminiTranslationEngine,
+        routingConfigProvider = {
+            val online = settingsRepository.settings.value.onlineTranslation
+            TranslationRoutingDecision(
+                provider = online.provider,
+                fallbackToOfflineOnError = online.fallbackToOfflineOnError,
+            )
+        },
+    )
+
     val ttsEngine: TtsEngine = RemoteTtsEngine(nativeWorkerClient)
     val mediaProcessor: MediaProcessor = AndroidMediaProcessor(appContext, dispatchers)
 
@@ -49,12 +90,6 @@ class AppContainer(context: Context) {
         context = appContext,
         hardwareProbe = hardwareProbe,
         dispatchers = dispatchers,
-    )
-
-    val settingsRepository: SettingsRepository = DataStoreSettingsRepository(
-        context = appContext,
-        dispatchers = dispatchers,
-        scope = applicationScope,
     )
 
     val aboutInfo: AppAboutInfo = AppAboutInfo(

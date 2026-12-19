@@ -3,25 +3,48 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.7",
-    "versionCode": 18,
+    "versionName": "2.0.8",
+    "versionCode": 20,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "v2.0.7",
+    "tag": "v2.0.8",
     "commitSha": "",
-    "releaseNotes": "v2.0.7: added Favorite Voices pinning & filter, VieNeu-TTS v3 Nano 24kHz Flow-Matching ONNX support with 11 presets and model download pack, and CapCut-style vertical timeline with subtitle pause gate, SRT export/import, pinned per-lane Delete-All buttons, and imported-subtitle priority."
+    "releaseNotes": "v2.0.8: added VieNeu-TTS v3 Nano-only offline voice cloning (enroll, rename, delete), Online Gemini API (BYOK) subtitle translation with encrypted key storage, dynamic free model dropdown, translation style customization, grouped Offline/Online Models settings with disabled Firebase AI Logic Beta scaffold, and long-press multi-select selective re-translation."
   },
   "beta": {
-    "versionName": "2.1.0-beta.8",
-    "versionCode": 19,
-    "baseStableVersionCode": 18,
+    "versionName": "2.1.0-beta.9",
+    "versionCode": 21,
+    "baseStableVersionCode": 20,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "beta-v2.1.0-beta.8",
+    "tag": "beta-v2.1.0-beta.9",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.8 aligned with v2.0.7 Favorite Voices, VieNeu-TTS v3 Nano 24kHz ONNX, and CapCut-style vertical timeline with subtitle pause & SRT export/import."
+    "releaseNotes": "Beta v2.1.0-beta.9 aligned with v2.0.8 VieNeu Nano voice cloning, Online Gemini BYOK translation with style presets, grouped Offline/Online Settings (incl. disabled Firebase AI Logic Beta scaffold), and long-press selective subtitle re-translation."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.8",
+      "versionCode": 20,
+      "date": "2026-12-19",
+      "tag": "v2.0.8",
+      "notes": [
+        "Added VieNeu-TTS v3 Nano-only offline voice cloning: enroll 5-15s audio samples via SAF into filesDir/vieneu_nano_clones, display cloned voices with Clone badges inside the VieNeu Nano voice list, and support renaming and deleting cloned voices.",
+        "Added Online Gemini API (BYOK) subtitle translation: OkHttpGeminiModelCatalogGateway (x-goog-api-key header, dynamic free-tier model filtering & ranking), GeminiApiTranslationEngine (Vietnamese dubbing systemInstruction, style presets + custom/one-off notes, structured JSON schema, sliding 4-line context, missing-ID retry), and RoutingTranslationEngine with optional offline fallback.",
+        "Grouped Settings Models into Offline Models and Online Models with AES-256-GCM encrypted Gemini API key persistence (AndroidKeystoreSecretCipher), free-model dropdown, 6 translation style presets + custom style instruction, and a disabled greyed-out Firebase AI Logic Beta scaffold card.",
+        "Added long-press multi-select selective re-translation across SegmentInspector and MultiTrackTimeline with MultiSelectActionBar, selection outlines, BackHandler exit, RetranslateSelectedDialog (provider override + one-off note), and surrounding context preservation."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.9",
+      "versionCode": 21,
+      "date": "2026-12-19",
+      "tag": "beta-v2.1.0-beta.9",
+      "notes": [
+        "Aligned beta channel with v2.0.8 VieNeu Nano voice cloning, Online Gemini BYOK translation + style customization, disabled Firebase AI Logic Beta scaffold, and long-press selective re-translation."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.7",

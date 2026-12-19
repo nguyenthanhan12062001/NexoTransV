@@ -17,6 +17,7 @@ import com.nexo.transvideo.core.media.AudioTimelinePlacement
 import com.nexo.transvideo.core.media.HardcodedSubtitleOcrGateway
 import com.nexo.transvideo.core.media.MediaProcessor
 import com.nexo.transvideo.core.media.WavFileUtil
+import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
@@ -30,16 +31,20 @@ import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import com.nexo.transvideo.core.model.SubtitleLane
+import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.speech.HardwareProbeGateway
+import com.nexo.transvideo.core.speech.NanoVoiceCloneRequest
 import com.nexo.transvideo.core.speech.RecognizedSpeechSegment
 import com.nexo.transvideo.core.speech.SpeakerDiarizationGateway
 import com.nexo.transvideo.core.speech.TtsEngine
 import com.nexo.transvideo.core.speech.TtsSynthesisResult
 import com.nexo.transvideo.core.speech.TtsSynthesizeRequest
+import com.nexo.transvideo.core.speech.TtsVoiceCatalog
 import com.nexo.transvideo.core.speech.VadAsrEngine
 import com.nexo.transvideo.core.speech.VadAsrRequest
 import com.nexo.transvideo.core.speech.VocalSeparatorGateway
+import com.nexo.transvideo.core.speech.vieneu.VieNeuVoiceStore
 import com.nexo.transvideo.core.translate.TranslationBatchRequest
 import com.nexo.transvideo.core.translate.TranslationEngine
 import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
@@ -112,8 +117,14 @@ class DefaultDubbingRepository(
     private val _pronunciationDict = MutableStateFlow<List<PronunciationDictEntry>>(emptyList())
     override val pronunciationDict = _pronunciationDict.asStateFlow()
 
+    private val _nanoClonedVoices = MutableStateFlow<List<ClonedNanoVoiceInfo>>(emptyList())
+    override val nanoClonedVoices = _nanoClonedVoices.asStateFlow()
+
     private val pronunciationDictFile: File
         get() = File(context.filesDir, "nexo_pronunciation_dict.json")
+
+    private val nanoCloningDir: File
+        get() = File(context.filesDir, "vieneu_nano_clones").apply { mkdirs() }
 
     private enum class PipelineJobPhase { PHASE1, PHASE2 }
 
@@ -176,6 +187,121 @@ class DefaultDubbingRepository(
                 DictionaryJsonCodec.decodePronunciationDict(dictFile.readText(Charsets.UTF_8)).getOrNull()
             }.getOrNull()?.let { _pronunciationDict.value = it }
         }
+        reloadNanoClonedVoicesLocked()
+    }
+
+    override suspend fun refreshNanoClonedVoices() = withContext(dispatchers.io) {
+        reloadNanoClonedVoicesLocked()
+    }
+
+    override suspend fun enrollNanoClonedVoice(
+        audioFilePath: String,
+        name: String,
+        gender: String,
+    ): Result<ClonedNanoVoiceInfo> = withContext(dispatchers.io) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Vui lòng nhập tên cho giọng nhân bản."))
+        }
+        val nanoPaths = modelCatalog.resolveTtsModels(
+            preferredKind = TtsEngineKind.VIENEU_NANO,
+            preferredPackId = TtsVoiceCatalog.PACK_VIENEU_NANO,
+        ).getOrElse {
+            return@withContext Result.failure(
+                IllegalStateException("Chức năng nhân bản giọng chỉ hỗ trợ VieNeu-TTS v3 Nano. Vui lòng tải gói VieNeu Nano trong Kho Model trước.")
+            )
+        }
+        if (nanoPaths.engineKind != TtsEngineKind.VIENEU_NANO) {
+            return@withContext Result.failure(
+                IllegalStateException("Chức năng nhân bản giọng chỉ hỗ trợ VieNeu-TTS v3 Nano. Vui lòng tải gói VieNeu Nano trong Kho Model trước.")
+            )
+        }
+        val hw = hardwareProbe.probe().getOrNull()
+        val result = ttsEngine.enrollNanoClonedVoice(
+            NanoVoiceCloneRequest(
+                modelDir = nanoPaths.modelDir,
+                audioFilePath = audioFilePath,
+                voiceName = cleanName,
+                gender = gender.ifBlank { "Đa dạng" },
+                cloningDir = nanoCloningDir.absolutePath,
+                numThreads = hw?.recommendedThreads ?: 4,
+                denoise = true,
+            )
+        )
+        result.onSuccess { reloadNanoClonedVoicesLocked() }
+        result
+    }
+
+    override suspend fun renameNanoClonedVoice(
+        voiceId: String,
+        newName: String,
+    ): Result<Unit> = withContext(dispatchers.io) {
+        val cleanName = newName.trim()
+        if (cleanName.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Tên giọng không được để trống."))
+        }
+        val ok = VieNeuVoiceStore.renameClonedVoice(nanoCloningDir, voiceId, cleanName)
+        if (!ok) {
+            return@withContext Result.failure(IllegalStateException("Không tìm thấy giọng nhân bản để đổi tên."))
+        }
+        reloadNanoClonedVoicesLocked()
+        Result.success(Unit)
+    }
+
+    override suspend fun deleteNanoClonedVoice(
+        voiceId: String,
+    ): Result<Unit> = withContext(dispatchers.io) {
+        val ok = VieNeuVoiceStore.deleteClonedVoice(nanoCloningDir, voiceId)
+        if (!ok) {
+            return@withContext Result.failure(IllegalStateException("Không tìm thấy giọng nhân bản để xóa."))
+        }
+        reloadNanoClonedVoicesLocked()
+        val deletedKey = "clone:${voiceId.removePrefix("clone:").removePrefix("clone_")}"
+        val fallbackPreset = TtsVoiceCatalog.voicesForPack(TtsVoiceCatalog.PACK_VIENEU_NANO)
+            .firstOrNull { !it.isCloned }?.voiceKey ?: "Minh Quân"
+        _projects.value.forEach { proj ->
+            val defaultMatches = proj.audioConfig.voiceKey == deletedKey
+            val speakerMatches = proj.speakerProfiles.any { it.voiceKey == deletedKey }
+            if (defaultMatches || speakerMatches) {
+                mutateProjectLocked(proj.id) { current ->
+                    val nextConfig = if (current.audioConfig.voiceKey == deletedKey) {
+                        current.audioConfig.copy(voiceKey = fallbackPreset)
+                    } else {
+                        current.audioConfig
+                    }
+                    val nextProfiles = current.speakerProfiles.map { profile ->
+                        if (profile.voiceKey == deletedKey) {
+                            profile.copy(voiceKey = fallbackPreset)
+                        } else {
+                            profile
+                        }
+                    }
+                    Result.success(
+                        current.copy(
+                            audioConfig = nextConfig,
+                            speakerProfiles = nextProfiles,
+                            updatedAtEpochMs = System.currentTimeMillis(),
+                        )
+                    )
+                }
+            }
+        }
+        Result.success(Unit)
+    }
+
+    private fun reloadNanoClonedVoicesLocked() {
+        val list = runCatching {
+            VieNeuVoiceStore.listClonedVoices(nanoCloningDir).map { rec ->
+                ClonedNanoVoiceInfo(
+                    id = rec.id,
+                    name = rec.name,
+                    gender = rec.gender,
+                    description = rec.description,
+                    createdAtEpochMs = rec.createdAtEpochMs,
+                )
+            }
+        }.getOrDefault(emptyList())
+        _nanoClonedVoices.value = list
     }
 
     override suspend fun createProjectFromVideo(
@@ -298,7 +424,13 @@ class DefaultDubbingRepository(
             val resumeFromExtractedSubtitles =
                 initial.stage == ProjectStage.SUBTITLES_READY && initial.segments.isNotEmpty()
 
-            val models = modelCatalog.resolvePhase1Models(initial.sourceLanguage).getOrElse { err ->
+            val onlineCfg = settingsRepository?.settings?.value?.onlineTranslation
+            val isGeminiOnlineActive = onlineCfg?.provider == TranslationProvider.GEMINI_API &&
+                (settingsRepository?.settings?.value?.hasGeminiApiKey == true)
+            val models = modelCatalog.resolvePhase1Models(
+                sourceLanguage = initial.sourceLanguage,
+                requireOfflineTranslation = !isGeminiOnlineActive,
+            ).getOrElse { err ->
                 pipelineNotifier.onPipelineFailed(projectId, initial.title, err.message ?: "Thiếu model giai đoạn 1.")
                 return@withContext Result.failure(err)
             }
@@ -662,7 +794,18 @@ class DefaultDubbingRepository(
             val speakerProfileByLabel = current.speakerProfiles.associateBy { it.speakerLabel }
             val trContentCache = storage.loadTranslationContentCache(projectId)
             val pendingIndices = (0 until totalLines).filter { !translatedByIndex.containsKey(it) }
-            val backendLabel = if (useGpu) "llama.cpp Vulkan" else "llama.cpp CPU"
+            val activeTranslationSignature = if (isGeminiOnlineActive && onlineCfg != null) {
+                "gemini:${onlineCfg.geminiModelId}|${onlineCfg.stylePreset.name}|${onlineCfg.customStyleInstruction.trim()}"
+            } else {
+                models.translationModelPath
+            }
+            val backendLabel = if (isGeminiOnlineActive && onlineCfg != null) {
+                "Gemini • ${onlineCfg.geminiModelId}"
+            } else if (useGpu) {
+                "llama.cpp Vulkan"
+            } else {
+                "llama.cpp CPU"
+            }
             updateProgress(
                 projectId,
                 PipelineProgress(
@@ -685,7 +828,7 @@ class DefaultDubbingRepository(
                 ),
             )
 
-            val batchSize = 10
+            val batchSize = if (isGeminiOnlineActive) 25 else 10
             var cacheMutated = false
             pendingIndices.chunked(batchSize).forEach { batchIndices ->
                 if (isCancelled(projectId)) return@withContext markCancelled(projectId, current)
@@ -729,7 +872,7 @@ class DefaultDubbingRepository(
                         sourceLang = current.sourceLanguage.code,
                         targetLang = current.targetLanguage.name,
                         context = ctx,
-                        modelPath = models.translationModelPath,
+                        modelPath = activeTranslationSignature,
                     )
                     val cachedLine = trContentCache[cacheKey]?.takeIf { candidate ->
                         candidate.isNotBlank() && !TranslationQualityGuard.evaluate(
@@ -1306,6 +1449,7 @@ class DefaultDubbingRepository(
                 speakerId = speakerId,
                 voiceKey = voiceKey,
                 referenceAudioPath = referenceAudioPath,
+                cloningDir = nanoCloningDir.absolutePath,
                 numThreads = hw?.recommendedThreads ?: 4,
                 useGpu = (hw?.gpuSupported == true) && audioConfig.useGpuIfAvailable,
             )
@@ -1409,11 +1553,14 @@ class DefaultDubbingRepository(
                 if (eval.fitStatus == DurationFitStatus.OVERFLOW || eval.recommendedSpeed > 1.18f) idx to seg else null
             }
             if (overflowEntries.isNotEmpty() && !isCancelled(projectId)) {
-                val translationModelPath = modelCatalog.resolvePhase1Models(current.sourceLanguage)
-                    .getOrNull()
-                    ?.translationModelPath
-                    ?.takeIf { it.isNotBlank() }
-                if (translationModelPath != null) {
+                val isGeminiOnlineActive = settingsRepository?.settings?.value?.let {
+                    it.onlineTranslation.provider == TranslationProvider.GEMINI_API && it.hasGeminiApiKey
+                } == true
+                val translationModelPath = modelCatalog.resolvePhase1Models(
+                    sourceLanguage = current.sourceLanguage,
+                    requireOfflineTranslation = !isGeminiOnlineActive,
+                ).getOrNull()?.translationModelPath.orEmpty()
+                if (translationModelPath.isNotBlank() || isGeminiOnlineActive) {
                     updateProgress(
                         projectId,
                         PipelineProgress(
@@ -1616,6 +1763,7 @@ class DefaultDubbingRepository(
                             speakerId = effectiveSpeakerId,
                             voiceKey = effectiveVoiceKey,
                             referenceAudioPath = effectiveReferenceAudio,
+                            cloningDir = nanoCloningDir.absolutePath,
                             numThreads = threads,
                             useGpu = useGpu,
                         )
@@ -1963,6 +2111,206 @@ class DefaultDubbingRepository(
                 )
             }
             else -> Result.failure(IllegalStateException("Chưa có dòng phụ đề nào để tiếp tục."))
+        }
+    }
+
+    override suspend fun retranslateSegments(
+        projectId: String,
+        segmentIds: Set<String>,
+        providerOverride: TranslationProvider?,
+        customInstruction: String?,
+    ): Result<DubbingProject> = withContext(dispatchers.io) {
+        if (segmentIds.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Chưa chọn câu phụ đề nào để dịch lại."))
+        }
+        val initial = findProject(projectId)
+            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+        if (initial.segments.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("Dự án chưa có phụ đề để dịch lại."))
+        }
+        val selectedIndices = initial.segments.mapIndexedNotNull { idx, seg ->
+            if (seg.id in segmentIds) idx else null
+        }
+        if (selectedIndices.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Không tìm thấy câu phụ đề đã chọn."))
+        }
+
+        val onlineCfg = settingsRepository?.settings?.value?.onlineTranslation
+        val effectiveProvider = providerOverride ?: onlineCfg?.provider ?: TranslationProvider.OFFLINE_LLAMA
+        val useOnlineGemini = effectiveProvider == TranslationProvider.GEMINI_API
+        val translationModelPath = modelCatalog.resolvePhase1Models(
+            sourceLanguage = initial.sourceLanguage,
+            requireOfflineTranslation = !useOnlineGemini,
+        ).getOrElse { err ->
+            if (useOnlineGemini) {
+                com.nexo.transvideo.feature.models.api.ResolvedPhase1Models("", "", "", "", "")
+            } else {
+                return@withContext Result.failure(err)
+            }
+        }.translationModelPath
+
+        val hw = hardwareProbe.probe().getOrNull()
+        val threads = hw?.recommendedThreads ?: 4
+        val useGpu = (hw?.gpuSupported == true) && initial.audioConfig.useGpuIfAvailable
+
+        cancelledIds.remove(projectId)
+        val startedAtMs = System.currentTimeMillis()
+        val backendLabel = if (useOnlineGemini) {
+            "Gemini • ${onlineCfg?.geminiModelId ?: "Online"}"
+        } else if (useGpu) {
+            "llama.cpp Vulkan"
+        } else {
+            "llama.cpp CPU"
+        }
+
+        val totalSelected = selectedIndices.size
+        updateProgress(
+            projectId,
+            PipelineProgress(
+                phase = PipelinePhase.TRANSLATE,
+                completedItems = 0,
+                totalItems = totalSelected,
+                fraction = 0f,
+                backendLabel = backendLabel,
+                message = "Đang dịch lại $totalSelected câu đã chọn...",
+                currentSourceSnippet = initial.segments[selectedIndices.first()].sourceText,
+                currentTargetSnippet = "Giữ nguyên ngữ cảnh các câu lân cận...",
+                startedAtEpochMs = startedAtMs,
+            ),
+        )
+
+        val glossaryPairs = initial.glossary.map { it.sourceTerm to it.targetTerm }
+        val speakerProfiles = initial.speakerProfiles.associateBy { it.speakerLabel }
+
+        val firstIdx = selectedIndices.first()
+        val lastIdx = selectedIndices.last()
+        val contextBefore = ((firstIdx - 3).coerceAtLeast(0) until firstIdx)
+            .mapNotNull { idx ->
+                val seg = initial.segments[idx]
+                seg.translatedText.ifBlank { seg.sourceText }.takeIf { it.isNotBlank() }
+            }
+        val contextAfter = ((lastIdx + 1)..(lastIdx + 2).coerceAtMost(initial.segments.lastIndex))
+            .mapNotNull { idx ->
+                val seg = initial.segments[idx]
+                seg.translatedText.ifBlank { seg.sourceText }.takeIf { it.isNotBlank() }
+            }
+
+        val sourceTexts = selectedIndices.map { idx ->
+            val seg = initial.segments[idx]
+            seg.sourceText.ifBlank { seg.translatedText }
+        }
+        val contexts = selectedIndices.map { idx ->
+            val seg = initial.segments[idx]
+            val nextStart = initial.segments.getOrNull(idx + 1)?.startMs
+            val slotMs = AnchorTimeAligner.computeAvailableSlotMs(
+                segmentStartMs = seg.startMs,
+                segmentEndMs = seg.endMs,
+                nextActiveSegmentStartMs = nextStart,
+                totalVideoDurationMs = initial.durationMs,
+            )
+            val syllableBudget = AnchorTimeAligner.computeSyllableBudget(
+                slotMs = slotMs,
+                maxSpeedCap = initial.audioConfig.maxSpeedCap,
+            )
+            val prevLine = initial.segments.getOrNull(idx - 1)
+                ?.let { it.translatedText.ifBlank { it.sourceText } }
+                ?.takeIf { it.isNotBlank() }
+            val nextLine = initial.segments.getOrNull(idx + 1)
+                ?.let { it.translatedText.ifBlank { it.sourceText } }
+                ?.takeIf { it.isNotBlank() }
+            val pronouns = speakerProfiles[seg.speakerLabel]?.pronounPair?.trim()?.takeIf { it.isNotEmpty() }
+            TranslationContextCodec.LineContext(
+                maxSyllables = syllableBudget,
+                prevContext = prevLine,
+                nextContext = nextLine,
+                glossary = glossaryPairs,
+                speakerPronouns = pronouns,
+            )
+        }
+
+        val translatedResult = translationEngine.translateBatch(
+            TranslationBatchRequest(
+                modelPath = translationModelPath,
+                sourceLanguage = initial.sourceLanguage,
+                targetLanguage = initial.targetLanguage,
+                sourceTexts = sourceTexts,
+                numThreads = threads,
+                useGpu = useGpu,
+                lineContexts = contexts,
+                providerOverride = providerOverride,
+                customInstruction = customInstruction?.trim()?.takeIf { it.isNotEmpty() },
+                surroundingContextBefore = contextBefore,
+                surroundingContextAfter = contextAfter,
+            )
+        ) { done, total ->
+            updateProgress(
+                projectId,
+                PipelineProgress(
+                    phase = PipelinePhase.TRANSLATE,
+                    completedItems = done,
+                    totalItems = total,
+                    fraction = if (total > 0) done.toFloat() / total.toFloat() else 1f,
+                    backendLabel = backendLabel,
+                    message = "Đang dịch lại $done / $total câu đã chọn...",
+                    currentTargetSnippet = "Hoàn thành $done / $total câu",
+                    startedAtEpochMs = startedAtMs,
+                ),
+            )
+        }
+
+        clearProgress(projectId)
+        val newTranslations = translatedResult.getOrElse { err ->
+            return@withContext Result.failure(err)
+        }
+
+        val byId = HashMap<String, String>(selectedIndices.size)
+        selectedIndices.forEachIndexed { localIdx, segIdx ->
+            val seg = initial.segments[segIdx]
+            val candidate = newTranslations.getOrNull(localIdx)?.trim().orEmpty()
+            if (candidate.isNotEmpty()) {
+                byId[seg.id] = candidate
+            }
+        }
+
+        mutateProjectLocked(projectId) { latest ->
+            val updatedList = latest.segments.map { seg ->
+                val fresh = byId[seg.id]
+                if (fresh == null) {
+                    seg
+                } else {
+                    val report = TranslationQualityGuard.evaluate(
+                        sourceText = seg.sourceText.ifBlank { fresh },
+                        translatedText = fresh,
+                        sourceLanguage = latest.sourceLanguage,
+                        targetLanguage = latest.targetLanguage,
+                    )
+                    seg.copy(
+                        translatedText = fresh,
+                        synthesizedAudioPath = null,
+                        needsReview = report.needsReview,
+                        qualityNote = report.summary,
+                        confidence = report.confidence,
+                    )
+                }
+            }
+            val evaluated = AnchorTimeAligner.evaluateAll(
+                segments = updatedList,
+                maxSpeedCap = latest.audioConfig.maxSpeedCap,
+                totalVideoDurationMs = latest.durationMs,
+            )
+            val nextStage = if (latest.stage == ProjectStage.SUBTITLES_READY) {
+                ProjectStage.REVIEW_READY
+            } else {
+                latest.stage
+            }
+            Result.success(
+                latest.copy(
+                    segments = evaluated,
+                    stage = nextStage,
+                    lastError = null,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                )
+            )
         }
     }
 

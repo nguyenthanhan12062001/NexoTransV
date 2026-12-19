@@ -481,6 +481,12 @@ class DefaultModelCatalogRepository(
     }
 
     override suspend fun resolvePhase1Models(sourceLanguage: SourceLanguage): Result<ResolvedPhase1Models> =
+        resolvePhase1Models(sourceLanguage, requireOfflineTranslation = true)
+
+    override suspend fun resolvePhase1Models(
+        sourceLanguage: SourceLanguage,
+        requireOfflineTranslation: Boolean,
+    ): Result<ResolvedPhase1Models> =
         withContext(dispatchers.io) {
             refreshState()
             val packs = _modelPacks.value
@@ -502,13 +508,21 @@ class DefaultModelCatalogRepository(
                 it.category == ModelCategory.TRANSLATION &&
                     it.installState == ModelInstallState.INSTALLED &&
                     sourceLanguage in it.supportedLanguages
-            } ?: return@withContext Result.failure(
-                IllegalStateException("Chưa tải model AI dịch cho ${sourceLanguage.displayNameVi}.")
-            )
+            }
+            if (translator == null && requireOfflineTranslation) {
+                return@withContext Result.failure(
+                    IllegalStateException("Chưa tải model AI dịch cho ${sourceLanguage.displayNameVi}.")
+                )
+            }
 
             val vadDir = File(modelsRootDir, vad.id)
             val asrDir = File(modelsRootDir, asr.id)
-            val mtDir = File(modelsRootDir, translator.id)
+            val translationPath = if (translator != null) {
+                val mtDir = File(modelsRootDir, translator.id)
+                File(mtDir, translator.files.first().relativePath).absolutePath
+            } else {
+                ""
+            }
 
             Result.success(
                 ResolvedPhase1Models(
@@ -516,7 +530,7 @@ class DefaultModelCatalogRepository(
                     asrModelPath = File(asrDir, asr.files.first { it.fileName.endsWith(".onnx") }.relativePath).absolutePath,
                     asrTokensPath = File(asrDir, asr.files.first { it.fileName == "tokens.txt" }.relativePath).absolutePath,
                     asrModelKind = if (asr.id.contains("paraformer")) "paraformer" else "sensevoice",
-                    translationModelPath = File(mtDir, translator.files.first().relativePath).absolutePath,
+                    translationModelPath = translationPath,
                 )
             )
         }

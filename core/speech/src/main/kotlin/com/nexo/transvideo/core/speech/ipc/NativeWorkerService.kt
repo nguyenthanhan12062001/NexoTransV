@@ -12,6 +12,7 @@ import android.util.Log
 import com.nexo.transvideo.core.common.DefaultDispatcherProvider
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.speech.NanoVoiceCloneRequest
 import com.nexo.transvideo.core.speech.NativeHardwareProbeGateway
 import com.nexo.transvideo.core.speech.NativeLlmTranslationGatewayImpl
 import com.nexo.transvideo.core.speech.NativeTranslateRequest
@@ -161,6 +162,7 @@ class NativeWorkerService : Service() {
                                 speakerId = payload.speakerId,
                                 voiceKey = payload.voiceKey,
                                 referenceAudioPath = payload.referenceAudioPath,
+                                cloningDir = payload.cloningDir,
                                 numThreads = payload.numThreads,
                                 useGpu = payload.useGpu,
                             )
@@ -172,6 +174,34 @@ class NativeWorkerService : Service() {
                                 sampleRate = result.sampleRate,
                                 durationMs = result.durationMs,
                                 activeBackend = result.activeBackend,
+                            ),
+                        )
+                    }
+                }
+
+                NativeWorkerProtocol.MSG_ENROLL_NANO_VOICE -> {
+                    dispatchRequest(requestId, replyTo) {
+                        val payload = json.decodeFromString(WorkerEnrollNanoVoicePayload.serializer(), payloadJson)
+                        sendProgress(replyTo, requestId, 0.2f, "Đang trích xuất đặc trưng giọng VieNeu Nano...")
+                        val info = ttsEngine.enrollNanoClonedVoice(
+                            NanoVoiceCloneRequest(
+                                modelDir = payload.modelDir,
+                                audioFilePath = payload.audioFilePath,
+                                voiceName = payload.voiceName,
+                                gender = payload.gender,
+                                cloningDir = payload.cloningDir,
+                                numThreads = payload.numThreads,
+                                denoise = payload.denoise,
+                            )
+                        ).getOrThrow()
+                        json.encodeToString(
+                            WorkerEnrollNanoVoiceResult.serializer(),
+                            WorkerEnrollNanoVoiceResult(
+                                id = info.id,
+                                name = info.name,
+                                gender = info.gender,
+                                description = info.description,
+                                createdAtEpochMs = info.createdAtEpochMs,
                             ),
                         )
                     }

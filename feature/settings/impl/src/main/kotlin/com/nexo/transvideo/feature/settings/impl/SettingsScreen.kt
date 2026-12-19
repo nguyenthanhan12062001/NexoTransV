@@ -458,6 +458,13 @@ fun SettingsScreen(
                         title = stringResource(R.string.settings_models_title),
                         cardTag = "settings_models_card",
                     ) {
+                        Text(
+                            text = stringResource(R.string.settings_models_group_offline),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("settings_offline_models_group"),
+                        )
                         val missingNames = remember(modelReadiness) {
                             modelReadiness?.let { missingModelNames(it) }.orEmpty()
                         }
@@ -498,6 +505,13 @@ fun SettingsScreen(
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Text(stringResource(R.string.settings_models_manage))
                         }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        OnlineModelsSectionContent(
+                            state = state,
+                            onEvent = viewModel::onEvent,
+                        )
                     }
 
                     SettingsSectionCard(

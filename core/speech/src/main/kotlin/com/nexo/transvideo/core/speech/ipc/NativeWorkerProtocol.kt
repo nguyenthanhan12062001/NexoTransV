@@ -10,6 +10,7 @@ object NativeWorkerProtocol {
     const val MSG_TTS_SYNTHESIZE = 4
     const val MSG_TTS_RELEASE = 5
     const val MSG_CANCEL = 6
+    const val MSG_ENROLL_NANO_VOICE = 7
 
     // Worker -> Client (main process)
     const val MSG_PROGRESS = 101
@@ -96,6 +97,7 @@ data class WorkerTtsPayload(
     val speakerId: Int,
     val voiceKey: String = "",
     val referenceAudioPath: String,
+    val cloningDir: String = "",
     val numThreads: Int,
     val useGpu: Boolean,
 )
@@ -106,6 +108,26 @@ data class WorkerTtsResult(
     val sampleRate: Int,
     val durationMs: Long,
     val activeBackend: String,
+)
+
+@Serializable
+data class WorkerEnrollNanoVoicePayload(
+    val modelDir: String,
+    val audioFilePath: String,
+    val voiceName: String,
+    val gender: String = "Đa dạng",
+    val cloningDir: String,
+    val numThreads: Int = 4,
+    val denoise: Boolean = true,
+)
+
+@Serializable
+data class WorkerEnrollNanoVoiceResult(
+    val id: String,
+    val name: String,
+    val gender: String = "Đa dạng",
+    val description: String = "",
+    val createdAtEpochMs: Long = 0L,
 )
 
 @Serializable

@@ -1,9 +1,12 @@
 package com.nexo.transvideo.core.speech.vieneu
 
+import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
+import com.nexo.transvideo.core.speech.NanoVoiceCloneRequest
 import com.nexo.transvideo.core.speech.SpeechAudioPolish
 import com.nexo.transvideo.core.speech.SpeechPolishMode
 import com.nexo.transvideo.core.speech.TtsSynthesisResult
 import com.nexo.transvideo.core.speech.TtsSynthesizeRequest
+import com.nexo.transvideo.core.speech.TtsVoiceCatalog
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -17,6 +20,7 @@ import kotlin.math.roundToInt
  *
  * Caches the loaded [VieNeuNanoOnnxEngine] and [SeaG2pPhonemizer] per model directory so
  * dubbing multiple subtitle segments reuses the ONNX graphs cleanly.
+ * Supports both built-in 11 presets and Nano-only offline cloned voices stored in `cloningDir`.
  */
 class VieNeuNanoSynthesizer {
 
@@ -38,10 +42,19 @@ class VieNeuNanoSynthesizer {
             throw IllegalArgumentException("Nội dung văn bản trống hoặc không có ký tự đọc được.")
         }
 
-        val voice = engine.resolvePresetVoice(
-            presetKey = request.voiceKey.ifBlank { null },
-            speakerIdFallback = request.speakerId,
-        )
+        val voiceKeyTrimmed = request.voiceKey.trim()
+        val voice = if (TtsVoiceCatalog.isClonedVoiceKey(voiceKeyTrimmed)) {
+            val cloneDir = resolveCloningDir(request.cloningDir, modelDir)
+            VieNeuVoiceStore.loadClonedVoice(cloneDir, voiceKeyTrimmed)
+                ?: throw IllegalStateException(
+                    "Không tìm thấy giọng nhân bản VieNeu Nano ($voiceKeyTrimmed). Có thể giọng đã bị xóa."
+                )
+        } else {
+            engine.resolvePresetVoice(
+                presetKey = voiceKeyTrimmed.ifBlank { null },
+                speakerIdFallback = request.speakerId,
+            )
+        }
         val dialect = voice.dialect
         val steps = request.nanoSteps.coerceIn(4, 48)
         val cfg = request.nanoCfg.coerceIn(0.0f, 5.0f)
@@ -134,6 +147,49 @@ class VieNeuNanoSynthesizer {
             throw t
         }
     }
+
+    /**
+     * Offline VieNeu-TTS v3 Nano-only voice cloning enrollment:
+     * decodes the reference audio file, extracts speaker embedding + style tokens using
+     * `VieNeuNanoOnnxEngine.prepareReference`, and persists the voice JSON inside [request.cloningDir].
+     */
+    fun enrollClonedVoice(request: NanoVoiceCloneRequest): ClonedNanoVoiceInfo = synchronized(lock) {
+        val cleanName = request.voiceName.trim()
+        require(cleanName.isNotEmpty()) {
+            "Vui lòng nhập tên cho giọng nhân bản."
+        }
+        val audioFile = File(request.audioFilePath)
+        require(audioFile.isFile && audioFile.length() > 0L) {
+            "Không tìm thấy tệp âm thanh mẫu để nhân bản giọng."
+        }
+        val modelDir = File(request.modelDir)
+        val threads = request.numThreads.coerceIn(1, 8)
+        val decoded = AudioReferenceDecoder.decode(audioFile)
+        val (engine, _) = getOrInitLocked(modelDir, threads)
+        val (speakerEmb, styleTokens) = engine.prepareReference(
+            decoded = decoded,
+            denoise = request.denoise,
+        )
+        val cloneDir = resolveCloningDir(request.cloningDir, modelDir)
+        val record = VieNeuVoiceStore.saveClonedVoice(
+            cloningDir = cloneDir,
+            name = cleanName,
+            gender = request.gender.ifBlank { "Đa dạng" },
+            speakerEmb = speakerEmb,
+            styleTokens = styleTokens,
+            description = "Voice Cloning · VieNeu Nano",
+        )
+        ClonedNanoVoiceInfo(
+            id = record.id,
+            name = record.name,
+            gender = record.gender,
+            description = record.description,
+            createdAtEpochMs = record.createdAtEpochMs,
+        )
+    }
+
+    private fun resolveCloningDir(cloningDir: String, modelDir: File): File =
+        if (cloningDir.isNotBlank()) File(cloningDir) else File(modelDir, "clones")
 
     fun cancel() {
         cachedEngine?.cancel()

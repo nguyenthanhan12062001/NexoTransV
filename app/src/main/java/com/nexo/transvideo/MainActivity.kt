@@ -131,6 +131,7 @@ fun NexoTransVNavHost(container: AppContainer) {
                 SettingsViewModel(
                     settingsRepository = container.settingsRepository,
                     aboutInfo = container.aboutInfo,
+                    geminiModelCatalogGateway = container.geminiModelCatalogGateway,
                 )
             }
             val modelReadiness by container.modelCatalogRepository.readiness.collectAsStateWithLifecycle()

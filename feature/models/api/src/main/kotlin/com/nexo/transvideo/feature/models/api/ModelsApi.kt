@@ -33,6 +33,10 @@ interface ModelCatalogRepository {
     suspend fun deletePack(packId: String): Result<Unit>
 
     suspend fun resolvePhase1Models(sourceLanguage: SourceLanguage): Result<ResolvedPhase1Models>
+    suspend fun resolvePhase1Models(
+        sourceLanguage: SourceLanguage,
+        requireOfflineTranslation: Boolean,
+    ): Result<ResolvedPhase1Models> = resolvePhase1Models(sourceLanguage)
     suspend fun resolveTtsModels(preferredKind: TtsEngineKind): Result<TtsModelPaths>
     suspend fun resolveTtsModels(
         preferredKind: TtsEngineKind,

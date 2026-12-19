@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.nexo.transvideo.core.common.DictionaryJsonCodec
 import com.nexo.transvideo.core.common.ImportedDictionary
 import com.nexo.transvideo.core.common.SrtExporter
+import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
@@ -16,6 +17,7 @@ import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import com.nexo.transvideo.core.model.SubtitleLane
+import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.model.VoiceTuningParams
 import com.nexo.transvideo.core.speech.TtsVoiceCatalog
@@ -76,6 +78,8 @@ data class DubbingStudioUiState(
     val readiness: ModelReadiness = ModelReadiness(false, false, false, false),
     val installedTtsPackIds: Set<String> = emptySet(),
     val favoriteVoiceIds: Set<String> = emptySet(),
+    val nanoClonedVoices: List<ClonedNanoVoiceInfo> = emptyList(),
+    val isCloningNanoVoice: Boolean = false,
     val ocrModelInstalled: Boolean = false,
     val pronunciationDict: List<PronunciationDictEntry> = emptyList(),
     val playheadMs: Long = 0L,
@@ -84,6 +88,9 @@ data class DubbingStudioUiState(
     val liveDubOverlayEnabled: Boolean = false,
     val pxPerSec: Float = 56f,
     val selectedSegmentId: String? = null,
+    val selectedSegmentIdsForRetranslate: Set<String> = emptySet(),
+    val activeTranslationProvider: TranslationProvider = TranslationProvider.OFFLINE_LLAMA,
+    val hasGeminiApiKey: Boolean = false,
     val editingSegmentId: String? = null,
     val activeSheet: StudioSheetTab? = null,
     val isRailCollapsed: Boolean = false,
@@ -94,6 +101,7 @@ data class DubbingStudioUiState(
     val isSubtitleLaneVisible: Boolean = true,
     val thumbnails: Map<Long, String> = emptyMap(),
 ) {
+    val isMultiSelectMode: Boolean get() = selectedSegmentIdsForRetranslate.isNotEmpty()
     val isAudioSettingsOpen: Boolean get() = activeSheet == StudioSheetTab.AUDIO_AI
     val isSpeakerGlossaryOpen: Boolean get() = activeSheet == StudioSheetTab.VOICES_DICT
     val isSubtitlesExportOpen: Boolean get() = activeSheet == StudioSheetTab.SUBTITLES_EXPORT
@@ -156,6 +164,19 @@ sealed interface DubbingStudioUiEvent {
         val voiceKey: String,
     ) : DubbingStudioUiEvent
     data class ToggleFavoriteVoice(val voiceId: String) : DubbingStudioUiEvent
+    data class CloneNanoVoice(
+        val audioFilePath: String,
+        val name: String,
+        val gender: String = "Đa dạng",
+        val selectAsDefault: Boolean = true,
+    ) : DubbingStudioUiEvent
+    data class RenameNanoClonedVoice(
+        val voiceId: String,
+        val newName: String,
+    ) : DubbingStudioUiEvent
+    data class DeleteNanoClonedVoice(
+        val voiceId: String,
+    ) : DubbingStudioUiEvent
     data class UpdateVoiceTuning(val tuning: VoiceTuningParams) : DubbingStudioUiEvent
     data class PreviewVoiceTts(
         val voice: TtsVoiceOption,
@@ -191,6 +212,14 @@ sealed interface DubbingStudioUiEvent {
     data object PreviewDubbedNow : DubbingStudioUiEvent
     data object ToggleSubtitleLane : DubbingStudioUiEvent
     data class SetSegmentSpeed(val segmentId: String, val speed: Float?) : DubbingStudioUiEvent
+    data class ToggleSegmentMultiSelect(val segmentId: String) : DubbingStudioUiEvent
+    data object SelectReviewSegmentsForRetranslate : DubbingStudioUiEvent
+    data object SelectAllSegmentsForRetranslate : DubbingStudioUiEvent
+    data object ClearSegmentMultiSelect : DubbingStudioUiEvent
+    data class RetranslateSelectedSegments(
+        val providerOverride: TranslationProvider? = null,
+        val customInstruction: String? = null,
+    ) : DubbingStudioUiEvent
 }
 
 sealed interface DubbingStudioEffect {
@@ -210,11 +239,13 @@ private data class LocalStudioState(
     val liveDubOverlayEnabled: Boolean = false,
     val pxPerSec: Float = 56f,
     val selectedSegmentId: String? = null,
+    val selectedSegmentIdsForRetranslate: Set<String> = emptySet(),
     val editingSegmentId: String? = null,
     val activeSheet: StudioSheetTab? = null,
     val isRailCollapsed: Boolean = false,
     val inspectorTab: InspectorTab = InspectorTab.SELECTED_DETAIL,
     val isAuditioning: Boolean = false,
+    val isCloningNanoVoice: Boolean = false,
     val previewingKey: String? = null,
     val isSavingSegmentEdit: Boolean = false,
     val isProgressMinimized: Boolean = false,
@@ -241,8 +272,7 @@ class DubbingStudioViewModel(
     private val _effects = Channel<DubbingStudioEffect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
 
-    private val favoriteVoicesFlow = (settingsRepository?.settings ?: flowOf(AppSettings()))
-        .map { it.favoriteVoiceIds }
+    private val appSettingsFlow = settingsRepository?.settings ?: flowOf(AppSettings())
 
     private val catalogSnapshotFlow = combine(
         modelCatalogRepository.readiness,
@@ -271,12 +301,14 @@ class DubbingStudioViewModel(
         dubbingRepository.pronunciationDict,
     ) { project, progress, waveform, catalog, pronDict ->
         BaseStudioData(project, progress, waveform, catalog, pronDict)
-    }.combine(favoriteVoicesFlow) { base, favorites ->
-        base to favorites
-    }.combine(localState) { (base, favorites), local ->
-        val validSelection = local.selectedSegmentId?.takeIf { id ->
-            base.project?.segments?.any { it.id == id } == true
-        }
+    }.combine(appSettingsFlow) { base, appSettings ->
+        base to appSettings
+    }.combine(dubbingRepository.nanoClonedVoices) { (base, appSettings), clonedVoices ->
+        Triple(base, appSettings, clonedVoices)
+    }.combine(localState) { (base, appSettings, clonedVoices), local ->
+        val segmentIdSet = base.project?.segments?.map { it.id }?.toSet().orEmpty()
+        val validSelection = local.selectedSegmentId?.takeIf { it in segmentIdSet }
+        val validMultiSelection = local.selectedSegmentIdsForRetranslate.filter { it in segmentIdSet }.toSet()
         DubbingStudioUiState(
             project = base.project,
             progress = base.progress,
@@ -285,7 +317,9 @@ class DubbingStudioViewModel(
             waveform = base.waveform,
             readiness = base.catalog.readiness,
             installedTtsPackIds = base.catalog.installedTtsPackIds,
-            favoriteVoiceIds = favorites,
+            favoriteVoiceIds = appSettings.favoriteVoiceIds,
+            nanoClonedVoices = clonedVoices,
+            isCloningNanoVoice = local.isCloningNanoVoice,
             ocrModelInstalled = base.catalog.ocrInstalled,
             pronunciationDict = base.pronDict,
             playheadMs = local.playheadMs,
@@ -294,6 +328,9 @@ class DubbingStudioViewModel(
             liveDubOverlayEnabled = local.liveDubOverlayEnabled,
             pxPerSec = local.pxPerSec,
             selectedSegmentId = validSelection,
+            selectedSegmentIdsForRetranslate = validMultiSelection,
+            activeTranslationProvider = appSettings.onlineTranslation.provider,
+            hasGeminiApiKey = appSettings.hasGeminiApiKey,
             editingSegmentId = local.editingSegmentId,
             activeSheet = local.activeSheet,
             isRailCollapsed = local.isRailCollapsed,
@@ -321,6 +358,7 @@ class DubbingStudioViewModel(
     init {
         viewModelScope.launch {
             dubbingRepository.refreshProjects()
+            dubbingRepository.refreshNanoClonedVoices()
             modelCatalogRepository.refreshState()
         }
     }
@@ -526,6 +564,81 @@ class DubbingStudioViewModel(
             is DubbingStudioUiEvent.ToggleFavoriteVoice -> {
                 viewModelScope.launch {
                     settingsRepository?.toggleFavoriteVoice(event.voiceId)
+                }
+            }
+            is DubbingStudioUiEvent.CloneNanoVoice -> {
+                if (localState.value.isCloningNanoVoice) return
+                viewModelScope.launch {
+                    localState.update { it.copy(isCloningNanoVoice = true) }
+                    try {
+                        dubbingRepository.enrollNanoClonedVoice(
+                            audioFilePath = event.audioFilePath,
+                            name = event.name,
+                            gender = event.gender,
+                        ).onSuccess { cloned ->
+                            if (event.selectAsDefault) {
+                                val proj = uiState.value.project
+                                if (proj != null) {
+                                    val updatedCfg = proj.audioConfig.copy(
+                                        ttsEngineKind = TtsEngineKind.VIENEU_NANO,
+                                        ttsPackId = TtsVoiceCatalog.PACK_VIENEU_NANO,
+                                        speakerId = 0,
+                                        voiceKey = cloned.voiceKey,
+                                    )
+                                    dubbingRepository.updateAudioConfig(projectId, updatedCfg)
+                                }
+                            }
+                            _effects.trySend(
+                                DubbingStudioEffect.ShowMessage(
+                                    DubbingUiText.Resource(R.string.dubbing_msg_nano_clone_ok, listOf(cloned.name))
+                                )
+                            )
+                        }.onFailure { err ->
+                            _effects.trySend(
+                                DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_nano_clone_err))
+                            )
+                        }
+                    } finally {
+                        localState.update { it.copy(isCloningNanoVoice = false) }
+                        runCatching {
+                            val f = java.io.File(event.audioFilePath)
+                            if (f.parentFile?.name == "clone_import") {
+                                f.delete()
+                            }
+                        }
+                    }
+                }
+            }
+            is DubbingStudioUiEvent.RenameNanoClonedVoice -> {
+                viewModelScope.launch {
+                    dubbingRepository.renameNanoClonedVoice(event.voiceId, event.newName)
+                        .onSuccess {
+                            _effects.trySend(
+                                DubbingStudioEffect.ShowMessage(
+                                    DubbingUiText.Resource(R.string.dubbing_msg_nano_rename_ok, listOf(event.newName.trim()))
+                                )
+                            )
+                        }
+                        .onFailure { err ->
+                            _effects.trySend(
+                                DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_nano_rename_err))
+                            )
+                        }
+                }
+            }
+            is DubbingStudioUiEvent.DeleteNanoClonedVoice -> {
+                viewModelScope.launch {
+                    dubbingRepository.deleteNanoClonedVoice(event.voiceId)
+                        .onSuccess {
+                            _effects.trySend(
+                                DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_nano_delete_ok))
+                            )
+                        }
+                        .onFailure { err ->
+                            _effects.trySend(
+                                DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_msg_nano_delete_err))
+                            )
+                        }
                 }
             }
             is DubbingStudioUiEvent.UpdateVoiceTuning -> {
@@ -837,6 +950,71 @@ class DubbingStudioViewModel(
                         }
                 }
             }
+            is DubbingStudioUiEvent.ToggleSegmentMultiSelect -> {
+                localState.update { current ->
+                    val next = if (event.segmentId in current.selectedSegmentIdsForRetranslate) {
+                        current.selectedSegmentIdsForRetranslate - event.segmentId
+                    } else {
+                        current.selectedSegmentIdsForRetranslate + event.segmentId
+                    }
+                    current.copy(
+                        selectedSegmentId = event.segmentId,
+                        selectedSegmentIdsForRetranslate = next,
+                    )
+                }
+            }
+            DubbingStudioUiEvent.SelectReviewSegmentsForRetranslate -> {
+                val reviewIds = uiState.value.project?.segments
+                    ?.filter { it.needsReview }
+                    ?.map { it.id }
+                    ?.toSet()
+                    .orEmpty()
+                if (reviewIds.isNotEmpty()) {
+                    localState.update { it.copy(selectedSegmentIdsForRetranslate = reviewIds) }
+                }
+            }
+            DubbingStudioUiEvent.SelectAllSegmentsForRetranslate -> {
+                val allIds = uiState.value.project?.segments?.map { it.id }?.toSet().orEmpty()
+                if (allIds.isNotEmpty()) {
+                    localState.update { it.copy(selectedSegmentIdsForRetranslate = allIds) }
+                }
+            }
+            DubbingStudioUiEvent.ClearSegmentMultiSelect -> {
+                localState.update { it.copy(selectedSegmentIdsForRetranslate = emptySet()) }
+            }
+            is DubbingStudioUiEvent.RetranslateSelectedSegments -> {
+                val selectedIds = uiState.value.selectedSegmentIdsForRetranslate
+                if (selectedIds.isEmpty()) return
+                localState.update { it.copy(isProgressMinimized = false) }
+                viewModelScope.launch {
+                    dubbingRepository.retranslateSegments(
+                        projectId = projectId,
+                        segmentIds = selectedIds,
+                        providerOverride = event.providerOverride,
+                        customInstruction = event.customInstruction,
+                    ).onSuccess {
+                        localState.update {
+                            it.copy(
+                                selectedSegmentIdsForRetranslate = emptySet(),
+                                isProgressMinimized = false,
+                            )
+                        }
+                        _effects.trySend(DubbingStudioEffect.TriggerHaptic)
+                        _effects.trySend(
+                            DubbingStudioEffect.ShowMessage(
+                                DubbingUiText.Resource(R.string.dubbing_msg_retranslate_done, listOf(selectedIds.size))
+                            )
+                        )
+                    }.onFailure { err ->
+                        localState.update { it.copy(isProgressMinimized = false) }
+                        _effects.trySend(
+                            DubbingStudioEffect.ShowMessage(
+                                err.toDubbingUiText(R.string.dubbing_msg_retranslate_err)
+                            )
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -858,7 +1036,11 @@ class DubbingStudioViewModel(
 
     private fun launchPhase1() {
         val state = uiState.value
-        if (!state.readiness.isPhase1Ready) {
+        val onlineReady = state.activeTranslationProvider == TranslationProvider.GEMINI_API &&
+            state.hasGeminiApiKey &&
+            state.readiness.vadReady &&
+            state.readiness.asrReady
+        if (!state.readiness.isPhase1Ready && !onlineReady) {
             _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_need_phase1_models)))
             _effects.trySend(DubbingStudioEffect.OpenModelsManager)
             return

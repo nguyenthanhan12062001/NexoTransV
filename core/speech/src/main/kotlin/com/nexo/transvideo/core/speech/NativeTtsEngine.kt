@@ -138,6 +138,14 @@ class NativeTtsEngine(
             )
         }
 
+    override suspend fun enrollNanoClonedVoice(
+        request: NanoVoiceCloneRequest,
+    ): Result<com.nexo.transvideo.core.model.ClonedNanoVoiceInfo> = withContext(dispatchers.io) {
+        runCatching {
+            nanoOnnxSynthesizer.enrollClonedVoice(request)
+        }
+    }
+
     override fun cancel() {
         runCatching { NativeNexoBridge.nativeCancel() }
         runCatching { turboOnnxSynthesizer.cancel() }
