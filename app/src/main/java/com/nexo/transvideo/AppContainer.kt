@@ -6,6 +6,7 @@ import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.media.AndroidMediaProcessor
 import com.nexo.transvideo.core.media.MediaProcessor
 import com.nexo.transvideo.core.media.edit.Media3VideoEditEngine
+import com.nexo.transvideo.core.media.edit.NativeEditBridge
 import com.nexo.transvideo.core.media.edit.RoutingVideoEditGateway
 import com.nexo.transvideo.core.media.edit.VideoEditGateway
 import com.nexo.transvideo.core.speech.HardwareProbeGateway
@@ -129,6 +130,7 @@ class AppContainer(context: Context) {
         authorName = "Nguyen Thanh An",
         versionName = BuildConfig.VERSION_NAME,
         versionCode = BuildConfig.VERSION_CODE,
+        isNativeCppActive = NativeEditBridge.isLoaded(),
     )
 
     private val projectStorage = JsonProjectStorage(

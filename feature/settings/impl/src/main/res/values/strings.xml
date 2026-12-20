@@ -40,6 +40,10 @@
     <string name="settings_about_author_cd">Tác giả</string>
     <string name="settings_about_author">Tác giả: %1$s</string>
     <string name="settings_about_version">v%1$s (%2$d)</string>
+    <string name="settings_about_cpp_active">C++ Native Engine: Đang hoạt động</string>
+    <string name="settings_about_cpp_inactive">C++ Native Engine: Không hoạt động (dùng Media3 fallback)</string>
+    <string name="settings_about_cpp_cd_active">Trạng thái C++ đang hoạt động</string>
+    <string name="settings_about_cpp_cd_inactive">Trạng thái C++ không hoạt động</string>
     <string name="settings_about_desc">NexoTransV là studio dịch thuật và lồng tiếng video ngoại tuyến (offline) thiết kế theo giao diện ngang chuyên nghiệp. Ứng dụng tích hợp Silero VAD, SenseVoice/Paraformer ASR và mô hình AI dịch thuật lượng tử hóa GGUF (llama.cpp), cho phép rà soát &amp; chỉnh sửa từng câu thoại trước khi tổng hợp giọng Tiếng Việt tự nhiên (Piper / VieNeu-TTS) và đóng gói MP4 tốc độ cao bằng Media3.</string>
 
     <string name="settings_defaults_title">Thông số mặc định cho dự án mới</string>

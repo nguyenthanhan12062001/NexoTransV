@@ -4,19 +4,27 @@ import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.nexo.transvideo.core.common.DefaultDispatcherProvider
 import com.nexo.transvideo.core.common.DispatcherProvider
+import com.nexo.transvideo.core.media.WavFileUtil
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 
 /**
@@ -66,14 +74,18 @@ class Media3VideoEditEngine(
             plan.clips.map { clip ->
                 val src = sourceMap[clip.sourceId]
                     ?: throw VideoEditException(EditStatus.INVALID_PLAN, "Thiếu nguồn media: ${clip.sourceId}")
-                val startMs = (clip.srcStartUs / 1_000L).coerceAtLeast(0L)
-                val endMs = (clip.srcEndUs / 1_000L).coerceAtLeast(startMs + 1L)
+                val srcDurationMs = (src.durationUs / 1_000L).coerceAtLeast(0L)
+                val startMs = (clip.srcStartUs / 1_000L).coerceAtLeast(0L).let { s ->
+                    if (srcDurationMs > 100L) s.coerceAtMost(srcDurationMs - 100L) else s
+                }
+                val rawEndMs = (clip.srcEndUs / 1_000L).coerceAtLeast(startMs + 1L)
+                val endMs = if (srcDurationMs > 0L) rawEndMs.coerceAtMost(srcDurationMs) else rawEndMs
                 val mediaItem = MediaItem.Builder()
                     .setUri(Uri.parse(src.uriString))
                     .setClippingConfiguration(
                         MediaItem.ClippingConfiguration.Builder()
                             .setStartPositionMs(startMs)
-                            .setEndPositionMs(endMs)
+                            .setEndPositionMs(endMs.coerceAtLeast(startMs + 1L))
                             .build()
                     )
                     .build()
@@ -91,21 +103,37 @@ class Media3VideoEditEngine(
 
         val videoSeq = EditedMediaItemSequence.withVideoFrom(videoItems)
         val audioOverride = plan.video.audioWavOverridePath?.takeIf { it.isNotBlank() }?.let { File(it) }
+        val expectedVideoMs = (plan.expectedDurationUs / 1_000L).coerceAtLeast(0L)
         val composition = if (audioOverride != null && audioOverride.exists() && audioOverride.length() > 44L) {
-            val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(audioOverride))).build()
+            val wavDurationMs = runCatching { WavFileUtil.readHeader(audioOverride).durationMs }.getOrDefault(0L)
+            val audioMediaItemBuilder = MediaItem.Builder().setUri(Uri.fromFile(audioOverride))
+            if (expectedVideoMs > 0L && wavDurationMs > expectedVideoMs + 200L) {
+                audioMediaItemBuilder.setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(0L)
+                        .setEndPositionMs(expectedVideoMs)
+                        .build()
+                )
+            }
+            val audioItem = EditedMediaItem.Builder(audioMediaItemBuilder.build()).build()
             val audioSeq = EditedMediaItemSequence.withAudioFrom(listOf(audioItem))
             Composition.Builder(videoSeq, audioSeq).build()
         } else {
             Composition.Builder(videoSeq).build()
         }
 
-        onProgress(0.05f, "Đang xuất video qua Media3 fallback...")
+        onProgress(0.05f, "Đang khởi tạo bộ xuất Media3...")
+        val parentContext = coroutineContext
         runCatching {
             suspendCancellableCoroutine<String> { cont ->
+                var progressJob: kotlinx.coroutines.Job? = null
                 val transformer = Transformer.Builder(context)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     .addListener(
                         object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                progressJob?.cancel()
                                 activeTransformer = null
                                 onProgress(1f, "Hoàn tất xuất video.")
                                 if (cont.isActive) cont.resume(outFile.absolutePath)
@@ -116,6 +144,7 @@ class Media3VideoEditEngine(
                                 exportResult: ExportResult,
                                 exportException: ExportException,
                             ) {
+                                progressJob?.cancel()
                                 activeTransformer = null
                                 if (cont.isActive) {
                                     cont.resumeWith(
@@ -135,10 +164,55 @@ class Media3VideoEditEngine(
                 activeTransformer = transformer
                 cont.invokeOnCancellation {
                     cancelled.set(true)
-                    transformer.cancel()
+                    progressJob?.cancel()
+                    runCatching { transformer.cancel() }
                     activeTransformer = null
                 }
                 transformer.start(composition, outFile.absolutePath)
+
+                val progressHolder = ProgressHolder()
+                progressJob = kotlinx.coroutines.CoroutineScope(parentContext).launch {
+                    var lastPct = -1
+                    var lastFrac = 0.05f
+                    var lastChangeAtMs = System.currentTimeMillis()
+                    while (cont.isActive) {
+                        delay(PROGRESS_POLL_INTERVAL_MS)
+                        if (!cont.isActive) break
+                        val progressState = runCatching { transformer.getProgress(progressHolder) }
+                            .getOrDefault(Transformer.PROGRESS_STATE_UNAVAILABLE)
+                        val now = System.currentTimeMillis()
+                        when (progressState) {
+                            Transformer.PROGRESS_STATE_AVAILABLE -> {
+                                val pct = progressHolder.progress.coerceIn(0, 100)
+                                if (pct > lastPct) {
+                                    lastPct = pct
+                                    lastChangeAtMs = now
+                                }
+                                lastFrac = (0.05f + (pct / 100f) * 0.93f).coerceIn(0.05f, 0.98f)
+                                onProgress(lastFrac, "Đang xuất video qua Media3 ($pct%)...")
+                            }
+                            Transformer.PROGRESS_STATE_WAITING_FOR_AVAILABILITY -> {
+                                onProgress(lastFrac, "Đang chuẩn bị luồng video/âm thanh (Media3)...")
+                            }
+                            Transformer.PROGRESS_STATE_NOT_STARTED -> break
+                        }
+                        if (now - lastChangeAtMs > STALL_TIMEOUT_MS) {
+                            runCatching { transformer.cancel() }
+                            activeTransformer = null
+                            if (cont.isActive) {
+                                cont.resumeWith(
+                                    Result.failure(
+                                        VideoEditException(
+                                            EditStatus.CODEC_ERROR,
+                                            "Media3 Transformer dừng không tiến triển quá ${STALL_TIMEOUT_MS / 1000}s.",
+                                        )
+                                    )
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
             }
         }.map { path ->
             TimelineVideoResult(
@@ -147,6 +221,11 @@ class Media3VideoEditEngine(
                 backendLabel = "media3_fallback",
             )
         }
+    }
+
+    private companion object {
+        const val PROGRESS_POLL_INTERVAL_MS = 250L
+        const val STALL_TIMEOUT_MS = 60_000L
     }
 
     override suspend fun mixDub(

@@ -119,6 +119,15 @@ internal class Phase2DubRemuxRunner(
 
                 val ttsDir = File(workDir, "tts").apply { mkdirs() }
                 val updatedSegments = current.segments.toMutableList()
+                fun checkpointSegments() {
+                    current = current.copy(
+                        segments = updatedSegments.toList(),
+                        updatedAtEpochMs = System.currentTimeMillis(),
+                    )
+                    if (!state.isDeleted(projectId)) {
+                        state.upsertProject(current)
+                    }
+                }
                 val initialActiveCount = updatedSegments.count { !it.isMuted && it.translatedText.isNotBlank() }.coerceAtLeast(1)
                 state.updateProgress(
                     projectId,
@@ -137,6 +146,7 @@ internal class Phase2DubRemuxRunner(
                 )
 
                 // Optional concise LLM pass for OVERFLOW segments before TTS synthesis.
+                val beforeRewrite = updatedSegments.toList()
                 overflowRewriter.rewriteIfNeeded(
                     current = current,
                     updatedSegments = updatedSegments,
@@ -146,6 +156,9 @@ internal class Phase2DubRemuxRunner(
                     pushLog = ::pushPhase2Log,
                     recentLogs = { phase2Logs.toList() },
                 )
+                if (updatedSegments != beforeRewrite) {
+                    checkpointSegments()
+                }
 
                 val speakerProfileMap = current.speakerProfiles.associateBy { it.speakerLabel }
                 val activeSegments = updatedSegments.filter { !it.isMuted && it.translatedText.isNotBlank() }
@@ -219,7 +232,10 @@ internal class Phase2DubRemuxRunner(
                 val tuning = current.audioConfig.voiceTuning
 
                 synthesisOrder.forEachIndexed { synthStep, item ->
-                    if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
+                    if (state.isCancelled(projectId)) {
+                        checkpointSegments()
+                        return@withContext state.markCancelled(projectId, current)
+                    }
                     val seg = item.seg
                     val voiceMsPerSyllable = calibratedRateByVoice[item.voiceRateKey] ?: AnchorTimeAligner.MS_PER_SYLLABLE_NORMAL
 
@@ -330,6 +346,12 @@ internal class Phase2DubRemuxRunner(
                         wasCacheHit = cachedHeader != null,
                         elapsedMs = elapsedMs,
                     )
+                    val synthOrigIdx = updatedSegments.indexOfFirst { it.id == seg.id }
+                    if (synthOrigIdx >= 0) {
+                        updatedSegments[synthOrigIdx] = updatedSegments[synthOrigIdx].copy(
+                            synthesizedAudioPath = ttsResult.wavPath,
+                        )
+                    }
                     val synthBadge = if (cachedHeader != null) {
                         "Cache"
                     } else {
@@ -343,6 +365,9 @@ internal class Phase2DubRemuxRunner(
                         )
                     )
                     val synthDone = synthStep + 1
+                    if (synthDone % 5 == 0 || synthDone == activeSegments.size) {
+                        checkpointSegments()
+                    }
                     state.updateProgress(
                         projectId,
                         PipelineProgress(
@@ -362,7 +387,10 @@ internal class Phase2DubRemuxRunner(
 
                 // Chronological alignment & time-stretch pass preserving exact timeline ordering.
                 preparedItems.forEachIndexed { alignIdx, item ->
-                    if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
+                    if (state.isCancelled(projectId)) {
+                        checkpointSegments()
+                        return@withContext state.markCancelled(projectId, current)
+                    }
                     val seg = item.seg
                     val res = synthResultsByIdx.getValue(item.activeIdx)
                     val ttsResult = res.ttsResult
@@ -381,12 +409,17 @@ internal class Phase2DubRemuxRunner(
                     val isStretched = abs(placement.timeStretchSpeed - 1.0f) > 0.03f
                     val finalClipPath = if (isStretched) {
                         val stretchedFile = File(ttsDir, "seg_${seg.index}_${res.cacheKey}_aligned.wav")
-                        mediaProcessor.timeStretchWav(
-                            inputWavPath = ttsResult.wavPath,
-                            outputWavPath = stretchedFile.absolutePath,
-                            speed = placement.timeStretchSpeed,
-                        ).getOrElse { err ->
-                            return@withContext state.failOrCancel(projectId, current, err)
+                        if (stretchedFile.exists() && stretchedFile.length() > 44L) {
+                            stretchedFile.absolutePath
+                        } else {
+                            mediaProcessor.timeStretchWav(
+                                inputWavPath = ttsResult.wavPath,
+                                outputWavPath = stretchedFile.absolutePath,
+                                speed = placement.timeStretchSpeed,
+                            ).getOrElse { err ->
+                                checkpointSegments()
+                                return@withContext state.failOrCancel(projectId, current, err)
+                            }
                         }
                     } else {
                         ttsResult.wavPath
@@ -449,11 +482,15 @@ internal class Phase2DubRemuxRunner(
                     updatedSegments.addAll(calibratedList)
                 }
 
+                // Persist synthesized & aligned segments immediately so cancelling during mix/export never loses TTS work.
+                checkpointSegments()
+
                 // Release TTS model from RAM before mixing & remuxing
                 ttsEngine.release()
                 if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
 
                 val mixedWav = File(workDir, "dubbed_mix.wav")
+                val mixSigFile = File(workDir, "dubbed_mix.sig")
                 val accompanimentFile = current.accompanimentStemPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 44L }
                 val vocalsFile = current.vocalsStemPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 44L }
                 val effectiveMixMode = when {
@@ -472,55 +509,74 @@ internal class Phase2DubRemuxRunner(
                 }
                 val mixVocalsPath = if (effectiveMixMode == VocalMixMode.THREE_STEM_MIX) vocalsFile?.absolutePath else null
                 val mixVocalsVol = if (effectiveMixMode == VocalMixMode.THREE_STEM_MIX) current.audioConfig.originalVocalsVolume else 0f
-                state.updateProgress(
-                    projectId,
-                    PipelineProgress(
-                        phase = PipelinePhase.AUDIO_MIX_REMUX,
-                        completedItems = 0,
-                        totalItems = 2,
-                        fraction = 0.25f,
-                        backendLabel = "AudioMixer",
-                        message = when (effectiveMixMode) {
-                            VocalMixMode.THREE_STEM_MIX -> "Đang trộn 3 kênh (Giọng Việt · Giọng gốc · Nhạc nền)..."
-                            VocalMixMode.KEEP_ACCOMPANIMENT -> "Đang trộn giọng lồng lên nhạc nền đã tách..."
-                            VocalMixMode.AUTO_DUCK -> "Đang trộn âm thanh & auto-ducking..."
-                        },
-                        currentSourceSnippet = "Ghép ${placements.size} đoạn lồng tiếng",
-                        currentTargetSnippet = "Cân bằng âm lượng & mượt đoạn nối...",
-                        recentLogs = phase2Logs.toList(),
-                        startedAtEpochMs = phase2StartedAtMs,
-                    ),
-                )
-                mediaProcessor.mixDubbedTrack(
-                    originalWavPath = mixBaseWav.absolutePath,
-                    placements = placements,
-                    originalVolume = mixOrigVol,
-                    autoDucking = current.audioConfig.autoDucking && !isStemMix,
-                    outputWavPath = mixedWav.absolutePath,
-                    isAccompanimentStem = isStemMix,
-                    vocalsStemWavPath = mixVocalsPath,
-                    vocalsStemVolume = mixVocalsVol,
-                ) { mixFrac ->
+                val mixSignature = buildString {
+                    append(mixBaseWav.absolutePath).append(':').append(mixBaseWav.length()).append('|')
+                    append(effectiveMixMode.name).append('|')
+                    append(mixOrigVol).append('|').append(current.audioConfig.autoDucking && !isStemMix).append('|')
+                    append(mixVocalsPath.orEmpty()).append(':').append(mixVocalsVol).append('|')
+                    placements.forEach { p ->
+                        val f = File(p.wavPath)
+                        append(p.wavPath).append(':').append(f.length()).append('@')
+                            .append(p.startMs).append('/').append(p.maxDurationMs).append('#').append(p.dubVolume).append(';')
+                    }
+                }.hashCode().toString()
+                val canReuseMixedWav = mixedWav.exists() && mixedWav.length() > 44L &&
+                    mixSigFile.exists() && runCatching { mixSigFile.readText().trim() == mixSignature }.getOrDefault(false)
+
+                if (canReuseMixedWav) {
+                    pushPhase2Log(ProgressLogItem("Trộn âm thanh", "Dùng lại bản mix đã lưu (${placements.size} câu)", "Cache"))
+                } else {
                     state.updateProgress(
                         projectId,
                         PipelineProgress(
                             phase = PipelinePhase.AUDIO_MIX_REMUX,
                             completedItems = 0,
                             totalItems = 2,
-                            fraction = mixFrac * 0.5f,
+                            fraction = 0.25f,
                             backendLabel = "AudioMixer",
-                            message = "Đang trộn âm thanh...",
-                            currentSourceSnippet = "Mix ${placements.size} câu lồng tiếng",
-                            currentTargetSnippet = "Đang xử lý âm thanh (${(mixFrac * 100f).toInt()}%)...",
+                            message = when (effectiveMixMode) {
+                                VocalMixMode.THREE_STEM_MIX -> "Đang trộn 3 kênh (Giọng Việt · Giọng gốc · Nhạc nền)..."
+                                VocalMixMode.KEEP_ACCOMPANIMENT -> "Đang trộn giọng lồng lên nhạc nền đã tách..."
+                                VocalMixMode.AUTO_DUCK -> "Đang trộn âm thanh & auto-ducking..."
+                            },
+                            currentSourceSnippet = "Ghép ${placements.size} đoạn lồng tiếng",
+                            currentTargetSnippet = "Cân bằng âm lượng & mượt đoạn nối...",
                             recentLogs = phase2Logs.toList(),
                             startedAtEpochMs = phase2StartedAtMs,
                         ),
                     )
-                }.getOrElse { err ->
-                    return@withContext state.failOrCancel(projectId, current, err)
+                    mediaProcessor.mixDubbedTrack(
+                        originalWavPath = mixBaseWav.absolutePath,
+                        placements = placements,
+                        originalVolume = mixOrigVol,
+                        autoDucking = current.audioConfig.autoDucking && !isStemMix,
+                        outputWavPath = mixedWav.absolutePath,
+                        isAccompanimentStem = isStemMix,
+                        vocalsStemWavPath = mixVocalsPath,
+                        vocalsStemVolume = mixVocalsVol,
+                    ) { mixFrac ->
+                        state.updateProgress(
+                            projectId,
+                            PipelineProgress(
+                                phase = PipelinePhase.AUDIO_MIX_REMUX,
+                                completedItems = 0,
+                                totalItems = 2,
+                                fraction = mixFrac * 0.5f,
+                                backendLabel = "AudioMixer",
+                                message = "Đang trộn âm thanh...",
+                                currentSourceSnippet = "Mix ${placements.size} câu lồng tiếng",
+                                currentTargetSnippet = "Đang xử lý âm thanh (${(mixFrac * 100f).toInt()}%)...",
+                                recentLogs = phase2Logs.toList(),
+                                startedAtEpochMs = phase2StartedAtMs,
+                            ),
+                        )
+                    }.getOrElse { err ->
+                        return@withContext state.failOrCancel(projectId, current, err)
+                    }
+                    runCatching { mixSigFile.writeText(mixSignature) }
+                    pushPhase2Log(ProgressLogItem("Trộn âm thanh", "Hoàn tất mix ${placements.size} câu lồng tiếng", "OK"))
                 }
-
-                pushPhase2Log(ProgressLogItem("Trộn âm thanh", "Hoàn tất mix ${placements.size} câu lồng tiếng", "OK"))
+                if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
                 val outputMp4 = File(workDir, "NexoTransV_${current.id}.mp4")
                 state.updateProgress(
                     projectId,

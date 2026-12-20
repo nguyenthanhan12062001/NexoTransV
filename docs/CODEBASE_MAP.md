@@ -1,6 +1,6 @@
 # NexoTransV Codebase Map
 
-> Updated for `v2.0.13` (`versionCode = 30`) / `beta-v2.1.0-beta.14` (`versionCode = 31`) to reflect the export audio-loss fix, separated CapCut-style video editor, portrait-responsive layouts across all screens, unlimited duration, and TTS optimizations.
+> Updated for `v2.0.14` (`versionCode = 32`) / `beta-v2.1.0-beta.15` (`versionCode = 33`) to reflect the About C++ native status indicator dot, Media3 export progress/stall fix, Phase 2 step checkpointing, live feed fix, separated CapCut-style video editor, portrait-responsive layouts, and TTS optimizations.
 
 ---
 
@@ -20,8 +20,8 @@
   - `onnxruntime` `v1.17.1` static lib (`arm64-v8a` / `x86_64`) for Direct-ORT Silero VAD, PaddleOCR PP-OCRv4, and VieNeu-TTS v3 Turbo / MOSS 48kHz codec decoder.
   - `llama.cpp` (rev `19cce6919992fdffd92e0ac152caaf1e2b8f254e`) with optional `GGML_VULKAN` (requires host `glslc`, Vulkan-Headers `v1.4.363`, SPIRV-Headers `vulkan-sdk-1.4.341.0`) and `GGML_CPU_KLEIDIAI` on `arm64-v8a`.
 - **App Versioning (`/version.json`):**
-  - `stable`: `2.0.13` (`versionCode = 30`, tag `v2.0.13`, draft)
-  - `beta`: `2.1.0-beta.14` (`versionCode = 31`, `baseStableVersionCode = 30`, tag `beta-v2.1.0-beta.14`, draft)
+  - `stable`: `2.0.14` (`versionCode = 32`, tag `v2.0.14`, draft)
+  - `beta`: `2.1.0-beta.15` (`versionCode = 33`, `baseStableVersionCode = 32`, tag `beta-v2.1.0-beta.15`, draft)
 - **Deferred Roadmap & Release Notes (`/chuyphathanh.md`, migrated from deleted `/beta.md`):** Bundled APK asset notes, SDK ≥ 26 advanced layer note, deferred Phase 7 AI smart tools, secondary keyless fallback (`Pollinations / openai-fast`), advanced reasoning/ModelsDev metadata, SSE streaming translation, and CI/NDK verification checklist.
 - **Testing (JVM-only in container):** JUnit `4.13.2`, `kotlinx-coroutines-test` `1.10.2`, Robolectric `4.16.1` (`@Config(sdk = [36])`), Compose UI Test.
 
@@ -76,7 +76,7 @@
 - `MediaRemuxHelper.kt` — Low-level muxing helpers with fallback logic.
 - `LiveDubOverlayAudioProcessor.kt` — Real-time ExoPlayer preview audio overlay processor.
 - **Video Edit Engine (`edit/` & `src/main/cpp/`):**
-  - `edit/{EditContracts.kt, NativeEditBridge.kt, NativeVideoEditEngine.kt, Media3VideoEditEngine.kt, RoutingVideoEditGateway.kt, HevcEncoderSupport.kt, OverlayBitmapRasterizer.kt}` — Typed `EditPlan` v2 (`schemaVersion = 2`, keyframes, mask, chroma key, color adjustments, speed curve, effects, `usesAdvancedLayerFeatures()`), `@file:` spillover transport (`>200 KB`), upgraded `OverlayBitmapRasterizer` (`TextRasterStyle`, stroke/shadow/gradient/align/typewriter/karaoke highlight/font resolver), `HevcEncoderSupport`, Media3 fallback, and native-first routing (`SDK >= 26`).
+  - `edit/{EditContracts.kt, NativeEditBridge.kt, NativeVideoEditEngine.kt, Media3VideoEditEngine.kt, RoutingVideoEditGateway.kt, HevcEncoderSupport.kt, OverlayBitmapRasterizer.kt}` — Typed `EditPlan` v2 (`schemaVersion = 2`, keyframes, mask, chroma key, color adjustments, speed curve, effects, `usesAdvancedLayerFeatures()`), `@file:` spillover transport (`>200 KB`), upgraded `OverlayBitmapRasterizer` (`TextRasterStyle`, stroke/shadow/gradient/align/typewriter/karaoke highlight/font resolver), `HevcEncoderSupport`, Media3 fallback (with live `ProgressHolder` polling, H.264/AAC target MIME types, clip/audio duration clamping, and 60s stall watchdog), and native-first routing (`SDK >= 26`).
   - `src/main/cpp/` — Gated CMake build (`-PnexoEnableNativeBuild=true`, `c++_shared`, 16 KB alignment, `arm64-v8a`/`x86_64` real target + `edit_unavailable.cpp` stub): `include/nexo_edit/{status,edit_plan,job,sink}.h`, host-testable `src/plan/{timeline_math,edit_plan}` (v2 speedCurve/mask/chromaKey/colorAdj/effects parsing) + `src/dsp/{wav_io,gain_fade,resampler,wsola,peaks,mixer}`, `src/gl/frame_compositor` (17 filter presets, `uFilterIntensity`, exposure/temp/tint/vignette/fade, 7 SDF masks + invert/feather, chroma key + edge spill, blend modes), `src/media/media_helpers`, `src/render/{audio_timeline_renderer,video_timeline_renderer,thumb_strip,preview_compositor_jni}`, `src/edit_jni.cpp`, and `test/host_tests.cpp`.
 
 ### `:core:translate`
@@ -132,7 +132,7 @@
   - `repository/DubbingVoiceDictManager.kt` — global `nexo_pronunciation_dict.json` and VieNeu Nano-only cloned voices (`vieneu_nano_clones/`).
   - `repository/DubbingTranslationSupport.kt` & `repository/DubbingTtsPreviewManager.kt` — shared online/offline provider resolution, cache keys, concise-line check, TTS text prep, and cached audio preview synthesis.
   - `repository/Phase1ExtractTranscribeRunner.kt` & `repository/Phase1AnalyzeTranslateRunner.kt` — Phase 1 audio extract, optional Direct-ORT Spleeter stem separation + cached `stems/vocals_16k_mono.pcm` ASR input (graceful Auto-Ducking fallback), optional OCR/diarization, VAD/ASR + language-aware `AsrSegmentRefiner` + pause gate, and checkpointed duration-budgeted batched translation (online batch size `20` with 4-line `surroundingContextBefore`, 2-line `surroundingContextAfter`, and `speakerLabel`).
-  - `repository/Phase2OverflowRewriter.kt` & `repository/Phase2DubRemuxRunner.kt` — Phase 2 emits `EXTRACT_AUDIO` progress (+ `setWaveform`) when `original_mix.wav` is absent (e.g. imported SRT skipping Phase 1), `OVERFLOW` concise rewrite, pack-grouped TTS synthesis (`(engineKind, packId)` order with cached pack resolution, single `WavFileUtil.readHeader` on cache hit, and immediate per-segment live log + progress updates), `TIME_ALIGN` chronological `AnchorTimeAligner` / time-stretch progress, 3-mode mixing (`AUTO_DUCK`, `KEEP_ACCOMPANIMENT`, `THREE_STEM_MIX`), Fast Remux / `VideoEditGateway` render + `OverlayBitmapRasterizer` when `EditPlanBuilder.hasAnyEdits(current)` holds, and companion `.srt`.
+  - `repository/Phase2OverflowRewriter.kt` & `repository/Phase2DubRemuxRunner.kt` — Phase 2 emits `EXTRACT_AUDIO` progress (+ `setWaveform`) when `original_mix.wav` is absent (e.g. imported SRT skipping Phase 1), checkpoints `DubbingProject.segments` after `OVERFLOW` rewrite, during/after pack-grouped TTS synthesis (`(engineKind, packId)` order, `WavFileUtil.readHeader` cache reuse, immediate per-segment live logs), and after `TIME_ALIGN` (reusing existing `*_aligned.wav` clips) so cancelling during export never loses voice work, caches `dubbed_mix.wav` via `dubbed_mix.sig` across 3-mode mixing (`AUTO_DUCK`, `KEEP_ACCOMPANIMENT`, `THREE_STEM_MIX`), runs Fast Remux / `VideoEditGateway` render + `OverlayBitmapRasterizer` when `EditPlanBuilder.hasAnyEdits(current)` holds, and writes companion `.srt`.
   - `repository/SelectiveRetranslateRunner.kt` — selective segment re-translation preserving surrounding context.
 - `DubbingHomeViewModel.kt`, `DubbingHomeScreen.kt`, `home/{ProjectCard.kt, PermissionCard.kt}`, `BackgroundPermissionUtils.kt` — Adaptive Home (stacked portrait actions + full-width grid or 2-column landscape; brand mark, New Project, Import from Files/SAF, Workflow Setup entry, Recent Projects grid with `Chỉnh sửa video` quick-open menu item routing to `VideoEditorRoute`, Settings icon, optional permission card; `safeDrawing` insets).
 - `EditUndoStack.kt` — Bounded Undo/Redo snapshot stack (max depth 50) for Edit Mode.
@@ -161,11 +161,11 @@
 - `DubbingUiText.kt` — Localized string mappings for errors/phases/languages.
 
 ### `:feature:settings:api` & `:feature:settings:impl`
-- `SettingsApi.kt` — `SettingsRoute`, `ThemeMode`, `AppLanguageMode`, `AppSettings` (incl. `onlineTranslation`, `hasGeminiApiKey`, `savedWorkflowPresets`, `activeWorkflowPresetId`), `AppAboutInfo`, `SettingsRepository` (incl. encrypted Gemini API key, Kilo Free model/catalog, online style methods, full `DubbingAudioConfig` save, and custom workflow preset CRUD/apply).
+- `SettingsApi.kt` — `SettingsRoute`, `ThemeMode`, `AppLanguageMode`, `AppSettings` (incl. `onlineTranslation`, `hasGeminiApiKey`, `savedWorkflowPresets`, `activeWorkflowPresetId`), `AppAboutInfo` (incl. `isNativeCppActive`), `SettingsRepository` (incl. encrypted Gemini API key, Kilo Free model/catalog, online style methods, full `DubbingAudioConfig` save, and custom workflow preset CRUD/apply).
 - `AndroidKeystoreSecretCipher.kt` — AES-256-GCM encryption via `AndroidKeyStore` (with app-private fallback in JVM/Robolectric tests) for protecting user Gemini API keys at rest.
 - `DataStoreSettingsRepository.kt` — DataStore Preferences persistence (incl. encrypted `gemini_api_key_enc_v1`, cached Gemini & Kilo Free models JSON, style presets & custom instruction, full `VoiceTuningParams` & audio config incl. `vocalMixMode`/`originalVocalsVolume`, and custom `savedWorkflowPresets` JSON) + cache size/cleanup.
 - `OnlineTranslationSettingsCard.kt` — Online Models sub-section UI: 4-provider selector (`Offline`, `Kilo Free`, `Gemini API`, `Tự động`), Kilo Free keyless model refresh & dropdown, Gemini BYOK key input + Save & Load Free Models + dynamic dropdown, style preset `FilterChip`s & custom style note, offline fallback switch, and disabled greyed-out Firebase AI Logic `Beta` card.
-- `SettingsViewModel.kt`, `SettingsScreen.kt` — Adaptive Settings UI (single scroll column in portrait, 2-column in landscape) with Workflow Setup entry card, theme, app language, **grouped Offline & Online Models card**, default source language/TTS/speed/GPU/ducking/SRT/bilingual-SRT, permissions, cache cleanup, about info (`Nguyen Thanh An`), `safeDrawing` insets.
+- `SettingsViewModel.kt`, `SettingsScreen.kt` — Adaptive Settings UI (single scroll column in portrait, 2-column in landscape) with Workflow Setup entry card, theme, app language, **grouped Offline & Online Models card**, default source language/TTS/speed/GPU/ducking/SRT/bilingual-SRT, permissions, cache cleanup, about info (`Nguyen Thanh An`, C++ native status dot backed by `NativeEditBridge.isLoaded()`), `safeDrawing` insets.
 
 ### `/buildSrc` & `/.github/`
 - `buildSrc/src/main/kotlin/com/nexo/transvideo/buildsrc/{VersionManifest.kt, GitVersionValidator.kt, ChangelogGenerator.kt, SimpleJson.kt}` — Gradle versioning & changelog tasks (`validateVersionManifest`, `generateChangelog`).

@@ -23,8 +23,13 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.nexo.transvideo.core.common.DispatcherProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
@@ -34,6 +39,7 @@ import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -782,11 +788,14 @@ class AndroidMediaProcessor(
 
             val composition = Composition.Builder(videoSeq, audioSeq).build()
 
+            val parentContext = coroutineContext
             suspendCancellableCoroutine { cont ->
+                var progressJob: Job? = null
                 val transformer = Transformer.Builder(context)
                     .addListener(
                         object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                progressJob?.cancel()
                                 activeTransformer = null
                                 onProgress(1f)
                                 if (cont.isActive) cont.resume(outFile.absolutePath)
@@ -797,6 +806,7 @@ class AndroidMediaProcessor(
                                 exportResult: ExportResult,
                                 exportException: ExportException,
                             ) {
+                                progressJob?.cancel()
                                 activeTransformer = null
                                 if (cont.isActive) {
                                     cont.resumeWith(Result.failure(exportException))
@@ -807,10 +817,41 @@ class AndroidMediaProcessor(
                     .build()
                 activeTransformer = transformer
                 cont.invokeOnCancellation {
-                    transformer.cancel()
+                    progressJob?.cancel()
+                    runCatching { transformer.cancel() }
                     activeTransformer = null
                 }
                 transformer.start(composition, outFile.absolutePath)
+                val progressHolder = ProgressHolder()
+                progressJob = CoroutineScope(parentContext).launch {
+                    var lastPct = -1
+                    var lastChangeAtMs = System.currentTimeMillis()
+                    while (cont.isActive) {
+                        delay(250L)
+                        if (!cont.isActive) break
+                        val state = runCatching { transformer.getProgress(progressHolder) }
+                            .getOrDefault(Transformer.PROGRESS_STATE_UNAVAILABLE)
+                        val now = System.currentTimeMillis()
+                        if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                            val pct = progressHolder.progress.coerceIn(0, 100)
+                            if (pct > lastPct) {
+                                lastPct = pct
+                                lastChangeAtMs = now
+                            }
+                            onProgress((pct / 100f).coerceIn(0f, 0.99f))
+                        } else if (state == Transformer.PROGRESS_STATE_NOT_STARTED) {
+                            break
+                        }
+                        if (now - lastChangeAtMs > 60_000L) {
+                            runCatching { transformer.cancel() }
+                            activeTransformer = null
+                            if (cont.isActive) {
+                                cont.resumeWith(Result.failure(IllegalStateException("Media3 Transformer dừng không tiến triển quá 60s.")))
+                            }
+                            break
+                        }
+                    }
+                }
             }
         }
     }

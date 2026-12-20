@@ -3,25 +3,49 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.13",
-    "versionCode": 30,
+    "versionName": "2.0.14",
+    "versionCode": 32,
     "status": "draft",
     "releasedAt": "2026-12-20",
-    "tag": "v2.0.13",
+    "tag": "v2.0.14",
     "commitSha": "",
-    "releaseNotes": "v2.0.13: Fixed dubbed audio loss on video-only export, separated the CapCut-style Video Editor from Dubbing & Translation Studio with dedicated export CTAs and compact dismissible header notice, enabled fullUser rotation, and shipped portrait-responsive layouts across Studio, Home, Workflow Setup, Models, and Settings."
+    "releaseNotes": "v2.0.14: Added C++ native status indicator dot (green/gray) in Settings About card, fixed Media3 fallback export stalling at 52% with progress polling and stall watchdog, added Phase 2 step-by-step checkpointing to preserve synthesized audio on cancel, fixed missing Phase 2 EXTRACT_AUDIO progress bar and delayed live feed, and resolved remaining portrait narrow-width issues."
   },
   "beta": {
-    "versionName": "2.1.0-beta.14",
-    "versionCode": 31,
-    "baseStableVersionCode": 30,
+    "versionName": "2.1.0-beta.15",
+    "versionCode": 33,
+    "baseStableVersionCode": 32,
     "status": "draft",
     "releasedAt": "2026-12-20",
-    "tag": "beta-v2.1.0-beta.14",
+    "tag": "beta-v2.1.0-beta.15",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.14 aligned with v2.0.13 export audio fix, separated CapCut-style Video Editor, and portrait-responsive UI across all top-level screens."
+    "releaseNotes": "Beta v2.1.0-beta.15 aligned with v2.0.14 About C++ native status indicator, Media3 export progress/stall fix, Phase 2 step checkpointing, and live feed fixes."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.14",
+      "versionCode": 32,
+      "date": "2026-12-20",
+      "tag": "v2.0.14",
+      "notes": [
+        "Added green/gray C++ native engine status indicator dot in Settings About card backed by NativeEditBridge.isLoaded() via AppAboutInfo.isNativeCppActive.",
+        "Fixed Media3VideoEditEngine and AndroidMediaProcessor.remuxWithTransformerFallback stalling at 52% by adding ProgressHolder polling (250ms), duration clamping, H.264/AAC target MIME types, and a 60s stall watchdog.",
+        "Added Phase 2 step-by-step checkpointing and dubbed_mix.sig reuse in Phase2DubRemuxRunner so canceling during video export preserves synthesized voice audio.",
+        "Fixed missing Phase 2 progress bar when skipping Phase 1 (EXTRACT_AUDIO progress + waveform) and resolved delayed live feed by logging per segment and scrolling LiveFeedColumn to index 0.",
+        "Completed portrait/narrow-width audit fixes across Studio, Home, Workflow Setup, and Settings cards."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.15",
+      "versionCode": 33,
+      "date": "2026-12-20",
+      "tag": "beta-v2.1.0-beta.15",
+      "notes": [
+        "Aligned beta channel with v2.0.14 About C++ native status indicator, Media3 export progress/stall fix, Phase 2 step checkpointing, and live feed fixes."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.13",

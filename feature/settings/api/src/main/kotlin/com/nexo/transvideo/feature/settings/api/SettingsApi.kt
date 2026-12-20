@@ -47,6 +47,7 @@ data class AppAboutInfo(
     val authorName: String = "Nguyen Thanh An",
     val versionName: String = "1.0.0",
     val versionCode: Int = 1,
+    val isNativeCppActive: Boolean = false,
     val description: String = "NexoTransV là studio dịch thuật và lồng tiếng video ngoại tuyến (offline) " +
         "thiết kế theo giao diện ngang chuyên nghiệp. Ứng dụng tích hợp Silero VAD, SenseVoice/Paraformer ASR " +
         "và mô hình AI dịch thuật lượng tử hóa GGUF (llama.cpp), cho phép rà soát & chỉnh sửa từng câu thoại " +

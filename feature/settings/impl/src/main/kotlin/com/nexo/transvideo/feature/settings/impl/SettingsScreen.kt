@@ -80,6 +80,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -446,6 +448,34 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+
+                        val cppActive = state.aboutInfo.isNativeCppActive
+                        val cppStatusText = stringResource(
+                            if (cppActive) R.string.settings_about_cpp_active else R.string.settings_about_cpp_inactive,
+                        )
+                        val cppDotCd = stringResource(
+                            if (cppActive) R.string.settings_about_cpp_cd_active else R.string.settings_about_cpp_cd_inactive,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(if (cppActive) palette.fits else MaterialTheme.colorScheme.outline)
+                                    .semantics { contentDescription = cppDotCd }
+                                    .testTag("settings_about_cpp_status_dot"),
+                            )
+                            Text(
+                                text = cppStatusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (cppActive) palette.fits else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
 
