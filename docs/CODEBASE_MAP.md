@@ -102,15 +102,18 @@
   - `nativebridge/NativeNexoBridge.kt` — Singleton loading `libnexo_tts.so` and declaring all `external fun native*` JNI methods.
 - **Process-Isolated IPC (`ipc/`, `:core:speech` depends on `:core:media`):**
   - `NativeWorkerProtocol.kt` — Command/event constants & `@Serializable` payloads (incl. `voiceKey`, `cloningDir`, `MSG_ENROLL_NANO_VOICE`, `MSG_SEPARATE_STEMS`, `MSG_EDIT_RENDER_AUDIO`, `MSG_EDIT_RENDER_VIDEO`, `MSG_EDIT_MIX_DUB`, `MSG_EDIT_THUMB_STRIP`).
-  - `NativeWorkerService.kt` — Bound service hosted in `android:process=":native"` executing hardware probe, VAD/ASR, translation, TTS (forwarding `voiceKey` / `cloningDir`), Nano voice cloning enrollment (`MSG_ENROLL_NANO_VOICE`), Direct-ORT Spleeter vocal separation (`MSG_SEPARATE_STEMS`), and `NativeVideoEditEngine` (`MSG_EDIT_*`, resolving URIs via `contentResolver.openFileDescriptor`).
+  - `NativeWorkerService.kt` — Bound service hosted in `android:process=":native"` executing hardware probe, VAD/ASR, translation, TTS (forwarding `voiceKey` / `cloningDir` and applying `ThermalExecutionMonitor` thread caps & cool-down), Nano voice cloning enrollment (`MSG_ENROLL_NANO_VOICE`), Direct-ORT Spleeter vocal separation (`MSG_SEPARATE_STEMS`), and `NativeVideoEditEngine` (`MSG_EDIT_*`, resolving URIs via `contentResolver.openFileDescriptor`).
+  - `ThermalExecutionMonitor.kt` — API 29+ `PowerManager.currentThermalStatus` helper and pure-JVM adaptive thread-cap/cool-down policy for TTS synthesis.
+  - `SpeechAudioPolish.kt` — Includes single-pass in-memory `applyPitchAndPolishInPlace(...)` combining pitch shift and audio polish without double WAV I/O.
   - `RemoteNativeWorkerClient.kt` — Binder/Messenger client handling auto-rebind, request tracking, cancellation, and crash recovery.
   - `RemoteNativeGateways.kt`, `RemoteVideoEditGateway.kt` — `RemoteHardwareProbeGateway`, `RemoteVadAsrEngine`, `RemoteLlmTranslationGateway`, `RemoteTtsEngine` (incl. `enrollNanoClonedVoice`), `RemoteVocalSeparatorGateway`, `RemoteVideoEditGateway` (preserves `EditStatus` prefixes across IPC).
 - **Pure-Kotlin VieNeu-TTS v3 Turbo & v3 Nano ONNX Stack (`vieneu/`):**
-  - `VieNeuTurboOnnxEngine.kt`, `VieNeuTurboSynthesizer.kt`, `VieNeuTurboTokenizer.kt`, `VieNeuNanoOnnxEngine.kt`, `VieNeuNanoSynthesizer.kt` (preset + `clone:<id>` synthesis & offline enrollment), `AudioReferenceDecoder.kt` (pure-Kotlin WAV + MediaCodec audio decoder), `VieNeuVoiceStore.kt` (preset loading + Nano clone JSON store/rename/delete), `MossCodecRunner.kt`, `OnnxDenoiserRunner.kt`, `AudioPostProcessor.kt`, `VieNeuAudioDsp.kt`, `VieNeuChunker.kt`, `VieNeuTurboUtils.kt`, `VieNeuTypes.kt`, `NpzArchive.kt`
+  - `VieNeuTurboOnnxEngine.kt` (producer–consumer parallel MOSS decode via `MossCodecRunner.openStreamDecoder()`, `VoicePrefixCache`, reused feed maps), `VieNeuTurboSynthesizer.kt`, `VieNeuTurboTokenizer.kt`, `VieNeuNanoOnnxEngine.kt`, `VieNeuNanoSynthesizer.kt` (preset + `clone:<id>` synthesis & offline enrollment), `VieNeuModelFiles.kt` (`.ort` > `.int8.onnx` > `.fp16.onnx` > `.onnx` variant resolver), `VieNeuOrtSessionConfig.kt` (centralized ORT `1.22.0` `SessionOptions`: `ALL_OPT`, memory pattern, conditional spinning, optional XNNPACK/NNAPI), `VieNeuFastMath.kt` (unrolled dot product, early-exit EOS speech argmax, LRU `VoicePrefixCache`), `AudioReferenceDecoder.kt` (pure-Kotlin WAV + MediaCodec audio decoder), `VieNeuVoiceStore.kt` (preset loading + Nano clone JSON store/rename/delete), `MossCodecRunner.kt` (public `StreamDecoder` interface reusing tensor/feed maps), `OnnxDenoiserRunner.kt`, `AudioPostProcessor.kt`, `VieNeuAudioDsp.kt`, `VieNeuChunker.kt`, `VieNeuTurboUtils.kt`, `VieNeuTypes.kt`, `NpzArchive.kt`
   - Vietnamese G2P / normalization: `SeaG2pMarkdown.kt`, `SeaG2pPhonemizer.kt`, `SeaG2pPuncNorm.kt`, `SeaViDateTime.kt`, `SeaViMisc.kt`, `SeaViNormalizer.kt`, `SeaViTechnical.kt`, `SeaViUnits.kt`, `SeapPhonemeDict.kt`, `ViNormalizerResources.kt`, `ViNumberWords.kt`.
+  - Unit tests: incl. `TtsOptimizationHelpersTest.kt` (model variant priority, fast math/EOS, `VoicePrefixCache`, `ThermalExecutionMonitor`, single-pass pitch+polish).
 - **Native C++/CMake (`src/main/cpp/`):**
-  - `CMakeLists.txt` — Fetches/caches deps, pre-caches `sherpa-onnx` sub-deps, patches `ggml-vulkan.cpp`, verifies `sherpa-onnx` `c-api.h` symbols.
-  - `include/tts_engine.h`, `src/nexo_tts_jni.cpp`, `src/hardware_probe.cpp`, `src/sherpa_asr_engine.cpp`, `src/llama_translator_engine.cpp`, `src/sherpa_engine.cpp`, `src/vieneu_engine.cpp`, `src/sherpa_diarization_engine.cpp`, `src/sherpa_source_separation_engine.cpp`, `src/tts_unavailable.cpp`.
+  - `CMakeLists.txt` — Configurable `NEXO_ORT_VERSION` (default `1.17.1`), `-O3` on `nexo_tts`, fetches/caches deps, pre-caches `sherpa-onnx` sub-deps, patches `ggml-vulkan.cpp`, verifies `sherpa-onnx` `c-api.h` symbols.
+  - `include/tts_engine.h`, `src/nexo_tts_jni.cpp`, `src/native_dsp_simd.cpp` (C++17 + ARM NEON dot-product, early-exit EOS argmax, `sched_setaffinity` big-core pinning), `src/hardware_probe.cpp`, `src/sherpa_asr_engine.cpp`, `src/llama_translator_engine.cpp`, `src/sherpa_engine.cpp`, `src/vieneu_engine.cpp`, `src/sherpa_diarization_engine.cpp`, `src/sherpa_source_separation_engine.cpp`, `src/tts_unavailable.cpp`.
 
 ### `:feature:models:api` & `:feature:models:impl`
 - `ModelsApi.kt` — `ModelsRoute`, `ResolvedPhase1Models`, `ModelCatalogRepository` (incl. `resolvePhase1Models(sourceLanguage, requireOfflineTranslation)`, `resolveTtsModels(preferredKind, preferredPackId)`, and `resolveOcrModels()`).
@@ -129,7 +132,7 @@
   - `repository/DubbingVoiceDictManager.kt` — global `nexo_pronunciation_dict.json` and VieNeu Nano-only cloned voices (`vieneu_nano_clones/`).
   - `repository/DubbingTranslationSupport.kt` & `repository/DubbingTtsPreviewManager.kt` — shared online/offline provider resolution, cache keys, concise-line check, TTS text prep, and cached audio preview synthesis.
   - `repository/Phase1ExtractTranscribeRunner.kt` & `repository/Phase1AnalyzeTranslateRunner.kt` — Phase 1 audio extract, optional Direct-ORT Spleeter stem separation + cached `stems/vocals_16k_mono.pcm` ASR input (graceful Auto-Ducking fallback), optional OCR/diarization, VAD/ASR + language-aware `AsrSegmentRefiner` + pause gate, and checkpointed duration-budgeted batched translation (online batch size `20` with 4-line `surroundingContextBefore`, 2-line `surroundingContextAfter`, and `speakerLabel`).
-  - `repository/Phase2OverflowRewriter.kt` & `repository/Phase2DubRemuxRunner.kt` — Phase 2 `OVERFLOW` concise rewrite, TTS cache/synthesis + rate calibration, `AnchorTimeAligner`, time-stretch, 3-mode mixing (`AUTO_DUCK`, `KEEP_ACCOMPANIMENT`, `THREE_STEM_MIX`), Fast Remux for untouched videos / `VideoEditGateway` render + `OverlayBitmapRasterizer` when `EditPlanBuilder.hasAnyEdits(current)` holds, and companion `.srt`.
+  - `repository/Phase2OverflowRewriter.kt` & `repository/Phase2DubRemuxRunner.kt` — Phase 2 `OVERFLOW` concise rewrite, pack-grouped TTS synthesis (`(engineKind, packId)` order with cached pack resolution, single `WavFileUtil.readHeader` on cache hit, and per-segment elapsed-time badge) followed by strictly chronological `AnchorTimeAligner` / time-stretch / 3-mode mixing (`AUTO_DUCK`, `KEEP_ACCOMPANIMENT`, `THREE_STEM_MIX`), Fast Remux for untouched videos / `VideoEditGateway` render + `OverlayBitmapRasterizer` when `EditPlanBuilder.hasAnyEdits(current)` holds, and companion `.srt`.
   - `repository/SelectiveRetranslateRunner.kt` — selective segment re-translation preserving surrounding context.
 - `DubbingHomeViewModel.kt`, `DubbingHomeScreen.kt`, `home/{ProjectCard.kt, PermissionCard.kt}`, `BackgroundPermissionUtils.kt` — Simplified clean Home (brand mark, New Project, Import from Files/SAF, Workflow Setup entry, Recent Projects grid, Settings icon, optional permission card; `displayCutout` insets).
 - `EditUndoStack.kt` — Bounded Undo/Redo snapshot stack (max depth 50) for Edit Mode.
@@ -196,11 +199,14 @@
 
 ---
 
-## 4. JNI Surface (`NativeNexoBridge` ↔ `nexo_tts_jni.cpp`)
+## 4. JNI Surface (`NativeNexoBridge` ↔ `nexo_tts_jni.cpp` / `native_dsp_simd.cpp`)
+- `NativeNexoBridge.isLoaded(): Boolean` → checks whether `libnexo_tts.so` loaded cleanly
 - `nativeProbeHardwareJson(): String` → JSON `HardwareInfo`
 - `nativeBeginSession()` → clears `g_cancel_requested`
-- `nativeInitModel(...)` → calls `clearEngineLocked()`, caches active TTS engine by file inode/size/mtime & config
+- `nativeInitModel(...)` → calls `clearTtsEngineLocked()` (**preserves cached GGUF translator model**), caches active TTS engine by file inode/size/mtime & config (ignores `noiseScale`/`noiseScaleW` in `cacheHit` for `VIENEU_TURBO`/`VIENEU_NANO`; retained for `PIPER`/`KOKORO`)
 - `nativeSynthesizeChunk(..., sink: NativeAudioSink): Int` → streams PCM float chunks (`0` ok, `1` cancelled, `-1` error)
+- `nativeSynthesizeToWav(...): Long` → writes mono PCM16 WAV directly in C++ without per-chunk JNI float-array callbacks (packs `(sampleRate << 32) | durationMs`; `-1L` error, `-2L` cancelled)
+- `nativeMatVecFloat(...)` / `nativeIsEosSpeech(...)` / `nativePinBigCores(...)` → C++17 ARM NEON SIMD dot-product, early-exit EOS argmax, and `sched_setaffinity` big-core pinning (`src/native_dsp_simd.cpp`)
 - `nativeRunVadAsrJson(...)` → calls `clearEngineLocked()`, returns JSON segment array
 - `nativeTranslateBatch(...)` → calls `clearTtsEngineLocked()` (**preserves translator GGUF cache across batches**), returns `String[]`
 - `nativeRunDiarizationJson(...)` → calls `clearEngineLocked()`, returns speaker turns JSON *(unwired)*

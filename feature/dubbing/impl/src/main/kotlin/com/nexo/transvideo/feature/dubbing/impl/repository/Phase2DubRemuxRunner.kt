@@ -106,36 +106,82 @@ internal class Phase2DubRemuxRunner(
 
                 val dictRules = voiceDict.pronunciationDict.value
                 val dictHash = DubbingTtsPreviewManager.hashPronunciationDict(dictRules)
+                val resolvedPackPaths = HashMap<Pair<TtsEngineKind, String>, com.nexo.transvideo.core.speech.TtsModelPaths>()
+                resolvedPackPaths[ttsPaths.engineKind to current.audioConfig.ttsPackId.orEmpty()] = ttsPaths
 
-                activeSegments.forEachIndexed { activeIdx, seg ->
-                    if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
+                data class PreparedTtsItem(
+                    val activeIdx: Int,
+                    val seg: com.nexo.transvideo.core.model.DubSegment,
+                    val nextStart: Long?,
+                    val segTtsPaths: com.nexo.transvideo.core.speech.TtsModelPaths,
+                    val segPackId: String,
+                    val effectiveSpeakerId: Int,
+                    val effectiveVoiceKey: String,
+                    val effectiveReferenceAudio: String,
+                    val voiceRateKey: String,
+                )
+
+                val preparedItems = activeSegments.mapIndexed { activeIdx, seg ->
                     val nextStart = activeSegments.getOrNull(activeIdx + 1)?.startMs
                     val speakerProfile = speakerProfileMap[seg.speakerLabel]?.takeIf { it.hasExplicitVoiceOverride() }
                     val segEngineKind = speakerProfile?.ttsEngineKind ?: current.audioConfig.ttsEngineKind
-                    val segPackId = speakerProfile?.ttsPackId?.takeIf { it.isNotBlank() } ?: current.audioConfig.ttsPackId
-                    val segTtsPaths = if (
-                        speakerProfile?.ttsPackId?.takeIf { it.isNotBlank() } != null && speakerProfile.ttsPackId != current.audioConfig.ttsPackId ||
-                        speakerProfile?.ttsEngineKind != null && speakerProfile.ttsEngineKind != current.audioConfig.ttsEngineKind
-                    ) {
-                        modelCatalog.resolveTtsModels(segEngineKind, segPackId).getOrNull() ?: ttsPaths
-                    } else {
-                        ttsPaths
+                    val segPackId = speakerProfile?.ttsPackId?.takeIf { it.isNotBlank() } ?: current.audioConfig.ttsPackId.orEmpty()
+                    val packKey = segEngineKind to segPackId
+                    val segTtsPaths = resolvedPackPaths.getOrPut(packKey) {
+                        if (
+                            speakerProfile?.ttsPackId?.takeIf { it.isNotBlank() } != null && speakerProfile.ttsPackId != current.audioConfig.ttsPackId ||
+                            speakerProfile?.ttsEngineKind != null && speakerProfile.ttsEngineKind != current.audioConfig.ttsEngineKind
+                        ) {
+                            modelCatalog.resolveTtsModels(segEngineKind, segPackId.ifBlank { null }).getOrNull() ?: ttsPaths
+                        } else {
+                            ttsPaths
+                        }
                     }
                     val effectiveSpeakerId = speakerProfile?.speakerId ?: current.audioConfig.speakerId
                     val effectiveVoiceKey = (speakerProfile?.voiceKey?.takeIf { it.isNotBlank() } ?: current.audioConfig.voiceKey).orEmpty()
                     val effectiveReferenceAudio = speakerProfile?.referenceAudioPath.orEmpty()
-                    val voiceRateKey = "${segTtsPaths.engineKind.name}:${segPackId.orEmpty()}:$effectiveSpeakerId:$effectiveVoiceKey:$effectiveReferenceAudio"
-                    val voiceMsPerSyllable = calibratedRateByVoice[voiceRateKey] ?: AnchorTimeAligner.MS_PER_SYLLABLE_NORMAL
+                    val voiceRateKey = "${segTtsPaths.engineKind.name}:$segPackId:$effectiveSpeakerId:$effectiveVoiceKey:$effectiveReferenceAudio"
+                    PreparedTtsItem(
+                        activeIdx = activeIdx,
+                        seg = seg,
+                        nextStart = nextStart,
+                        segTtsPaths = segTtsPaths,
+                        segPackId = segPackId,
+                        effectiveSpeakerId = effectiveSpeakerId,
+                        effectiveVoiceKey = effectiveVoiceKey,
+                        effectiveReferenceAudio = effectiveReferenceAudio,
+                        voiceRateKey = voiceRateKey,
+                    )
+                }
+
+                // Group synthesis by (engineKind, packId) so alternating speakers never evict/reload
+                // cached TTS engines mid-run. Placement still runs strictly in chronological order.
+                val synthesisOrder = preparedItems.sortedBy { "${it.segTtsPaths.engineKind.name}:${it.segPackId}" }
+                data class SynthesizedItemResult(
+                    val ttsResult: TtsSynthesisResult,
+                    val normalizedTtsText: String,
+                    val nativeSpeed: Float,
+                    val cacheKey: String,
+                    val wasCacheHit: Boolean,
+                    val elapsedMs: Long,
+                )
+                val synthResultsByIdx = HashMap<Int, SynthesizedItemResult>(preparedItems.size)
+                val tuning = current.audioConfig.voiceTuning
+
+                synthesisOrder.forEachIndexed { synthStep, item ->
+                    if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
+                    val seg = item.seg
+                    val voiceMsPerSyllable = calibratedRateByVoice[item.voiceRateKey] ?: AnchorTimeAligner.MS_PER_SYLLABLE_NORMAL
 
                     state.updateProgress(
                         projectId,
                         PipelineProgress(
                             phase = PipelinePhase.TTS_SYNTHESIS,
-                            completedItems = activeIdx,
+                            completedItems = synthStep,
                             totalItems = activeSegments.size,
-                            fraction = activeIdx.toFloat() / activeSegments.size.coerceAtLeast(1),
-                            backendLabel = segTtsPaths.engineKind.displayName,
-                            message = "Đang tổng hợp giọng Việt ${activeIdx + 1}/${activeSegments.size}...",
+                            fraction = synthStep.toFloat() / activeSegments.size.coerceAtLeast(1),
+                            backendLabel = item.segTtsPaths.engineKind.displayName,
+                            message = "Đang tổng hợp giọng Việt ${synthStep + 1}/${activeSegments.size}...",
                             currentSourceSnippet = "#${seg.index + 1} • ${seg.speakerLabel} (${seg.sourceText})",
                             currentTargetSnippet = seg.translatedText,
                             recentLogs = phase2Logs.toList(),
@@ -145,49 +191,49 @@ internal class Phase2DubRemuxRunner(
 
                     val prelimEval = AnchorTimeAligner.evaluateSegment(
                         segment = seg,
-                        nextActiveSegmentStartMs = nextStart,
+                        nextActiveSegmentStartMs = item.nextStart,
                         maxSpeedCap = current.audioConfig.maxSpeedCap,
                         totalVideoDurationMs = current.durationMs,
                         msPerSyllable = voiceMsPerSyllable,
                     )
                     val normalizedTtsText = DubbingTtsPreviewManager.prepareTextForTts(
                         seg.translatedText,
-                        segTtsPaths.engineKind,
+                        item.segTtsPaths.engineKind,
                         dictRules,
                     )
-                    val tuning = current.audioConfig.voiceTuning
-                    val nativeSpeed = if (segTtsPaths.engineKind == TtsEngineKind.PIPER) {
+                    val nativeSpeed = if (item.segTtsPaths.engineKind == TtsEngineKind.PIPER) {
                         (prelimEval.recommendedSpeed * tuning.speed).coerceIn(0.5f, maxOf(current.audioConfig.maxSpeedCap, tuning.speed))
                     } else {
                         tuning.speed.coerceIn(0.5f, 2.0f)
                     }
                     val cacheKey = DubbingTtsPreviewManager.buildTtsCacheKey(
                         text = normalizedTtsText,
-                        speakerId = effectiveSpeakerId,
-                        engineKind = segTtsPaths.engineKind,
+                        speakerId = item.effectiveSpeakerId,
+                        engineKind = item.segTtsPaths.engineKind,
                         nativeSpeed = nativeSpeed,
-                        referenceAudioPath = effectiveReferenceAudio,
-                        packId = segPackId.orEmpty(),
-                        voiceKey = effectiveVoiceKey,
+                        referenceAudioPath = item.effectiveReferenceAudio,
+                        packId = item.segPackId,
+                        voiceKey = item.effectiveVoiceKey,
                         dictHash = dictHash,
                         tuning = tuning,
                     )
                     val cachedWav = File(ttsDir, "seg_cache_${cacheKey}.wav")
-                    val cachedDurationMs = if (cachedWav.exists() && cachedWav.length() > 44L) {
-                        runCatching { WavFileUtil.readHeader(cachedWav).durationMs }.getOrNull()?.takeIf { it > 0L }
+                    val cachedHeader = if (cachedWav.exists() && cachedWav.length() > 44L) {
+                        runCatching { WavFileUtil.readHeader(cachedWav) }.getOrNull()?.takeIf { it.durationMs > 0L }
                     } else null
 
-                    val ttsResult = if (cachedDurationMs != null) {
+                    val itemStartMs = System.currentTimeMillis()
+                    val ttsResult = if (cachedHeader != null) {
                         TtsSynthesisResult(
                             wavPath = cachedWav.absolutePath,
-                            sampleRate = WavFileUtil.readHeader(cachedWav).sampleRate,
-                            durationMs = cachedDurationMs,
-                            activeBackend = "${segTtsPaths.engineKind.displayName} (Cache)",
+                            sampleRate = cachedHeader.sampleRate,
+                            durationMs = cachedHeader.durationMs,
+                            activeBackend = "${item.segTtsPaths.engineKind.displayName} (Cache)",
                         )
                     } else {
                         ttsEngine.synthesizeToWave(
                             TtsSynthesizeRequest(
-                                modelPaths = segTtsPaths,
+                                modelPaths = item.segTtsPaths,
                                 text = normalizedTtsText,
                                 outputWavPath = cachedWav.absolutePath,
                                 speed = nativeSpeed,
@@ -202,9 +248,9 @@ internal class Phase2DubRemuxRunner(
                                 nanoSteps = tuning.nanoSteps,
                                 nanoCfg = tuning.nanoCfg,
                                 nanoSway = tuning.nanoSway,
-                                speakerId = effectiveSpeakerId,
-                                voiceKey = effectiveVoiceKey,
-                                referenceAudioPath = effectiveReferenceAudio,
+                                speakerId = item.effectiveSpeakerId,
+                                voiceKey = item.effectiveVoiceKey,
+                                referenceAudioPath = item.effectiveReferenceAudio,
                                 cloningDir = voiceDict.nanoCloningDir.absolutePath,
                                 numThreads = threads,
                                 useGpu = useGpu,
@@ -213,19 +259,35 @@ internal class Phase2DubRemuxRunner(
                             return@withContext state.failOrCancel(projectId, current, err)
                         }
                     }
+                    val elapsedMs = (System.currentTimeMillis() - itemStartMs).coerceAtLeast(0L)
 
                     // Calibrate actual speaking rate per TTS voice normalized to 1.0x speed.
                     val normalizedNormalSpeedMs = (ttsResult.durationMs * nativeSpeed).toLong()
-                    val voiceSamples = calibrationSamplesByVoice.getOrPut(voiceRateKey) { ArrayList() }
+                    val voiceSamples = calibrationSamplesByVoice.getOrPut(item.voiceRateKey) { ArrayList() }
                     voiceSamples.add(normalizedTtsText to normalizedNormalSpeedMs)
-                    calibratedRateByVoice[voiceRateKey] = AnchorTimeAligner.computeCalibratedMsPerSyllable(voiceSamples)
+                    calibratedRateByVoice[item.voiceRateKey] = AnchorTimeAligner.computeCalibratedMsPerSyllable(voiceSamples)
 
-                    // Avoid double speed-up for Piper: nativeSpeed already incorporates speedOverride.
-                    val postTtsSpeedOverride = if (segTtsPaths.engineKind == TtsEngineKind.PIPER) null else seg.speedOverride
+                    synthResultsByIdx[item.activeIdx] = SynthesizedItemResult(
+                        ttsResult = ttsResult,
+                        normalizedTtsText = normalizedTtsText,
+                        nativeSpeed = nativeSpeed,
+                        cacheKey = cacheKey,
+                        wasCacheHit = cachedHeader != null,
+                        elapsedMs = elapsedMs,
+                    )
+                }
+
+                // Chronological alignment & time-stretch pass preserving exact timeline ordering.
+                for (item in preparedItems) {
+                    if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
+                    val seg = item.seg
+                    val res = synthResultsByIdx.getValue(item.activeIdx)
+                    val ttsResult = res.ttsResult
+                    val postTtsSpeedOverride = if (item.segTtsPaths.engineKind == TtsEngineKind.PIPER) null else seg.speedOverride
                     val placement = AnchorTimeAligner.planFinalPlacement(
                         segmentStartMs = seg.startMs,
                         segmentEndMs = seg.endMs,
-                        nextActiveSegmentStartMs = nextStart,
+                        nextActiveSegmentStartMs = item.nextStart,
                         synthesizedAudioMs = ttsResult.durationMs,
                         speedOverride = postTtsSpeedOverride,
                         maxSpeedCap = current.audioConfig.maxSpeedCap,
@@ -234,7 +296,7 @@ internal class Phase2DubRemuxRunner(
                     )
 
                     val finalClipPath = if (abs(placement.timeStretchSpeed - 1.0f) > 0.03f) {
-                        val stretchedFile = File(ttsDir, "seg_${seg.index}_${cacheKey}_aligned.wav")
+                        val stretchedFile = File(ttsDir, "seg_${seg.index}_${res.cacheKey}_aligned.wav")
                         mediaProcessor.timeStretchWav(
                             inputWavPath = ttsResult.wavPath,
                             outputWavPath = stretchedFile.absolutePath,
@@ -263,9 +325,9 @@ internal class Phase2DubRemuxRunner(
                         updatedSegments[origIdx] = updatedSegments[origIdx].copy(synthesizedAudioPath = finalClipPath)
                     }
                     val speedTag = when {
-                        cachedDurationMs != null && abs(placement.timeStretchSpeed - 1.0f) <= 0.03f -> "Cache"
-                        abs(placement.timeStretchSpeed - 1.0f) > 0.03f -> String.format(Locale.US, "%.2fx", placement.timeStretchSpeed)
-                        else -> "1.0x"
+                        res.wasCacheHit && abs(placement.timeStretchSpeed - 1.0f) <= 0.03f -> "Cache"
+                        abs(placement.timeStretchSpeed - 1.0f) > 0.03f -> String.format(Locale.US, "%.2fx · %.1fs", placement.timeStretchSpeed, res.elapsedMs / 1000.0)
+                        else -> String.format(Locale.US, "1.0x · %.1fs", res.elapsedMs / 1000.0)
                     }
                     pushPhase2Log(
                         ProgressLogItem(

@@ -57,6 +57,30 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeSeparateStemsJson(
     return nullptr;
 }
 
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeSynthesizeToWav(
+    JNIEnv*, jobject, jstring, jfloat, jfloat, jint, jstring, jint, jfloat, jfloat, jstring, jstring) {
+    return -1L;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeMatVecFloat(
+    JNIEnv*, jobject, jfloatArray, jint, jfloatArray, jint, jint, jfloatArray) {
+    return JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeIsEosSpeech(
+    JNIEnv*, jobject, jfloatArray, jfloatArray, jint, jint, jint) {
+    return -1;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativePinBigCores(
+    JNIEnv*, jobject, jint) {
+    return JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeLastError(JNIEnv* env, jobject) {
     return env->NewStringUTF("64-bit ARM64/x86_64 device required for offline neural ASR/MT/TTS engines.");

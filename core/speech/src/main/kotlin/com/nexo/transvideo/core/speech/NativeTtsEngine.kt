@@ -4,16 +4,9 @@ import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.speech.vieneu.VieNeuNanoSynthesizer
 import com.nexo.transvideo.core.speech.vieneu.VieNeuTurboSynthesizer
-import com.nexo.transvideo.nativebridge.NativeAudioSink
 import com.nexo.transvideo.nativebridge.NativeNexoBridge
 import kotlinx.coroutines.withContext
-import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.math.roundToInt
 
 class NativeTtsEngine(
     private val dispatchers: DispatcherProvider,
@@ -66,65 +59,42 @@ class NativeTtsEngine(
 
                         val outFile = File(request.outputWavPath)
                         outFile.parentFile?.mkdirs()
+                        runCatching { NativeNexoBridge.nativePinBigCores(request.numThreads) }
 
-                        var capturedRate = 22_050
-                        var totalSamples = 0L
-
-                        BufferedOutputStream(FileOutputStream(outFile)).use { bos ->
-                            // Reserve 44-byte RIFF/WAV header
-                            bos.write(ByteArray(44))
-                            val byteScratch = ByteBuffer.allocate(4096 * 2).order(ByteOrder.LITTLE_ENDIAN)
-                            val sink = NativeAudioSink { samples, sampleRate ->
-                                if (sampleRate > 0) capturedRate = sampleRate
-                                var offset = 0
-                                while (offset < samples.size) {
-                                    byteScratch.clear()
-                                    val batch = minOf(4096, samples.size - offset)
-                                    for (i in 0 until batch) {
-                                        val clamped = samples[offset + i].coerceIn(-1f, 1f)
-                                        val pcm16 = (clamped * 32767f).roundToInt().toShort()
-                                        byteScratch.putShort(pcm16)
-                                    }
-                                    bos.write(byteScratch.array(), 0, batch * 2)
-                                    offset += batch
-                                    totalSamples += batch
-                                }
-                                true
-                            }
-
-                            val rc = NativeNexoBridge.nativeSynthesizeChunk(
-                                text = request.text,
-                                speed = request.speed,
-                                noiseScale = request.noiseScale,
-                                speakerId = request.speakerId,
-                                voiceKey = request.voiceKey,
-                                topK = request.topK,
-                                topP = request.topP,
-                                temperature = request.temperature,
-                                referenceAudioPath = request.referenceAudioPath,
-                                sink = sink,
+                        val packed = NativeNexoBridge.nativeSynthesizeToWav(
+                            text = request.text,
+                            speed = request.speed,
+                            noiseScale = request.noiseScale,
+                            speakerId = request.speakerId,
+                            voiceKey = request.voiceKey,
+                            topK = request.topK,
+                            topP = request.topP,
+                            temperature = request.temperature,
+                            referenceAudioPath = request.referenceAudioPath,
+                            outputWavPath = outFile.absolutePath,
+                        )
+                        if (packed == -2L) {
+                            throw IllegalStateException("TTS synthesis cancelled.")
+                        }
+                        if (packed < 0L) {
+                            throw IllegalStateException(
+                                NativeNexoBridge.nativeLastError().ifBlank { "TTS synthesis failed ($packed)." }
                             )
-                            if (rc == 1) {
-                                throw IllegalStateException("TTS synthesis cancelled.")
-                            }
-                            if (rc != 0) {
-                                throw IllegalStateException(
-                                    NativeNexoBridge.nativeLastError().ifBlank { "TTS synthesis failed ($rc)." }
-                                )
-                            }
                         }
 
-                        patchWavHeader(outFile, capturedRate, totalSamples * 2L)
-                        val shiftedDurationMs = WavPitchShifter.applyInPlace(outFile, request.pitchSemitones)
+                        val capturedRate = (packed ushr 32).toInt().takeIf { it > 0 } ?: 22_050
+                        val rawDurationMs = (packed and 0xFFFFFFFFL).coerceAtLeast(0L)
                         val polishMode = if (p.engineKind == TtsEngineKind.PIPER) {
                             SpeechPolishMode.PIPER_VITS
                         } else {
                             SpeechPolishMode.VIENEU_48K
                         }
-                        val polishedDurationMs = SpeechAudioPolish.applyInPlace(outFile, polishMode)
-                        val durationMs = polishedDurationMs
-                            ?: shiftedDurationMs
-                            ?: if (capturedRate > 0) (totalSamples * 1000L) / capturedRate else 0L
+                        val processedDurationMs = SpeechAudioPolish.applyPitchAndPolishInPlace(
+                            wavFile = outFile,
+                            pitchSemitones = request.pitchSemitones,
+                            mode = polishMode,
+                        )
+                        val durationMs = processedDurationMs ?: rawDurationMs
                         val backend = NativeNexoBridge.nativeActiveBackendName().ifBlank { p.engineKind.displayName }
                         TtsSynthesisResult(
                             wavPath = outFile.absolutePath,
@@ -156,28 +126,6 @@ class NativeTtsEngine(
         runCatching { NativeNexoBridge.nativeReleaseModel() }
         runCatching { turboOnnxSynthesizer.release() }
         runCatching { nanoOnnxSynthesizer.release() }
-    }
-
-    private fun patchWavHeader(file: File, sampleRate: Int, dataBytes: Long) {
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray(Charsets.US_ASCII))
-            putInt((36L + dataBytes).toInt())
-            put("WAVE".toByteArray(Charsets.US_ASCII))
-            put("fmt ".toByteArray(Charsets.US_ASCII))
-            putInt(16) // PCM chunk size
-            putShort(1) // PCM format
-            putShort(1) // Mono
-            putInt(sampleRate)
-            putInt(sampleRate * 2) // Byte rate
-            putShort(2) // Block align
-            putShort(16) // Bits per sample
-            put("data".toByteArray(Charsets.US_ASCII))
-            putInt(dataBytes.toInt())
-        }
-        RandomAccessFile(file, "rw").use { raf ->
-            raf.seek(0L)
-            raf.write(header.array())
-        }
     }
 }
 

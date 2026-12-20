@@ -4,11 +4,15 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.util.Log
+import com.nexo.transvideo.nativebridge.NativeNexoBridge
 import java.io.File
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.util.Random
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -67,13 +71,30 @@ class VieNeuTurboOnnxEngine(
     val shape: LongArray,
   )
 
+  private data class VoicePrefixKey(
+    val spkHash: Int,
+    val spkSize: Int,
+    val refHash: Int,
+    val refCount: Int,
+    val useRefCodes: Boolean,
+  )
+
+  private class CachedVoicePrefix(
+    val anchor: FloatArray?,
+    val refRows: Array<IntArray>?,
+    val refEmbeds: FloatArray?,
+  )
+
   private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
-  private val sessionOptions = OrtSession.SessionOptions().apply {
-    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-    setIntraOpNumThreads(numThreads.coerceIn(1, 8))
-    setInterOpNumThreads(1)
-    addConfigEntry("session.intra_op.allow_spinning", "0")
-  }
+  private val epConfig: VieNeuOrtSessionConfig.ActiveEpConfig = VieNeuOrtSessionConfig.create(
+    numThreads = numThreads,
+    allowSpinning = true,
+    useOrtDirectBytes = true,
+    preferXnnpack = true,
+  )
+  private val sessionOptions: OrtSession.SessionOptions = epConfig.options
+  private val voicePrefixCache = VoicePrefixCache<VoicePrefixKey, CachedVoicePrefix>(maxEntries = 8)
+  val backendSummary: String
 
   private val inferenceLock = Any()
   private val cancelFlag = AtomicBoolean(false)
@@ -165,11 +186,12 @@ class VieNeuTurboOnnxEngine(
     val tokFile = File(modelDir, "tokenizer.json")
     tokenizer = VieNeuTurboTokenizer.fromFileOrBundled(tokFile)
 
-    val preFile = File(modelDir, "vieneu_prefill.onnx")
-    val decFile = File(modelDir, "vieneu_decode_step.onnx")
-    val acFile = File(modelDir, "vieneu_acoustic_cached.onnx")
+    val preFile = VieNeuModelFiles.resolveVariant(modelDir, "vieneu_prefill")
+    val decFile = VieNeuModelFiles.resolveVariant(modelDir, "vieneu_decode_step")
+    val acFile = VieNeuModelFiles.resolveVariant(modelDir, "vieneu_acoustic_cached")
     val sharedData = File(modelDir, "vieneu_backbone_shared.data")
-    require(preFile.isFile && decFile.isFile && acFile.isFile && sharedData.isFile) {
+    val usesOrt = preFile != null && VieNeuModelFiles.isOrtFormat(preFile)
+    require(preFile != null && decFile != null && acFile != null && (usesOrt || sharedData.isFile)) {
       "Thiếu mô hình ONNX cốt lõi của VieNeu Turbo (prefill/decode_step/acoustic_cached/shared.data)."
     }
 
@@ -178,6 +200,7 @@ class VieNeuTurboOnnxEngine(
     sessDec = env.createSession(decFile.absolutePath, sessionOptions)
     sessAc = env.createSession(acFile.absolutePath, sessionOptions)
     moss = MossCodecRunner(modelDir, env, sessionOptions)
+    backendSummary = "ONNX ${VieNeuModelFiles.variantLabel(decFile)} · ${epConfig.providerLabel} · MOSS ${moss.codecVariantLabel} 48kHz"
 
     val detectedDecLayers = sessDec.inputNames.count { it.startsWith("past_k_") }
     numLayers = if (detectedDecLayers > 0) detectedDecLayers else config.numHiddenLayers.coerceAtLeast(1)
@@ -302,32 +325,108 @@ class VieNeuTurboOnnxEngine(
       maxNewFrames.coerceAtLeast(1)
     }
 
-    val cleanRefCodes = if (useRefCodes) VieNeuTurboUtils.stripEncoderPadFrame(voice.codes) else null
-    val anchor = computeSpeakerAnchor(voice.speakerEmb)
-    val rows = buildRows(phonemes, cleanRefCodes)
-    val promptEmbeds = embedRows(rows, anchor)
-    val tPrompt = rows.size
-
-    fun generateFrames(attemptSeed: Long): List<IntArray> {
-      val rng = Random(attemptSeed)
-      return generateFramesOnce(
-        promptEmbeds = promptEmbeds,
-        tPrompt = tPrompt,
-        anchor = anchor,
-        maxFrames = effectiveCap,
-        temperature = temperature,
-        topK = topK,
-        topP = topP,
-        repPen = repetitionPenalty,
-        repWindow = repetitionWindow,
-        rng = rng,
-      )
+    if (NativeNexoBridge.isLoaded()) {
+      runCatching { NativeNexoBridge.nativePinBigCores(4) }
     }
 
-    var bestFrames = generateFrames(seed)
+    val cleanRefCodes = if (useRefCodes) VieNeuTurboUtils.stripEncoderPadFrame(voice.codes) else null
+    val cachedPrefix = getOrBuildVoicePrefix(voice.speakerEmb, cleanRefCodes, useRefCodes)
+    val anchor = cachedPrefix.anchor
+    val textRows = buildTextRows(phonemes)
+    val textEmbeds = embedRows(textRows, anchor)
+    val refEmbeds = cachedPrefix.refEmbeds
+    val refLen = cachedPrefix.refRows?.size ?: 0
+    val tPrompt = textRows.size + refLen
+    val promptEmbeds = if (refEmbeds != null && refEmbeds.isNotEmpty()) {
+      FloatArray(tPrompt * hiddenSize).also { merged ->
+        textEmbeds.copyInto(merged, 0)
+        refEmbeds.copyInto(merged, textEmbeds.size)
+      }
+    } else {
+      textEmbeds
+    }
+
+    fun generateWithOptionalPipelinedMoss(attemptSeed: Long): Pair<List<IntArray>, FloatArray> {
+      val rng = Random(attemptSeed)
+      val streamDecoder = if (moss.supportsStreamingDecode) moss.openStreamDecoder() else null
+      if (streamDecoder == null) {
+        val frames = generateFramesOnce(
+          promptEmbeds = promptEmbeds,
+          tPrompt = tPrompt,
+          anchor = anchor,
+          maxFrames = effectiveCap,
+          temperature = temperature,
+          topK = topK,
+          topP = topP,
+          repPen = repetitionPenalty,
+          repWindow = repetitionWindow,
+          rng = rng,
+          onWindowReady = null,
+        )
+        return frames to if (frames.isEmpty()) FloatArray(0) else moss.decodeCodes(frames, nVq)
+      }
+
+      // Producer-consumer pipeline: decode each 25-frame window on a background worker while the
+      // backbone generates the next window, overlapping MOSS decoding with AR generation.
+      val poison = ArrayList<IntArray>(0)
+      val queue = LinkedBlockingQueue<List<IntArray>>()
+      val workerErr = AtomicReference<Throwable?>(null)
+      val wavChunks = ArrayList<FloatArray>()
+      var totalLen = 0
+      val executor = Executors.newSingleThreadExecutor()
+      val workerFuture = executor.submit {
+        try {
+          while (true) {
+            val batch = queue.take()
+            if (batch === poison) break
+            if (cancelFlag.get()) continue
+            val wav = streamDecoder.decodeNext(batch, nVq)
+            if (wav.isNotEmpty()) {
+              wavChunks.add(wav)
+              totalLen += wav.size
+            }
+          }
+        } catch (t: Throwable) {
+          workerErr.compareAndSet(null, t)
+        }
+      }
+
+      val frames = try {
+        generateFramesOnce(
+          promptEmbeds = promptEmbeds,
+          tPrompt = tPrompt,
+          anchor = anchor,
+          maxFrames = effectiveCap,
+          temperature = temperature,
+          topK = topK,
+          topP = topP,
+          repPen = repetitionPenalty,
+          repWindow = repetitionWindow,
+          rng = rng,
+          onWindowReady = { batch ->
+            workerErr.get()?.let { throw it }
+            queue.put(batch)
+          },
+        )
+      } finally {
+        queue.put(poison)
+        runCatching { workerFuture.get() }
+        executor.shutdownNow()
+      }
+      workerErr.get()?.let { throw it }
+      if (frames.isEmpty() || totalLen == 0) return frames to FloatArray(0)
+      val merged = FloatArray(totalLen)
+      var cursor = 0
+      for (c in wavChunks) {
+        c.copyInto(merged, cursor)
+        cursor += c.size
+      }
+      return frames to merged
+    }
+
+    var (bestFrames, bestWav) = generateWithOptionalPipelinedMoss(seed)
     if (bestFrames.isEmpty()) return@synchronized FloatArray(0)
 
-    var bestWav = moss.decodeCodes(bestFrames, nVq)
     if (frameCap && bestWav.isNotEmpty()) {
       var bestEval = VieNeuTurboUtils.babbleSuspect(
         wav = bestWav,
@@ -340,9 +439,8 @@ class VieNeuTurboOnnxEngine(
       while (bestEval.suspect && tries < VieNeuTurboUtils.BABBLE_MAX_RETRIES) {
         if (cancelFlag.get()) throw InterruptedException("Cancelled")
         tries++
-        val f2 = generateFrames(seed + tries * 7919L)
+        val (f2, w2) = generateWithOptionalPipelinedMoss(seed + tries * 7919L)
         if (f2.isEmpty()) continue
-        val w2 = moss.decodeCodes(f2, nVq)
         val candEval = VieNeuTurboUtils.babbleSuspect(
           wav = w2,
           sr = sampleRate,
@@ -387,28 +485,57 @@ class VieNeuTurboOnnxEngine(
     )
   }
 
-  private fun buildRows(phonemes: String, refCodes: List<IntArray>?): Array<IntArray> {
+  private fun getOrBuildVoicePrefix(
+    speakerEmb: FloatArray,
+    refCodes: List<IntArray>?,
+    useRefCodes: Boolean,
+  ): CachedVoicePrefix {
+    val refHash = if (refCodes.isNullOrEmpty()) {
+      0
+    } else {
+      var h = 1
+      for (row in refCodes) h = 31 * h + row.contentHashCode()
+      h
+    }
+    val key = VoicePrefixKey(
+      spkHash = speakerEmb.contentHashCode(),
+      spkSize = speakerEmb.size,
+      refHash = refHash,
+      refCount = refCodes?.size ?: 0,
+      useRefCodes = useRefCodes,
+    )
+    return voicePrefixCache.getOrPut(key) {
+      val anchor = computeSpeakerAnchor(speakerEmb)
+      if (refCodes.isNullOrEmpty()) {
+        CachedVoicePrefix(anchor = anchor, refRows = null, refEmbeds = null)
+      } else {
+        val refRows = Array(refCodes.size) { idx ->
+          val row = IntArray(nVq + 1) { audioPad }
+          row[0] = refSlot
+          val rc = refCodes[idx]
+          val copyCount = minOf(nVq, rc.size)
+          for (ch in 0 until copyCount) row[ch + 1] = rc[ch]
+          row
+        }
+        CachedVoicePrefix(
+          anchor = anchor,
+          refRows = refRows,
+          refEmbeds = embedRows(refRows, anchor),
+        )
+      }
+    }
+  }
+
+  private fun buildTextRows(phonemes: String): Array<IntArray> {
     val phoneIds = tokenizer.encode(phonemes)
     val textLen = 2 + phoneIds.size + 1
-    val refLen = refCodes?.size ?: 0
-    val totalLen = textLen + refLen
-
-    return Array(totalLen) { r ->
+    return Array(textLen) { r ->
       val row = IntArray(nVq + 1) { audioPad }
-      if (r < textLen) {
-        row[0] = when {
-          r == 0 -> defaultStyleId
-          r == 1 -> tps
-          r < textLen - 1 -> phoneIds[r - 2]
-          else -> tpe
-        }
-      } else {
-        row[0] = refSlot
-        val rc = refCodes!![r - textLen]
-        val copyCount = minOf(nVq, rc.size)
-        for (ch in 0 until copyCount) {
-          row[ch + 1] = rc[ch]
-        }
+      row[0] = when {
+        r == 0 -> defaultStyleId
+        r == 1 -> tps
+        r < textLen - 1 -> phoneIds[r - 2]
+        else -> tpe
       }
       row
     }
@@ -471,12 +598,13 @@ class VieNeuTurboOnnxEngine(
     repPen: Float,
     repWindow: Int,
     rng: Random,
+    onWindowReady: ((List<IntArray>) -> Unit)?,
   ): List<IntArray> {
     if (cancelFlag.get()) throw InterruptedException("Cancelled")
 
     val pastK = ArrayList<TensorBuf>(numLayers)
     val pastV = ArrayList<TensorBuf>(numLayers)
-    var hVec = FloatArray(hiddenSize)
+    val hVec = FloatArray(hiddenSize)
 
     var preT: OnnxTensor? = null
     try {
@@ -511,6 +639,24 @@ class VieNeuTurboOnnxEngine(
     val emptyAcShape = longArrayOf(1L, localHeads.toLong(), 0L, localHeadDim.toLong())
     val emptyAcFloat = FloatArray(0)
 
+    // Pre-allocated scratch collections & buffers reused across every frame/channel to curb GC churn.
+    val decCreated = ArrayList<OnnxTensor>(2 + numLayers * 2)
+    val decFeeds = LinkedHashMap<String, OnnxTensor>(2 + numLayers * 2)
+    val decPosArr = LongArray(1)
+    val acFirstEmb = FloatArray(2 * hiddenSize)
+    val acSlot0 = FloatArray(hiddenSize)
+    val acSlotHidden = FloatArray(hiddenSize)
+    val acStepTok = FloatArray(hiddenSize)
+    val acPosArr = LongArray(1)
+    val acInitPosArr = longArrayOf(0L, 1L)
+    val acCreated = ArrayList<OnnxTensor>(2 + localLayers * 2)
+    val acFeeds = LinkedHashMap<String, OnnxTensor>(2 + localLayers * 2)
+    val acPastK = ArrayList<TensorBuf>(localLayers)
+    val acPastV = ArrayList<TensorBuf>(localLayers)
+
+    var lastFlushed = 0
+    val window = MossCodecRunner.DECODE_WINDOW
+
     for (t in 0 until maxFrames) {
       if (cancelFlag.get()) throw InterruptedException("Cancelled")
 
@@ -526,46 +672,60 @@ class VieNeuTurboOnnxEngine(
         repPen = repPen,
         hist = hist,
         rng = rng,
+        firstEmb = acFirstEmb,
+        slot0 = acSlot0,
+        slotHidden = acSlotHidden,
+        stepTok = acStepTok,
+        posArr = acPosArr,
+        initPosArr = acInitPosArr,
+        createdTensors = acCreated,
+        feeds = acFeeds,
+        acPastK = acPastK,
+        acPastV = acPastV,
       )
       frames.add(codes)
+      if (onWindowReady != null && (frames.size - lastFlushed >= window)) {
+        onWindowReady(ArrayList(frames.subList(lastFlushed, frames.size)))
+        lastFlushed = frames.size
+      }
       if (eos || t == maxFrames - 1) {
         break
       }
 
       embedSingleTokenRow(sgs, codes, anchor, singleEmbedBuf)
 
-      val createdTensors = ArrayList<OnnxTensor>(2 + numLayers * 2)
-      val feeds = LinkedHashMap<String, OnnxTensor>(2 + numLayers * 2)
+      decCreated.clear()
+      decFeeds.clear()
+      decPosArr[0] = (tPrompt + t).toLong()
       try {
         val embT = OnnxTensor.createTensor(
           env,
           FloatBuffer.wrap(singleEmbedBuf),
           longArrayOf(1L, 1L, hiddenSize.toLong()),
         )
-        createdTensors.add(embT)
-        feeds["inputs_embeds"] = embT
+        decCreated.add(embT)
+        decFeeds["inputs_embeds"] = embT
 
         val posT = OnnxTensor.createTensor(
           env,
-          LongBuffer.wrap(longArrayOf((tPrompt + t).toLong())),
+          LongBuffer.wrap(decPosArr),
           longArrayOf(1L, 1L),
         )
-        createdTensors.add(posT)
-        feeds["position_ids"] = posT
+        decCreated.add(posT)
+        decFeeds["position_ids"] = posT
 
         for (i in 0 until numLayers) {
           val kT = OnnxTensor.createTensor(env, FloatBuffer.wrap(pastK[i].data), pastK[i].shape)
           val vT = OnnxTensor.createTensor(env, FloatBuffer.wrap(pastV[i].data), pastV[i].shape)
-          createdTensors.add(kT)
-          createdTensors.add(vT)
-          feeds["past_k_$i"] = kT
-          feeds["past_v_$i"] = vT
+          decCreated.add(kT)
+          decCreated.add(vT)
+          decFeeds["past_k_$i"] = kT
+          decFeeds["past_v_$i"] = vT
         }
 
-        sessDec.run(feeds).use { res ->
+        sessDec.run(decFeeds).use { res ->
           val hiddenT = (res["hidden"].orElse(null) as? OnnxTensor) ?: (res[0] as OnnxTensor)
-          val outFb = hiddenT.floatBuffer
-          outFb.get(hVec, 0, hiddenSize)
+          hiddenT.floatBuffer.get(hVec, 0, hiddenSize)
 
           for (i in 0 until numLayers) {
             val kOut = (res["present_k_$i"].orElse(null) as? OnnxTensor) ?: (res[1 + i] as OnnxTensor)
@@ -575,12 +735,15 @@ class VieNeuTurboOnnxEngine(
           }
         }
       } finally {
-        for (tensor in createdTensors) {
+        for (tensor in decCreated) {
           runCatching { tensor.close() }
         }
       }
     }
 
+    if (onWindowReady != null && lastFlushed < frames.size) {
+      onWindowReady(ArrayList(frames.subList(lastFlushed, frames.size)))
+    }
     return frames
   }
 
@@ -596,50 +759,57 @@ class VieNeuTurboOnnxEngine(
     repPen: Float,
     hist: RepetitionHistory?,
     rng: Random,
+    firstEmb: FloatArray,
+    slot0: FloatArray,
+    slotHidden: FloatArray,
+    stepTok: FloatArray,
+    posArr: LongArray,
+    initPosArr: LongArray,
+    createdTensors: ArrayList<OnnxTensor>,
+    feeds: LinkedHashMap<String, OnnxTensor>,
+    acPastK: ArrayList<TensorBuf>,
+    acPastV: ArrayList<TensorBuf>,
   ): Pair<IntArray, Boolean> {
     val codes = IntArray(nVq)
-    val acPastK = ArrayList<TensorBuf>(localLayers)
-    val acPastV = ArrayList<TensorBuf>(localLayers)
-    val slot0 = FloatArray(hiddenSize)
-    val slotHidden = FloatArray(hiddenSize)
+    acPastK.clear()
+    acPastV.clear()
 
     // First call: [condH, text_emb[sgs]] -> [1, 2, H]
-    val firstEmb = FloatArray(2 * hiddenSize)
     condH.copyInto(firstEmb, 0, 0, hiddenSize)
     textEmb.copyInto(firstEmb, hiddenSize, sgsEmbOffset, sgsEmbOffset + hiddenSize)
 
-    val initTensors = ArrayList<OnnxTensor>(2 + localLayers * 2)
-    val initFeeds = LinkedHashMap<String, OnnxTensor>(2 + localLayers * 2)
+    createdTensors.clear()
+    feeds.clear()
     try {
       val tokT = OnnxTensor.createTensor(
         env,
         FloatBuffer.wrap(firstEmb),
         longArrayOf(1L, 2L, hiddenSize.toLong()),
       )
-      initTensors.add(tokT)
-      initFeeds["token_emb"] = tokT
+      createdTensors.add(tokT)
+      feeds["token_emb"] = tokT
 
       val posT = OnnxTensor.createTensor(
         env,
-        LongBuffer.wrap(longArrayOf(0L, 1L)),
+        LongBuffer.wrap(initPosArr),
         longArrayOf(1L, 2L),
       )
-      initTensors.add(posT)
-      initFeeds["position_ids"] = posT
+      createdTensors.add(posT)
+      feeds["position_ids"] = posT
 
       for (i in 0 until localLayers) {
         val kT = OnnxTensor.createTensor(env, FloatBuffer.wrap(emptyAcFloat), emptyAcShape)
         val vT = OnnxTensor.createTensor(env, FloatBuffer.wrap(emptyAcFloat), emptyAcShape)
-        initTensors.add(kT)
-        initTensors.add(vT)
-        initFeeds["past_k_$i"] = kT
-        initFeeds["past_v_$i"] = vT
+        createdTensors.add(kT)
+        createdTensors.add(vT)
+        feeds["past_k_$i"] = kT
+        feeds["past_v_$i"] = vT
       }
 
-      sessAc.run(initFeeds).use { res ->
-        val outH = readFloats((res["hidden"].orElse(null) as? OnnxTensor) ?: (res[0] as OnnxTensor))
-        outH.copyInto(slot0, 0, 0, hiddenSize)
-        outH.copyInto(slotHidden, 0, hiddenSize, 2 * hiddenSize)
+      sessAc.run(feeds).use { res ->
+        val outFb = ((res["hidden"].orElse(null) as? OnnxTensor) ?: (res[0] as OnnxTensor)).floatBuffer
+        outFb.get(slot0, 0, hiddenSize)
+        outFb.get(slotHidden, 0, hiddenSize)
 
         for (i in 0 until localLayers) {
           val kOut = (res["present_k_$i"].orElse(null) as? OnnxTensor) ?: (res[1 + i] as OnnxTensor)
@@ -649,48 +819,48 @@ class VieNeuTurboOnnxEngine(
         }
       }
     } finally {
-      for (t in initTensors) runCatching { t.close() }
+      for (t in createdTensors) runCatching { t.close() }
     }
 
-    val eos = isEosSpeech(slot0)
+    val eos = VieNeuFastMath.isEosSpeech(textEmb, slot0, textVocab, hiddenSize, eosSpeech)
     codes[0] = sampleAudioChannel(0, slotHidden, logitsBuf, temperature, topK, topP, repPen, hist, rng)
 
     // Subsequent channels ch = 1..nVq-1: token_emb = audio_emb[ch-1][codes[ch-1]] -> [1, 1, H]
-    val stepTok = FloatArray(hiddenSize)
     for (ch in 1 until nVq) {
       val prevCode = codes[ch - 1].coerceIn(0, audioVocab - 1)
       val embBase = ((ch - 1) * audioVocab + prevCode) * hiddenSize
       audioEmb.copyInto(stepTok, 0, embBase, embBase + hiddenSize)
 
-      val stepTensors = ArrayList<OnnxTensor>(2 + localLayers * 2)
-      val stepFeeds = LinkedHashMap<String, OnnxTensor>(2 + localLayers * 2)
+      createdTensors.clear()
+      feeds.clear()
+      posArr[0] = (ch + 1).toLong()
       try {
         val tokT = OnnxTensor.createTensor(
           env,
           FloatBuffer.wrap(stepTok),
           longArrayOf(1L, 1L, hiddenSize.toLong()),
         )
-        stepTensors.add(tokT)
-        stepFeeds["token_emb"] = tokT
+        createdTensors.add(tokT)
+        feeds["token_emb"] = tokT
 
         val posT = OnnxTensor.createTensor(
           env,
-          LongBuffer.wrap(longArrayOf((ch + 1).toLong())),
+          LongBuffer.wrap(posArr),
           longArrayOf(1L, 1L),
         )
-        stepTensors.add(posT)
-        stepFeeds["position_ids"] = posT
+        createdTensors.add(posT)
+        feeds["position_ids"] = posT
 
         for (i in 0 until localLayers) {
           val kT = OnnxTensor.createTensor(env, FloatBuffer.wrap(acPastK[i].data), acPastK[i].shape)
           val vT = OnnxTensor.createTensor(env, FloatBuffer.wrap(acPastV[i].data), acPastV[i].shape)
-          stepTensors.add(kT)
-          stepTensors.add(vT)
-          stepFeeds["past_k_$i"] = kT
-          stepFeeds["past_v_$i"] = vT
+          createdTensors.add(kT)
+          createdTensors.add(vT)
+          feeds["past_k_$i"] = kT
+          feeds["past_v_$i"] = vT
         }
 
-        sessAc.run(stepFeeds).use { res ->
+        sessAc.run(feeds).use { res ->
           val hTensor = (res["hidden"].orElse(null) as? OnnxTensor) ?: (res[0] as OnnxTensor)
           hTensor.floatBuffer.get(slotHidden, 0, hiddenSize)
 
@@ -702,7 +872,7 @@ class VieNeuTurboOnnxEngine(
           }
         }
       } finally {
-        for (t in stepTensors) runCatching { t.close() }
+        for (t in createdTensors) runCatching { t.close() }
       }
 
       codes[ch] = sampleAudioChannel(ch, slotHidden, logitsBuf, temperature, topK, topP, repPen, hist, rng)
@@ -723,14 +893,14 @@ class VieNeuTurboOnnxEngine(
     rng: Random,
   ): Int {
     val chBase = ch * audioVocab * hiddenSize
-    for (v in 0 until audioVocab) {
-      val rowOff = chBase + v * hiddenSize
-      var dot = 0f
-      for (h in 0 until hiddenSize) {
-        dot += vec[h] * audioEmb[rowOff + h]
-      }
-      logitsBuf[v] = dot
-    }
+    VieNeuFastMath.matVecDot(
+      weights = audioEmb,
+      baseOffset = chBase,
+      vec = vec,
+      rows = audioVocab,
+      cols = hiddenSize,
+      out = logitsBuf,
+    )
     val chanHist = hist?.get(ch)
     val code = VieNeuTurboUtils.sampleLogits(
       rawLogits = logitsBuf,
@@ -743,23 +913,6 @@ class VieNeuTurboOnnxEngine(
     )
     chanHist?.add(code)
     return code
-  }
-
-  private fun isEosSpeech(slot0: FloatArray): Boolean {
-    var bestIdx = 0
-    var bestScore = Float.NEGATIVE_INFINITY
-    for (v in 0 until textVocab) {
-      val rowOff = v * hiddenSize
-      var dot = 0f
-      for (h in 0 until hiddenSize) {
-        dot += slot0[h] * textEmb[rowOff + h]
-      }
-      if (dot > bestScore) {
-        bestScore = dot
-        bestIdx = v
-      }
-    }
-    return bestIdx == eosSpeech
   }
 
   private fun readFloats(tensor: OnnxTensor): FloatArray {

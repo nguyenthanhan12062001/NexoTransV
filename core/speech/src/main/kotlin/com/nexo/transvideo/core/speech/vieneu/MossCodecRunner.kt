@@ -82,25 +82,31 @@ class MossCodecRunner(
   val supportsStreamingDecode: Boolean
     get() = decodeStepSession != null && streamMeta != null
 
+  val codecVariantLabel: String
+
   init {
-    val stepFile = File(codecDir, "moss_audio_tokenizer_decode_step.onnx")
-    val fullFile = File(codecDir, "moss_audio_tokenizer_decode_full.onnx")
-    encodeFile = File(codecDir, "moss_audio_tokenizer_encode.onnx")
+    val stepFile = VieNeuModelFiles.resolveVariant(codecDir, "moss_audio_tokenizer_decode_step")
+    val fullFile = VieNeuModelFiles.resolveVariant(codecDir, "moss_audio_tokenizer_decode_full")
+    encodeFile = VieNeuModelFiles.resolveVariant(codecDir, "moss_audio_tokenizer_encode")
+      ?: File(codecDir, "moss_audio_tokenizer_encode.onnx")
 
     streamMeta = loadStreamingMeta(File(codecDir, "codec_browser_onnx_meta.json"))
 
-    decodeStepSession = if (stepFile.isFile && stepFile.length() > 4096L && streamMeta != null) {
+    decodeStepSession = if (stepFile != null && streamMeta != null) {
       env.createSession(stepFile.absolutePath, sessionOptions)
     } else {
       null
     }
 
     // Load full decoder only if streaming step decoder is unavailable, or keep both optional.
-    decodeFullSession = if (decodeStepSession == null && fullFile.isFile && fullFile.length() > 4096L) {
+    decodeFullSession = if (decodeStepSession == null && fullFile != null) {
       env.createSession(fullFile.absolutePath, sessionOptions)
     } else {
       null
     }
+
+    val chosen = if (decodeStepSession != null) stepFile else fullFile
+    codecVariantLabel = chosen?.let { VieNeuModelFiles.variantLabel(it) } ?: "FP32"
 
     require(decodeStepSession != null || decodeFullSession != null) {
       "Thiếu mô hình giải mã MOSS 48kHz (moss_audio_tokenizer_decode_step.onnx hoặc decode_full.onnx)."
@@ -138,23 +144,25 @@ class MossCodecRunner(
 
   /**
    * Decodes streaming groups incrementally using [decodeStepSession], maintaining state across
-   * calls within one utterance. Falls back to [decodeFullSession] when `decode_step` is absent.
+   * calls within one utterance. Returns `null` when streaming `decode_step` is absent.
    */
-  private fun openStreamDecoder(): StreamDecoder? {
+  fun openStreamDecoder(): StreamDecoder? {
     val stepSess = decodeStepSession ?: return null
     val meta = streamMeta ?: return null
-    return StreamDecoder(stepSess, meta, newStreamingState(meta))
+    val state = newStreamingState(meta)
+    val createdTensors = ArrayList<OnnxTensor>(64)
+    val feeds = LinkedHashMap<String, OnnxTensor>(64)
+    val lenArr = IntArray(1)
+    return object : StreamDecoder {
+      override fun decodeNext(frames: List<IntArray>, nVq: Int): FloatArray {
+        if (frames.isEmpty()) return FloatArray(0)
+        return runDecodeStep(stepSess, meta, frames, nVq, state, createdTensors, feeds, lenArr)
+      }
+    }
   }
 
-  private inner class StreamDecoder(
-    private val sess: OrtSession,
-    private val meta: StreamingDecodeMeta,
-    private val state: StreamingDecodeState,
-  ) {
-    fun decodeNext(frames: List<IntArray>, nVq: Int): FloatArray {
-      if (frames.isEmpty()) return FloatArray(0)
-      return runDecodeStep(sess, meta, frames, nVq, state)
-    }
+  interface StreamDecoder {
+    fun decodeNext(frames: List<IntArray>, nVq: Int): FloatArray
   }
 
   /**
@@ -221,6 +229,9 @@ class MossCodecRunner(
     frames: List<IntArray>,
     nVq: Int,
     state: StreamingDecodeState,
+    createdTensors: ArrayList<OnnxTensor> = ArrayList(64),
+    feeds: LinkedHashMap<String, OnnxTensor> = LinkedHashMap(64),
+    lenArr: IntArray = IntArray(1),
   ): FloatArray {
     val kFrames = frames.size
     val flatCodes = IntArray(kFrames * nVq)
@@ -232,8 +243,9 @@ class MossCodecRunner(
       }
     }
 
-    val createdTensors = ArrayList<OnnxTensor>(64)
-    val feeds = LinkedHashMap<String, OnnxTensor>(64)
+    createdTensors.clear()
+    feeds.clear()
+    lenArr[0] = kFrames
 
     try {
       val codesT = OnnxTensor.createTensor(
@@ -244,7 +256,7 @@ class MossCodecRunner(
       createdTensors.add(codesT)
       feeds["audio_codes"] = codesT
 
-      val lenT = OnnxTensor.createTensor(env, IntBuffer.wrap(intArrayOf(kFrames)), longArrayOf(1L))
+      val lenT = OnnxTensor.createTensor(env, IntBuffer.wrap(lenArr), longArrayOf(1L))
       createdTensors.add(lenT)
       feeds["audio_code_lengths"] = lenT
 

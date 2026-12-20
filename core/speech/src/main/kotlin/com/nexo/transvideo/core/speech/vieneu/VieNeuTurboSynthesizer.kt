@@ -50,7 +50,7 @@ class VieNeuTurboSynthesizer {
         val useRefCodes = request.useRefCodes
         val pitchSemitones = request.pitchSemitones.coerceIn(-6f, 6f)
         val sampleRate = engine.sampleRate
-        val backendLabel = "ONNX FP32 CPU (${threads}T) · MOSS 48kHz"
+        val backendLabel = engine.backendSummary
 
         val outFile = File(request.outputWavPath)
         outFile.parentFile?.mkdirs()
@@ -207,9 +207,16 @@ class VieNeuTurboSynthesizer {
         const val PREFILL_MODEL_FILE = "vieneu_prefill.onnx"
 
         fun isTurboOnnxModel(modelFile: String, modelDir: String): Boolean {
-            if (modelFile.endsWith(PREFILL_MODEL_FILE, ignoreCase = true)) return true
+            if (modelFile.endsWith(PREFILL_MODEL_FILE, ignoreCase = true) ||
+                modelFile.endsWith("vieneu_prefill.ort", ignoreCase = true) ||
+                modelFile.endsWith("vieneu_prefill.int8.onnx", ignoreCase = true) ||
+                modelFile.endsWith("vieneu_prefill.fp16.onnx", ignoreCase = true)
+            ) {
+                return true
+            }
             if (modelFile.endsWith(".gguf", ignoreCase = true)) return false
-            return modelDir.isNotBlank() && File(modelDir, PREFILL_MODEL_FILE).isFile
+            return modelDir.isNotBlank() &&
+                VieNeuModelFiles.resolveVariant(File(modelDir), "vieneu_prefill", minBytes = 1L) != null
         }
 
         internal fun noiseScaleToTurboTemperature(noiseScale: Float): Float {

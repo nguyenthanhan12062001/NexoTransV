@@ -244,7 +244,7 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeInitModel(
     setLastError("");
 
     if (engineKind < 0 || engineKind > static_cast<jint>(nexo::tts::NativeEngineKind::VIENEU_TURBO)) {
-        clearEngineLocked();
+        clearTtsEngineLocked();
         setLastError("Unsupported native engine kind: " + std::to_string(engineKind));
         return JNI_FALSE;
     }
@@ -253,7 +253,7 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeInitModel(
     const std::string path = toStdString(env, modelFile);
     struct stat st{};
     if (path.empty() || stat(path.c_str(), &st) != 0) {
-        clearEngineLocked();
+        clearTtsEngineLocked();
         setLastError("Model file does not exist: " + path);
         return JNI_FALSE;
     }
@@ -267,13 +267,18 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeInitModel(
     const bool resolvedGpu = static_cast<bool>(useGpu);
     const float resolvedNoise = std::clamp(static_cast<float>(noiseScale), 0.05f, 1.5f);
     const float resolvedNoiseW = std::clamp(static_cast<float>(noiseScaleW), 0.05f, 1.5f);
+    // Only sherpa-onnx VITS/Kokoro bake noise_scale/noise_scale_w into model initialization (v1.12.10).
+    // VieNeu Turbo/Nano ignore them at load time, so changing them must not trigger a full reload.
+    const bool noiseAffectsLoad =
+        (kind == nexo::tts::NativeEngineKind::PIPER || kind == nexo::tts::NativeEngineKind::KOKORO);
 
     const bool cacheHit = g_active_engine &&
         g_cached_kind == kind &&
         g_cached_gpu == resolvedGpu &&
         g_cached_num_threads == resolvedThreads &&
-        std::fabs(g_cached_noise_scale - resolvedNoise) < 1e-3f &&
-        std::fabs(g_cached_noise_scale_w - resolvedNoiseW) < 1e-3f &&
+        (!noiseAffectsLoad || (
+            std::fabs(g_cached_noise_scale - resolvedNoise) < 1e-3f &&
+            std::fabs(g_cached_noise_scale_w - resolvedNoiseW) < 1e-3f)) &&
         g_cached_model_path == path &&
         g_cached_tokens_file == tokensStr &&
         g_cached_lexicon_file == lexiconStr &&
@@ -289,7 +294,8 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeInitModel(
         return JNI_TRUE;
     }
 
-    clearEngineLocked();
+    // Preserve cached GGUF translator model across TTS model switches/reloads.
+    clearTtsEngineLocked();
 
     nexo::tts::ModelLoadConfig cfg;
     cfg.kind = kind;
@@ -437,6 +443,141 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeSynthesizeChunk(
         return wasCancelled ? 1 : -1;
     }
     return 0;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeSynthesizeToWav(
+    JNIEnv* env,
+    jobject,
+    jstring text,
+    jfloat speed,
+    jfloat noiseScale,
+    jint speakerId,
+    jstring voiceKey,
+    jint topK,
+    jfloat topP,
+    jfloat temperature,
+    jstring referenceAudioPath,
+    jstring outputWavPath) {
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
+    setLastError("");
+
+    if (!g_active_engine) {
+        setLastError("TTS engine is not initialized.");
+        return -1L;
+    }
+    const std::string outPath = toStdString(env, outputWavPath);
+    if (outPath.empty()) {
+        setLastError("Output WAV path is empty.");
+        return -1L;
+    }
+
+    FILE* fp = std::fopen(outPath.c_str(), "wb");
+    if (!fp) {
+        setLastError("Unable to open output WAV path: " + outPath);
+        return -1L;
+    }
+    uint8_t zeroHeader[44] = {};
+    if (std::fwrite(zeroHeader, 1, sizeof(zeroHeader), fp) != sizeof(zeroHeader)) {
+        std::fclose(fp);
+        std::remove(outPath.c_str());
+        setLastError("Failed to write WAV header placeholder.");
+        return -1L;
+    }
+
+    nexo::tts::SynthesisRequest req;
+    req.text = toStdString(env, text);
+    req.speed = speed;
+    req.noise_scale = noiseScale;
+    req.speaker_id = speakerId;
+    req.voice_key = toStdString(env, voiceKey);
+    req.top_k = topK;
+    req.top_p = topP;
+    req.temperature = temperature;
+    req.reference_audio_path = toStdString(env, referenceAudioPath);
+    req.external_cancelled = &g_cancel_requested;
+
+    int32_t capturedRate = g_active_engine->sampleRate() > 0 ? g_active_engine->sampleRate() : 22050;
+    int64_t totalSamples = 0;
+    std::vector<int16_t> pcmScratch;
+    pcmScratch.reserve(4096);
+    bool writeOk = true;
+
+    std::string err;
+    bool ok = false;
+    try {
+        ok = g_active_engine->synthesize(
+            req,
+            [&](const float* samples, int32_t count, int32_t sampleRate) -> bool {
+                if (!samples || count <= 0) return true;
+                if (sampleRate > 0) capturedRate = sampleRate;
+                pcmScratch.resize(static_cast<size_t>(count));
+                for (int32_t i = 0; i < count; ++i) {
+                    const float clamped = std::clamp(samples[i], -1.0f, 1.0f);
+                    pcmScratch[static_cast<size_t>(i)] =
+                        static_cast<int16_t>(std::lrintf(clamped * 32767.0f));
+                }
+                const size_t written = std::fwrite(
+                    pcmScratch.data(), sizeof(int16_t), static_cast<size_t>(count), fp);
+                if (written != static_cast<size_t>(count)) {
+                    writeOk = false;
+                    return false;
+                }
+                totalSamples += count;
+                return true;
+            },
+            err);
+    } catch (const std::exception& ex) {
+        ok = false;
+        err = ex.what();
+    } catch (...) {
+        ok = false;
+        err = "Unexpected native exception during direct-WAV TTS synthesis.";
+    }
+
+    if (!ok || !writeOk || totalSamples <= 0) {
+        std::fclose(fp);
+        std::remove(outPath.c_str());
+        const bool wasCancelled = req.isCancelled();
+        setLastError(err.empty() ? (wasCancelled ? "Synthesis cancelled." : "TTS synthesis failed.") : err);
+        return wasCancelled ? -2L : -1L;
+    }
+
+    const uint32_t dataBytes = static_cast<uint32_t>(totalSamples * 2L);
+    const uint32_t riffSize = 36u + dataBytes;
+    const uint32_t uRate = static_cast<uint32_t>(capturedRate);
+    const uint32_t byteRate = uRate * 2u;
+    auto writeLe32 = [](uint8_t* dst, uint32_t v) {
+        dst[0] = static_cast<uint8_t>(v & 0xFFu);
+        dst[1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+        dst[2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+        dst[3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+    };
+    auto writeLe16 = [](uint8_t* dst, uint16_t v) {
+        dst[0] = static_cast<uint8_t>(v & 0xFFu);
+        dst[1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+    };
+    uint8_t hdr[44] = {
+        'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E',
+        'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 16, 0,
+        'd', 'a', 't', 'a', 0, 0, 0, 0
+    };
+    writeLe32(hdr + 4, riffSize);
+    writeLe32(hdr + 24, uRate);
+    writeLe32(hdr + 28, byteRate);
+    writeLe16(hdr + 20, 1u);
+    writeLe16(hdr + 22, 1u);
+    writeLe16(hdr + 32, 2u);
+    writeLe16(hdr + 34, 16u);
+    writeLe32(hdr + 40, dataBytes);
+
+    std::fseek(fp, 0L, SEEK_SET);
+    std::fwrite(hdr, 1, sizeof(hdr), fp);
+    std::fclose(fp);
+    // Pack (sampleRate << 32) | durationMs into positive jlong; -1 error, -2 cancelled.
+    const int64_t durationMs = (totalSamples * 1000LL) / capturedRate;
+    return (static_cast<jlong>(capturedRate) << 32) | (durationMs & 0xFFFFFFFFLL);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.util.Log
+import com.nexo.transvideo.nativebridge.NativeNexoBridge
 import java.io.File
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
@@ -61,12 +62,14 @@ class VieNeuNanoOnnxEngine(
   }
 
   private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
-  private val sessionOptions = OrtSession.SessionOptions().apply {
-    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-    setIntraOpNumThreads(numThreads.coerceIn(1, 8))
-    setInterOpNumThreads(1)
-    addConfigEntry("session.intra_op.allow_spinning", "0")
-  }
+  private val epConfig: VieNeuOrtSessionConfig.ActiveEpConfig = VieNeuOrtSessionConfig.create(
+    numThreads = numThreads,
+    allowSpinning = true,
+    useOrtDirectBytes = true,
+    preferXnnpack = true,
+  )
+  private val sessionOptions: OrtSession.SessionOptions = epConfig.options
+  val backendSummary: String
 
   private val inferenceLock = Any()
   private val cancelFlag = AtomicBoolean(false)
@@ -134,11 +137,11 @@ class VieNeuNanoOnnxEngine(
     latStd = npz["latent_std"]?.data ?: config.latentStd.takeIf { it.size == latentDim }?.toFloatArray()
     latScale = npz["latent_scale"]?.data?.firstOrNull() ?: config.latentScale
 
-    val textModel = File(modelDir, "text_encoder.onnx")
-    val durModel = File(modelDir, "duration_predictor.onnx")
-    val veModel = File(modelDir, "vector_estimator.onnx")
-    val decModel = File(modelDir, "codec_decoder.onnx")
-    require(textModel.isFile && durModel.isFile && veModel.isFile && decModel.isFile) {
+    val textModel = VieNeuModelFiles.resolveVariant(modelDir, "text_encoder", minBytes = 1L)
+    val durModel = VieNeuModelFiles.resolveVariant(modelDir, "duration_predictor", minBytes = 1L)
+    val veModel = VieNeuModelFiles.resolveVariant(modelDir, "vector_estimator", minBytes = 1L)
+    val decModel = VieNeuModelFiles.resolveVariant(modelDir, "codec_decoder", minBytes = 1L)
+    require(textModel != null && durModel != null && veModel != null && decModel != null) {
       "Thiếu một hoặc nhiều mô hình ONNX cốt lõi của VieNeu v3 Nano."
     }
 
@@ -146,6 +149,7 @@ class VieNeuNanoOnnxEngine(
     durSession = env.createSession(durModel.absolutePath, sessionOptions)
     veSession = env.createSession(veModel.absolutePath, sessionOptions)
     decSession = env.createSession(decModel.absolutePath, sessionOptions)
+    backendSummary = "ONNX ${VieNeuModelFiles.variantLabel(veModel)} · ${epConfig.providerLabel} · 24kHz"
 
     // Precompute unconditional text encoder context [1, 2, styleDim]
     nullCtxFlat = run {
@@ -221,6 +225,9 @@ class VieNeuNanoOnnxEngine(
   ): FloatArray = synchronized(inferenceLock) {
     check(!released) { "VieNeuNanoOnnxEngine đã bị giải phóng." }
     if (cancelFlag.get()) throw InterruptedException("Cancelled")
+    if (NativeNexoBridge.isLoaded()) {
+      runCatching { NativeNexoBridge.nativePinBigCores(4) }
+    }
 
     val ids = encodePhones(phones)
     val len = ids.size
@@ -304,48 +311,48 @@ class VieNeuNanoOnnxEngine(
         nullMaskT = OnnxTensor.createTensor(env, nullMask)
       }
 
-      // 3. Flow-matching Euler loop
+      // 3. Flow-matching Euler loop (reuse feed maps across steps to avoid repeated allocations)
       val tArr = FloatArray(1)
+      val veFeeds = LinkedHashMap<String, OnnxTensor>(6)
+      veFeeds["ctx"] = ctxT
+      veFeeds["ctx_mask"] = maskT
+      veFeeds["spk"] = spkT
+      veFeeds["style"] = styleT
+      val veNullFeeds = if (cfg > 0f && nullCtxT != null && nullMaskT != null && nullSpkT != null && nullStyleT != null) {
+        LinkedHashMap<String, OnnxTensor>(6).apply {
+          put("ctx", nullCtxT)
+          put("ctx_mask", nullMaskT)
+          put("spk", nullSpkT)
+          put("style", nullStyleT)
+        }
+      } else {
+        null
+      }
+
+      val xShape = longArrayOf(1L, channelGroupDim.toLong(), tFrames.toLong())
+      val tShape = longArrayOf(1L)
       for (stepIdx in 0 until nSteps) {
         if (cancelFlag.get()) throw InterruptedException("Cancelled")
         tArr[0] = tg[stepIdx]
         var xT: OnnxTensor? = null
         var tT: OnnxTensor? = null
         try {
-          xT = OnnxTensor.createTensor(
-            env,
-            FloatBuffer.wrap(currentX),
-            longArrayOf(1L, channelGroupDim.toLong(), tFrames.toLong()),
-          )
-          tT = OnnxTensor.createTensor(env, FloatBuffer.wrap(tArr), longArrayOf(1L))
+          xT = OnnxTensor.createTensor(env, FloatBuffer.wrap(currentX), xShape)
+          tT = OnnxTensor.createTensor(env, FloatBuffer.wrap(tArr), tShape)
+          veFeeds["x"] = xT
+          veFeeds["t"] = tT
 
-          veSession.run(
-            mapOf(
-              "x" to xT,
-              "t" to tT,
-              "ctx" to ctxT,
-              "ctx_mask" to maskT,
-              "spk" to spkT,
-              "style" to styleT,
-            ),
-          ).use { res ->
+          veSession.run(veFeeds).use { res ->
             val fb = (res[0] as OnnxTensor).floatBuffer
             fb.get(vBuf, 0, latentSize)
           }
 
           val dt = tg[stepIdx + 1] - tg[stepIdx]
-          if (cfg > 0f && nullCtxT != null && nullMaskT != null && nullSpkT != null && nullStyleT != null) {
+          if (veNullFeeds != null) {
             if (cancelFlag.get()) throw InterruptedException("Cancelled")
-            veSession.run(
-              mapOf(
-                "x" to xT,
-                "t" to tT,
-                "ctx" to nullCtxT,
-                "ctx_mask" to nullMaskT,
-                "spk" to nullSpkT,
-                "style" to nullStyleT,
-              ),
-            ).use { res ->
+            veNullFeeds["x"] = xT
+            veNullFeeds["t"] = tT
+            veSession.run(veNullFeeds).use { res ->
               val fb = (res[0] as OnnxTensor).floatBuffer
               fb.get(vuBuf, 0, latentSize)
             }

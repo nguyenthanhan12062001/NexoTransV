@@ -23,6 +23,7 @@ import com.nexo.transvideo.core.speech.NativeTranslateRequest
 import com.nexo.transvideo.core.speech.NativeTtsEngine
 import com.nexo.transvideo.core.speech.NativeVadAsrEngine
 import com.nexo.transvideo.core.speech.SpleeterOnnxEngine
+import com.nexo.transvideo.core.speech.ThermalExecutionMonitor
 import com.nexo.transvideo.core.speech.TtsModelPaths
 import com.nexo.transvideo.core.speech.TtsSynthesizeRequest
 import com.nexo.transvideo.core.speech.VadAsrRequest
@@ -31,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
@@ -146,7 +148,22 @@ class NativeWorkerService : Service() {
                 NativeWorkerProtocol.MSG_TTS_SYNTHESIZE -> {
                     dispatchRequest(requestId, replyTo) {
                         val payload = json.decodeFromString(WorkerTtsPayload.serializer(), payloadJson)
-                        sendProgress(replyTo, requestId, 0.1f, "Đang tổng hợp giọng nói trong tiến trình riêng...")
+                        val thermalStatus = ThermalExecutionMonitor.currentThermalStatus(this@NativeWorkerService)
+                        val thermalPolicy = ThermalExecutionMonitor.computeAdaptivePolicy(
+                            thermalStatus = thermalStatus,
+                            baseThreads = payload.numThreads,
+                        )
+                        if (thermalPolicy.cooldownMs > 0L) {
+                            sendProgress(
+                                replyTo,
+                                requestId,
+                                0.05f,
+                                "Máy đang ${thermalPolicy.label.lowercase()}, hạ tải (${thermalPolicy.threads} luồng)...",
+                            )
+                            delay(thermalPolicy.cooldownMs)
+                        } else {
+                            sendProgress(replyTo, requestId, 0.1f, "Đang tổng hợp giọng nói trong tiến trình riêng...")
+                        }
                         val kind = TtsEngineKind.entries.firstOrNull { it.name == payload.engineKindName }
                             ?: TtsEngineKind.PIPER
                         val result = ttsEngine.synthesizeToWave(
@@ -179,7 +196,7 @@ class NativeWorkerService : Service() {
                                 voiceKey = payload.voiceKey,
                                 referenceAudioPath = payload.referenceAudioPath,
                                 cloningDir = payload.cloningDir,
-                                numThreads = payload.numThreads,
+                                numThreads = thermalPolicy.threads,
                                 useGpu = payload.useGpu,
                             )
                         ).getOrThrow()

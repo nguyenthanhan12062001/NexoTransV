@@ -62,7 +62,7 @@ class VieNeuNanoSynthesizer {
         val speed = request.speed.coerceIn(0.5f, 2.0f)
         val pitchSemitones = request.pitchSemitones.coerceIn(-6f, 6f)
         val sampleRate = engine.sampleRate
-        val backendLabel = "ONNX Flow-Matching CPU (${threads}T) · 24kHz"
+        val backendLabel = engine.backendSummary
 
         val outFile = File(request.outputWavPath)
         outFile.parentFile?.mkdirs()
@@ -265,17 +265,24 @@ class VieNeuNanoSynthesizer {
         const val CONFIG_FILE = "config.json"
 
         fun isNanoOnnxModel(modelFile: String, modelDir: String): Boolean {
-            if (modelFile.endsWith(VECTOR_ESTIMATOR_FILE, ignoreCase = true) ||
-                modelFile.endsWith(TEXT_ENCODER_FILE, ignoreCase = true)
+            val lower = modelFile.lowercase()
+            if (lower.endsWith(VECTOR_ESTIMATOR_FILE) ||
+                lower.endsWith("vector_estimator.ort") ||
+                lower.endsWith("vector_estimator.int8.onnx") ||
+                lower.endsWith("vector_estimator.fp16.onnx") ||
+                lower.endsWith(TEXT_ENCODER_FILE) ||
+                lower.endsWith("text_encoder.ort") ||
+                lower.endsWith("text_encoder.int8.onnx") ||
+                lower.endsWith("text_encoder.fp16.onnx")
             ) {
                 return true
             }
             if (modelDir.isBlank()) return false
             val dir = File(modelDir)
-            return File(dir, VECTOR_ESTIMATOR_FILE).isFile &&
-                File(dir, TEXT_ENCODER_FILE).isFile &&
-                File(dir, DURATION_PREDICTOR_FILE).isFile &&
-                File(dir, CODEC_DECODER_FILE).isFile
+            return VieNeuModelFiles.resolveVariant(dir, "vector_estimator", minBytes = 1L) != null &&
+                VieNeuModelFiles.resolveVariant(dir, "text_encoder", minBytes = 1L) != null &&
+                VieNeuModelFiles.resolveVariant(dir, "duration_predictor", minBytes = 1L) != null &&
+                VieNeuModelFiles.resolveVariant(dir, "codec_decoder", minBytes = 1L) != null
         }
     }
 }

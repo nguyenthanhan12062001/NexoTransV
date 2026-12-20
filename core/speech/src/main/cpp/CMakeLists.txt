@@ -14,6 +14,7 @@ option(NEXO_BUILD_FULL_ENGINES "Fetch and compile sherpa-onnx + llama.cpp Vulkan
 option(NEXO_ARM64_DOTPROD "Tune GGML CPU kernels for ARMv8.2-A dotprod+fp16 devices (e.g. SD778G+)" OFF)
 option(NEXO_ENABLE_DIARIZATION "Enable sherpa-onnx speaker diarization support (v1.12.10)" ON)
 option(NEXO_ENABLE_SOURCE_SEPARATION "Enable sherpa-onnx offline source separation support (requires sherpa-onnx v2.0.2+)" OFF)
+set(NEXO_ORT_VERSION "1.17.1" CACHE STRING "Static onnxruntime-android version linked with sherpa-onnx")
 
 if(ANDROID AND NOT ANDROID_ABI STREQUAL "arm64-v8a" AND NOT ANDROID_ABI STREQUAL "x86_64")
     add_library(nexo_tts SHARED src/tts_unavailable.cpp)
@@ -317,13 +318,13 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     endforeach()
 
     if(ANDROID_ABI STREQUAL "arm64-v8a")
-        set(_ORT_STATIC_URL "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.17.1/onnxruntime-android-arm64-v8a-static_lib-1.17.1.zip")
+        set(_ORT_STATIC_URL "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v${NEXO_ORT_VERSION}/onnxruntime-android-arm64-v8a-static_lib-${NEXO_ORT_VERSION}.zip")
     else()
-        set(_ORT_STATIC_URL "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.17.1/onnxruntime-android-x86_64-static_lib-1.17.1.zip")
+        set(_ORT_STATIC_URL "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v${NEXO_ORT_VERSION}/onnxruntime-android-x86_64-static_lib-${NEXO_ORT_VERSION}.zip")
     endif()
     nexo_download_with_retry(
         OUT_VAR _ORT_STATIC_ARCHIVE
-        FILENAME "onnxruntime-android-${ANDROID_ABI}-static_lib-1.17.1.zip"
+        FILENAME "onnxruntime-android-${ANDROID_ABI}-static_lib-${NEXO_ORT_VERSION}.zip"
         URLS "${_ORT_STATIC_URL}"
         TIMEOUT 180
         RETRIES 4
@@ -338,9 +339,9 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
         set(ENV{SHERPA_ONNXRUNTIME_LIB_DIR} "${ort_static_SOURCE_DIR}/lib")
         set(ENV{SHERPA_ONNXRUNTIME_INCLUDE_DIR} "${ort_static_SOURCE_DIR}/include")
     else()
-        set(_NEXO_ORT_INCLUDE_DIR "${ort_static_SOURCE_DIR}/onnxruntime-android-${ANDROID_ABI}-static_lib-1.17.1/include")
-        set(ENV{SHERPA_ONNXRUNTIME_LIB_DIR} "${ort_static_SOURCE_DIR}/onnxruntime-android-${ANDROID_ABI}-static_lib-1.17.1/lib")
-        set(ENV{SHERPA_ONNXRUNTIME_INCLUDE_DIR} "${ort_static_SOURCE_DIR}/onnxruntime-android-${ANDROID_ABI}-static_lib-1.17.1/include")
+        set(_NEXO_ORT_INCLUDE_DIR "${ort_static_SOURCE_DIR}/onnxruntime-android-${ANDROID_ABI}-static_lib-${NEXO_ORT_VERSION}/include")
+        set(ENV{SHERPA_ONNXRUNTIME_LIB_DIR} "${ort_static_SOURCE_DIR}/onnxruntime-android-${ANDROID_ABI}-static_lib-${NEXO_ORT_VERSION}/lib")
+        set(ENV{SHERPA_ONNXRUNTIME_INCLUDE_DIR} "${ort_static_SOURCE_DIR}/onnxruntime-android-${ANDROID_ABI}-static_lib-${NEXO_ORT_VERSION}/include")
     endif()
 
     set(SHERPA_ONNXRUNTIME_USE_PRE_INSTALLED_ONNXRUNTIME_IF_AVAILABLE ON CACHE BOOL "" FORCE)
@@ -422,6 +423,7 @@ endif()
 
 add_library(nexo_tts SHARED
     src/nexo_tts_jni.cpp
+    src/native_dsp_simd.cpp
     src/hardware_probe.cpp
     src/sherpa_engine.cpp
     src/sherpa_asr_engine.cpp
@@ -431,6 +433,7 @@ add_library(nexo_tts SHARED
     src/llama_translator_engine.cpp
 )
 
+target_compile_options(nexo_tts PRIVATE -O3)
 target_include_directories(nexo_tts PRIVATE include)
 if(NEXO_BUILD_FULL_ENGINES AND ANDROID AND DEFINED sherpa_onnx_SOURCE_DIR)
     target_include_directories(nexo_tts PRIVATE "${sherpa_onnx_SOURCE_DIR}")

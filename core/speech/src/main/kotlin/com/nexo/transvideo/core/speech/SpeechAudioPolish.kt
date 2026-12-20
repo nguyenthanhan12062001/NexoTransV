@@ -154,6 +154,75 @@ object SpeechAudioPolish {
         return (polished.size * 1000L) / sampleRate
     }
 
+    /**
+     * Single-pass pitch-shift + polish on a mono 16-bit PCM WAV file in memory, reading and
+     * writing the file once instead of rewriting it twice across separate DSP utilities.
+     */
+    fun applyPitchAndPolishInPlace(
+        wavFile: File,
+        pitchSemitones: Float,
+        mode: SpeechPolishMode,
+    ): Long? {
+        if (!wavFile.isFile || wavFile.length() <= 44L) return null
+        val bytes = wavFile.readBytes()
+        if (bytes.size <= 44) return null
+
+        val header = ByteBuffer.wrap(bytes, 0, 44).order(ByteOrder.LITTLE_ENDIAN)
+        val channels = header.getShort(22).toInt()
+        val sampleRate = header.getInt(24)
+        val bitsPerSample = header.getShort(34).toInt()
+        if (channels != 1 || bitsPerSample != 16 || sampleRate <= 0) return null
+
+        val dataOffset = findDataChunkOffset(bytes) ?: 44
+        val dataBytes = (bytes.size - dataOffset).coerceAtLeast(0)
+        val sampleCount = dataBytes / 2
+        if (sampleCount <= 0) return null
+
+        val src = FloatArray(sampleCount)
+        val buf = ByteBuffer.wrap(bytes, dataOffset, sampleCount * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until sampleCount) {
+            src[i] = buf.short / 32768f
+        }
+
+        val shifted = if (abs(pitchSemitones) >= 0.05f) {
+            VieNeuAudioDsp.pitchShift(src, sampleRate, pitchSemitones)
+        } else {
+            src
+        }
+        val polished = polish(shifted, sampleRate, mode)
+        if (polished.isEmpty()) return null
+
+        val outDataBytes = polished.size * 2
+        val outBytes = ByteArray(44 + outDataBytes)
+        ByteBuffer.wrap(outBytes).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + outDataBytes)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1)
+            putShort(1)
+            putInt(sampleRate)
+            putInt(sampleRate * 2)
+            putShort(2)
+            putShort(16)
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(outDataBytes)
+            for (s in polished) {
+                val clamped = s.coerceIn(-1f, 1f)
+                putShort((clamped * 32767f).roundToInt().toShort())
+            }
+        }
+
+        val tmp = File(wavFile.parentFile, "${wavFile.name}.polish.tmp")
+        tmp.writeBytes(outBytes)
+        if (!tmp.renameTo(wavFile)) {
+            tmp.copyTo(wavFile, overwrite = true)
+            tmp.delete()
+        }
+        return (polished.size * 1000L) / sampleRate
+    }
+
     private fun applyOnePoleHighPass(samples: FloatArray, sampleRate: Int, cutoffHz: Double): FloatArray {
         if (samples.size < 2) return samples
         val rc = 1.0 / (2.0 * PI * cutoffHz)

@@ -31,6 +31,8 @@ object NativeNexoBridge {
         }
     }
 
+    fun isLoaded(): Boolean = loaded
+
     fun lastLoadError(): String? = loadError
 
     external fun nativeProbeHardwareJson(): String
@@ -62,6 +64,44 @@ object NativeNexoBridge {
         referenceAudioPath: String,
         sink: NativeAudioSink,
     ): Int
+
+    /**
+     * Synthesizes directly to a mono 16-bit PCM WAV file inside C++ (avoiding per-chunk JNI float
+     * array callbacks). Returns `(sampleRate.toLong() shl 32) or (durationMs and 0xFFFFFFFFL)` on
+     * success, `-1L` on error, or `-2L` when cancelled.
+     */
+    external fun nativeSynthesizeToWav(
+        text: String,
+        speed: Float,
+        noiseScale: Float,
+        speakerId: Int,
+        voiceKey: String,
+        topK: Int,
+        topP: Float,
+        temperature: Float,
+        referenceAudioPath: String,
+        outputWavPath: String,
+    ): Long
+
+    external fun nativeMatVecFloat(
+        weights: FloatArray,
+        baseOffset: Int,
+        vec: FloatArray,
+        rows: Int,
+        cols: Int,
+        out: FloatArray,
+    ): Boolean
+
+    /** Returns `1` if EOS wins argmax, `0` otherwise, or `-1` on invalid arguments/error. */
+    external fun nativeIsEosSpeech(
+        textEmb: FloatArray,
+        slot0: FloatArray,
+        vocabSize: Int,
+        hiddenSize: Int,
+        eosId: Int,
+    ): Int
+
+    external fun nativePinBigCores(maxThreads: Int): Boolean
 
     external fun nativeRunVadAsrJson(
         vadModelPath: String,

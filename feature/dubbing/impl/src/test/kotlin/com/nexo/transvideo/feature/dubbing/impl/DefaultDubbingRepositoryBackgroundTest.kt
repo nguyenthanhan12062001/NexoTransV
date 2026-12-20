@@ -819,6 +819,121 @@ class DefaultDubbingRepositoryBackgroundTest {
         backgroundScope.cancel()
     }
 
+    @Test
+    fun `phase 2 groups TTS synthesis by pack while keeping placements strictly chronological and caching hits`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val synthOrder = mutableListOf<String>()
+        val resolveCalls = mutableListOf<Pair<TtsEngineKind, String?>>()
+        var capturedPlacements: List<AudioTimelinePlacement> = emptyList()
+        val packAPaths = TtsModelPaths(TtsEngineKind.PIPER, "/tmp/pack_a", "/tmp/pack_a/vi.onnx")
+        val packBPaths = TtsModelPaths(TtsEngineKind.VIENEU_TURBO, "/tmp/pack_b", "/tmp/pack_b/vieneu_prefill.onnx")
+
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            vadResult = Result.success(
+                listOf(
+                    RecognizedSpeechSegment(startMs = 0L, endMs = 2_000L, text = "一"),
+                    RecognizedSpeechSegment(startMs = 2_200L, endMs = 4_200L, text = "二"),
+                    RecognizedSpeechSegment(startMs = 4_400L, endMs = 6_400L, text = "三"),
+                    RecognizedSpeechSegment(startMs = 6_600L, endMs = 8_600L, text = "四"),
+                )
+            ),
+            translateResult = Result.success(listOf("Cau mot", "Cau hai", "Cau ba", "Cau bon")),
+            ttsPaths = packAPaths,
+            onResolveTtsModels = { kind, packId ->
+                resolveCalls.add(kind to packId)
+                if (packId == "pack-b" || kind == TtsEngineKind.VIENEU_TURBO) packBPaths else packAPaths
+            },
+            onTtsSynthesize = { req ->
+                synthOrder.add("${req.modelPaths.engineKind.name}:${req.text}")
+                // Write a valid minimal mono PCM16 WAV (22050 Hz, 1.0s) so second pass exercises WavFileUtil cache hit.
+                val outFile = java.io.File(req.outputWavPath)
+                outFile.parentFile?.mkdirs()
+                val sampleRate = 22_050
+                val dataBytes = sampleRate * 2 // 1000ms of mono PCM16
+                val buf = java.nio.ByteBuffer.allocate(44 + dataBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                buf.put("RIFF".toByteArray(Charsets.US_ASCII))
+                buf.putInt(36 + dataBytes)
+                buf.put("WAVE".toByteArray(Charsets.US_ASCII))
+                buf.put("fmt ".toByteArray(Charsets.US_ASCII))
+                buf.putInt(16)
+                buf.putShort(1) // PCM
+                buf.putShort(1) // mono
+                buf.putInt(sampleRate)
+                buf.putInt(sampleRate * 2)
+                buf.putShort(2)
+                buf.putShort(16)
+                buf.put("data".toByteArray(Charsets.US_ASCII))
+                buf.putInt(dataBytes)
+                outFile.writeBytes(buf.array())
+                Result.success(TtsSynthesisResult(req.outputWavPath, sampleRate, 1_000L, req.modelPaths.engineKind.displayName))
+            },
+            onMixPlacements = { capturedPlacements = it },
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/group_test",
+            title = "Video_Group_Test",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+        val ready = repo.runPhase1AnalyzeAndTranslate(created.id).getOrThrow()
+        val segs = ready.segments
+        assertEquals(4, segs.size)
+
+        // Assign alternating speakers: SPK_A (pack-a / PIPER), SPK_B (pack-b / VIENEU_TURBO)
+        repo.updateSegmentSpeaker(created.id, segs[0].id, "SPK_A").getOrThrow()
+        repo.updateSegmentSpeaker(created.id, segs[1].id, "SPK_B").getOrThrow()
+        repo.updateSegmentSpeaker(created.id, segs[2].id, "SPK_A").getOrThrow()
+        repo.updateSegmentSpeaker(created.id, segs[3].id, "SPK_B").getOrThrow()
+        repo.updateSpeakerVoiceProfile(
+            created.id,
+            com.nexo.transvideo.core.model.SpeakerVoiceProfile(
+                speakerLabel = "SPK_A",
+                displayName = "Speaker A",
+                ttsEngineKind = TtsEngineKind.PIPER,
+                ttsPackId = "pack-a",
+            ),
+        ).getOrThrow()
+        repo.updateSpeakerVoiceProfile(
+            created.id,
+            com.nexo.transvideo.core.model.SpeakerVoiceProfile(
+                speakerLabel = "SPK_B",
+                displayName = "Speaker B",
+                ttsEngineKind = TtsEngineKind.VIENEU_TURBO,
+                ttsPackId = "pack-b",
+            ),
+        ).getOrThrow()
+
+        repo.runPhase2DubAndRemux(created.id).getOrThrow()
+
+        // Synthesis must be grouped contiguously by (engineKind, packId): both PIPER first, then both VIENEU_TURBO.
+        assertEquals(
+            listOf(
+                "PIPER:Cau mot",
+                "PIPER:Cau ba",
+                "VIENEU_TURBO:Cau hai",
+                "VIENEU_TURBO:Cau bon",
+            ),
+            synthOrder,
+        )
+        // Each non-default (engineKind, packId) is resolved once and cached.
+        val packBResolves = resolveCalls.count { it == (TtsEngineKind.VIENEU_TURBO to "pack-b") }
+        assertEquals("Expected pack-b to be resolved once", 1, packBResolves)
+
+        // Placements sent to mixer must remain strictly chronological.
+        assertEquals(4, capturedPlacements.size)
+        assertEquals(listOf(0L, 2_200L, 4_400L, 6_600L), capturedPlacements.map { it.startMs })
+
+        // Second pass with identical inputs must hit the WAV cache on every segment.
+        synthOrder.clear()
+        val secondRun = repo.runPhase2DubAndRemux(created.id).getOrThrow()
+        assertEquals("Expected zero re-synthesis on cache hit", emptyList<String>(), synthOrder)
+        assertEquals(4, secondRun.segments.size)
+        backgroundScope.cancel()
+    }
+
     private fun createRepo(
         notifier: RecordingLifecycleNotifier,
         backgroundScope: CoroutineScope,
@@ -833,6 +948,8 @@ class DefaultDubbingRepositoryBackgroundTest {
         ttsPaths: TtsModelPaths? = null,
         onTimeStretch: ((Float) -> Unit)? = null,
         onTtsSynthesize: ((TtsSynthesizeRequest) -> Result<TtsSynthesisResult>)? = null,
+        onResolveTtsModels: ((TtsEngineKind, String?) -> TtsModelPaths)? = null,
+        onMixPlacements: ((List<AudioTimelinePlacement>) -> Unit)? = null,
     ): DefaultDubbingRepository {
         val storage = JsonProjectStorage(projectsRoot)
         val dispatchers = object : DispatcherProvider {
@@ -876,7 +993,10 @@ class DefaultDubbingRepositoryBackgroundTest {
                 vocalsStemWavPath: String?,
                 vocalsStemVolume: Float,
                 onProgress: (Float) -> Unit,
-            ) = Result.success(outputWavPath)
+            ): Result<String> {
+                onMixPlacements?.invoke(placements)
+                return Result.success(outputWavPath)
+            }
 
             override suspend fun remuxVideoWithAudio(
                 videoUriString: String,
@@ -937,6 +1057,13 @@ class DefaultDubbingRepositoryBackgroundTest {
             override suspend fun resolveTtsModels(preferredKind: TtsEngineKind): Result<TtsModelPaths> =
                 ttsPaths?.let { Result.success(it) }
                     ?: Result.failure(IllegalStateException("unused"))
+
+            override suspend fun resolveTtsModels(
+                preferredKind: TtsEngineKind,
+                preferredPackId: String?,
+            ): Result<TtsModelPaths> =
+                onResolveTtsModels?.invoke(preferredKind, preferredPackId)?.let { Result.success(it) }
+                    ?: resolveTtsModels(preferredKind)
         }
         return DefaultDubbingRepository(
             context = RuntimeEnvironment.getApplication(),
