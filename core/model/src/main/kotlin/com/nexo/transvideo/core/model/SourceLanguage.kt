@@ -24,25 +24,25 @@ enum class SourceLanguage(
         code = "yue",
         displayNameVi = "Tiếng Quảng Đông",
         promptLanguageName = "Cantonese",
-        isReadyForMvp = false,
+        isReadyForMvp = true,
     ),
     ENGLISH(
         code = "en",
         displayNameVi = "Tiếng Anh",
         promptLanguageName = "English",
-        isReadyForMvp = false,
+        isReadyForMvp = true,
     ),
     JAPANESE(
         code = "ja",
         displayNameVi = "Tiếng Nhật",
         promptLanguageName = "Japanese",
-        isReadyForMvp = false,
+        isReadyForMvp = true,
     ),
     KOREAN(
         code = "ko",
         displayNameVi = "Tiếng Hàn",
         promptLanguageName = "Korean",
-        isReadyForMvp = false,
+        isReadyForMvp = true,
     ),
     THAI(
         code = "th",
@@ -50,6 +50,16 @@ enum class SourceLanguage(
         promptLanguageName = "Thai",
         isReadyForMvp = false,
     ),
+    ;
+
+    val supportsSenseVoiceAsr: Boolean
+        get() = this != THAI
+
+    val supportsBuiltInOcr: Boolean
+        get() = this == CHINESE || this == CANTONESE || this == ENGLISH
+
+    val isCompactScript: Boolean
+        get() = this == CHINESE || this == CANTONESE || this == JAPANESE
 }
 
 @Serializable

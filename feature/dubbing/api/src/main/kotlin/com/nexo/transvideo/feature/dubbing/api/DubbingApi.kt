@@ -1,18 +1,40 @@
 package com.nexo.transvideo.feature.dubbing.api
 
+import com.nexo.transvideo.core.model.AudioOverlayTrack
+import com.nexo.transvideo.core.model.CanvasSpec
 import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
+import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
+import com.nexo.transvideo.core.model.MediaSource
+import com.nexo.transvideo.core.model.OverlayItem
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import com.nexo.transvideo.core.model.SubtitleLane
+import com.nexo.transvideo.core.model.VideoClip
+import com.nexo.transvideo.core.model.VideoExportConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
+
+/**
+ * Immutable snapshot of editable timeline state for Undo/Redo and atomic restore.
+ */
+data class ProjectEditSnapshot(
+    val videoClips: List<VideoClip>,
+    val mediaSources: List<MediaSource>,
+    val segments: List<DubSegment>,
+    val importedSegments: List<DubSegment>,
+    val canvas: CanvasSpec,
+    val overlays: List<OverlayItem>,
+    val musicTracks: List<AudioOverlayTrack> = emptyList(),
+    val exportConfig: VideoExportConfig = VideoExportConfig(),
+)
 
 @Serializable
 data object DubbingHomeRoute
@@ -78,6 +100,13 @@ interface DubbingRepository {
         timeMs: Long,
         targetHeightPx: Int = 160,
     ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun thumbnailAtSource(
+        projectId: String,
+        sourceId: String = MAIN_SOURCE_ID,
+        timeMs: Long,
+        targetHeightPx: Int = 120,
+    ): Result<String> = thumbnailAt(projectId, timeMs, targetHeightPx)
 
     suspend fun updateSegmentSpeaker(
         projectId: String,
@@ -157,6 +186,44 @@ interface DubbingRepository {
         segmentIds: Set<String>,
         providerOverride: com.nexo.transvideo.core.model.TranslationProvider? = null,
         customInstruction: String? = null,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun saveProjectEdit(
+        projectId: String,
+        videoClips: List<VideoClip>,
+        mediaSources: List<MediaSource>? = null,
+        segments: List<DubSegment>? = null,
+        importedSegments: List<DubSegment>? = null,
+        canvas: CanvasSpec? = null,
+        overlays: List<OverlayItem>? = null,
+        musicTracks: List<AudioOverlayTrack>? = null,
+        exportConfig: VideoExportConfig? = null,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun restoreEditSnapshot(
+        projectId: String,
+        snapshot: ProjectEditSnapshot,
+    ): Result<DubbingProject> = saveProjectEdit(
+        projectId = projectId,
+        videoClips = snapshot.videoClips,
+        mediaSources = snapshot.mediaSources,
+        segments = snapshot.segments,
+        importedSegments = snapshot.importedSegments,
+        canvas = snapshot.canvas,
+        overlays = snapshot.overlays,
+        musicTracks = snapshot.musicTracks,
+        exportConfig = snapshot.exportConfig,
+    )
+
+    suspend fun addMediaSourceAndClip(
+        projectId: String,
+        videoUriString: String,
+        displayName: String = "",
+        insertAtTimelineMs: Long? = null,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun exportEditedVideoOnly(
+        projectId: String,
     ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
 
     suspend fun deleteProject(projectId: String): Result<Unit>

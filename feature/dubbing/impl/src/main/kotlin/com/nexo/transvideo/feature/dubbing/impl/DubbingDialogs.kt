@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.common.AnchorTimeAligner
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
+import com.nexo.transvideo.core.model.VocalMixMode
 import com.nexo.transvideo.core.ui.components.NexoCard
 import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
@@ -262,6 +263,7 @@ fun SegmentEditDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AudioSettingsDialog(
     initialConfig: DubbingAudioConfig,
@@ -272,6 +274,16 @@ fun AudioSettingsDialog(
 ) {
     var dubVol by remember(initialConfig) { mutableFloatStateOf(initialConfig.dubVolume) }
     var origVol by remember(initialConfig) { mutableFloatStateOf(initialConfig.originalVolume) }
+    var origVocalsVol by remember(initialConfig) { mutableFloatStateOf(initialConfig.originalVocalsVolume) }
+    var vocalMixMode by remember(initialConfig) {
+        mutableStateOf(
+            if (initialConfig.vocalMixMode == VocalMixMode.AUTO_DUCK && initialConfig.enableVocalSeparation) {
+                VocalMixMode.KEEP_ACCOMPANIMENT
+            } else {
+                initialConfig.vocalMixMode
+            }
+        )
+    }
     var maxSpeed by remember(initialConfig) { mutableFloatStateOf(initialConfig.maxSpeedCap) }
     var autoDuck by remember(initialConfig) { mutableStateOf(initialConfig.autoDucking) }
     var useGpu by remember(initialConfig) { mutableStateOf(initialConfig.useGpuIfAvailable) }
@@ -293,6 +305,9 @@ fun AudioSettingsDialog(
                         initialConfig.copy(
                             dubVolume = dubVol,
                             originalVolume = origVol,
+                            originalVocalsVolume = if (vocalMixMode == VocalMixMode.THREE_STEM_MIX) origVocalsVol else 0f,
+                            vocalMixMode = vocalMixMode,
+                            enableVocalSeparation = vocalMixMode != VocalMixMode.AUTO_DUCK,
                             autoDucking = autoDuck,
                             maxSpeedCap = maxSpeed,
                             useGpuIfAvailable = useGpu,
@@ -313,16 +328,61 @@ fun AudioSettingsDialog(
             color = MaterialTheme.colorScheme.primary,
         )
         Text(
+            text = stringResource(R.string.dubbing_audio_vocal_mode_label),
+            style = MaterialTheme.typography.labelMedium,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf(
+                VocalMixMode.AUTO_DUCK to R.string.dubbing_audio_vocal_mode_auto_duck,
+                VocalMixMode.KEEP_ACCOMPANIMENT to R.string.dubbing_audio_vocal_mode_accompaniment,
+                VocalMixMode.THREE_STEM_MIX to R.string.dubbing_audio_vocal_mode_three_stem,
+            ).forEach { (mode, labelRes) ->
+                FilterChip(
+                    selected = vocalMixMode == mode,
+                    onClick = { vocalMixMode = mode },
+                    label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.testTag("audio_vocal_mode_${mode.name.lowercase(Locale.US)}"),
+                )
+            }
+        }
+        if (vocalMixMode != VocalMixMode.AUTO_DUCK) {
+            Text(
+                text = stringResource(R.string.dubbing_audio_vocal_mode_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
             text = stringResource(R.string.dubbing_audio_dub_vol, (dubVol * 100).toInt()),
             style = MaterialTheme.typography.labelMedium,
         )
         Slider(value = dubVol, onValueChange = { dubVol = it }, valueRange = 0.2f..1.5f)
 
         Text(
-            text = stringResource(R.string.dubbing_audio_orig_vol, (origVol * 100).toInt()),
+            text = stringResource(
+                if (vocalMixMode == VocalMixMode.AUTO_DUCK) R.string.dubbing_audio_orig_vol
+                else R.string.dubbing_audio_bgm_vol,
+                (origVol * 100).toInt(),
+            ),
             style = MaterialTheme.typography.labelMedium,
         )
         Slider(value = origVol, onValueChange = { origVol = it }, valueRange = 0.0f..1.0f)
+
+        if (vocalMixMode == VocalMixMode.THREE_STEM_MIX) {
+            Text(
+                text = stringResource(R.string.dubbing_audio_orig_vocals_vol, (origVocalsVol * 100).toInt()),
+                style = MaterialTheme.typography.labelMedium,
+            )
+            Slider(
+                value = origVocalsVol,
+                onValueChange = { origVocalsVol = it },
+                valueRange = 0.0f..1.0f,
+                modifier = Modifier.testTag("audio_orig_vocals_slider"),
+            )
+        }
 
         Text(
             text = stringResource(R.string.dubbing_audio_speed_cap, maxSpeed),
@@ -330,12 +390,14 @@ fun AudioSettingsDialog(
         )
         Slider(value = maxSpeed, onValueChange = { maxSpeed = it }, valueRange = 1.0f..1.55f)
 
-        SheetToggleRow(
-            label = stringResource(R.string.dubbing_audio_ducking),
-            checked = autoDuck,
-            onCheckedChange = { autoDuck = it },
-            testTag = "audio_ducking_switch",
-        )
+        if (vocalMixMode == VocalMixMode.AUTO_DUCK) {
+            SheetToggleRow(
+                label = stringResource(R.string.dubbing_audio_ducking),
+                checked = autoDuck,
+                onCheckedChange = { autoDuck = it },
+                testTag = "audio_ducking_switch",
+            )
+        }
 
         Text(
             text = stringResource(R.string.dubbing_audio_group_ai),

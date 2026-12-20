@@ -12,6 +12,8 @@ import com.nexo.transvideo.core.speech.TtsSynthesisResult
 import com.nexo.transvideo.core.speech.TtsSynthesizeRequest
 import com.nexo.transvideo.core.speech.VadAsrEngine
 import com.nexo.transvideo.core.speech.VadAsrRequest
+import com.nexo.transvideo.core.speech.VocalSeparationResult
+import com.nexo.transvideo.core.speech.VocalSeparatorGateway
 import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicLong
 
@@ -213,5 +215,49 @@ class RemoteTtsEngine(
 
     override fun release() {
         client.releaseTtsModel()
+    }
+}
+
+class RemoteVocalSeparatorGateway(
+    private val client: NativeWorkerClient,
+) : VocalSeparatorGateway {
+    private val activeRequestId = AtomicLong(-1L)
+
+    override suspend fun separateStems(
+        modelPath: String,
+        inputWavPath: String,
+        outputDir: String,
+        numThreads: Int,
+    ): Result<VocalSeparationResult> {
+        val payload = workerJson.encodeToString(
+            WorkerSeparateStemsPayload.serializer(),
+            WorkerSeparateStemsPayload(
+                modelPath = modelPath,
+                inputWavPath = inputWavPath,
+                outputDir = outputDir,
+                numThreads = numThreads,
+            ),
+        )
+        return try {
+            client.execute(
+                command = NativeWorkerProtocol.MSG_SEPARATE_STEMS,
+                payloadJson = payload,
+                onRequestIdAssigned = { activeRequestId.set(it) },
+            ).mapCatching { raw ->
+                val dto = workerJson.decodeFromString(WorkerSeparateStemsResult.serializer(), raw)
+                VocalSeparationResult(
+                    vocalsWavPath = dto.vocalsWavPath,
+                    accompanimentWavPath = dto.accompanimentWavPath,
+                    backendLabel = dto.backendLabel,
+                )
+            }
+        } finally {
+            activeRequestId.set(-1L)
+        }
+    }
+
+    override fun cancel() {
+        val id = activeRequestId.get()
+        if (id > 0L) client.cancel(id)
     }
 }

@@ -14,6 +14,7 @@ object TranslationContextCodec {
         val nextContext: String? = null,
         val glossary: List<Pair<String, String>> = emptyList(),
         val speakerPronouns: String? = null,
+        val speakerLabel: String? = null,
     )
 
     fun encodeLineWithContext(sourceText: String, context: LineContext?): String {

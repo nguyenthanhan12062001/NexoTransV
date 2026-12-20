@@ -2,7 +2,8 @@ package com.nexo.transvideo.feature.dubbing.impl.studio.sheets
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -25,14 +27,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.model.DubbingAudioConfig
-import com.nexo.transvideo.core.ui.components.NexoCard
+import com.nexo.transvideo.core.model.ExportCodec
+import com.nexo.transvideo.core.model.VideoExportConfig
+import com.nexo.transvideo.core.model.VideoExportMode
 import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
 import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.feature.dubbing.impl.R
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SubtitlesExportSheet(
     audioConfig: DubbingAudioConfig,
@@ -48,6 +54,9 @@ internal fun SubtitlesExportSheet(
     onShareVideo: () -> Unit,
     onShareSrt: () -> Unit,
     onDismiss: () -> Unit,
+    exportConfig: VideoExportConfig = VideoExportConfig(),
+    showHevcOption: Boolean = false,
+    onUpdateExportConfig: (VideoExportConfig) -> Unit = {},
 ) {
     StudioRightSheet(
         title = stringResource(R.string.dubbing_sub_export_title),
@@ -119,13 +128,120 @@ internal fun SubtitlesExportSheet(
             }
         }
 
-        NexoCard(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentPadding = PaddingValues(10.dp),
-            modifier = Modifier.fillMaxWidth(),
+        SubExportSwitchRow(
+            label = stringResource(R.string.dubbing_sub_burnin_toggle),
+            checked = exportConfig.burnInSubtitles,
+            enabled = hasSegments,
+            onCheckedChange = { enabled ->
+                onUpdateExportConfig(
+                    exportConfig.copy(
+                        burnInSubtitles = enabled,
+                        burnInBilingual = if (enabled) exportConfig.burnInBilingual else false,
+                    )
+                )
+            },
+            testTag = "burn_in_subtitles_switch",
+        )
+        SubExportSwitchRow(
+            label = stringResource(R.string.dubbing_sub_burnin_bilingual),
+            checked = exportConfig.burnInBilingual,
+            enabled = hasSegments && exportConfig.burnInSubtitles,
+            onCheckedChange = { enabled ->
+                onUpdateExportConfig(exportConfig.copy(burnInBilingual = enabled))
+            },
+            testTag = "burn_in_bilingual_switch",
+        )
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        Text(
+            text = stringResource(R.string.dubbing_export_video_section),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            listOf(
+                VideoExportMode.AUTO to stringResource(R.string.dubbing_export_mode_auto),
+                VideoExportMode.FAST_REMUX to stringResource(R.string.dubbing_export_mode_fast),
+                VideoExportMode.REENCODE to stringResource(R.string.dubbing_export_mode_reencode),
+            ).forEach { (mode, label) ->
+                FilterChip(
+                    selected = exportConfig.mode == mode,
+                    onClick = { onUpdateExportConfig(exportConfig.copy(mode = mode)) },
+                    label = { Text(label, maxLines = 1) },
+                    shape = NexoShapes.Control,
+                    modifier = Modifier.testTag("export_mode_${mode.name}"),
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf(
+                0 to stringResource(R.string.dubbing_export_res_orig),
+                720 to stringResource(R.string.dubbing_export_res_720),
+                1080 to stringResource(R.string.dubbing_export_res_1080),
+            ).forEach { (height, label) ->
+                FilterChip(
+                    selected = exportConfig.maxHeight == height,
+                    onClick = { onUpdateExportConfig(exportConfig.copy(maxHeight = height)) },
+                    label = { Text(label, maxLines = 1) },
+                    shape = NexoShapes.Control,
+                    modifier = Modifier.testTag("export_height_$height"),
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf(
+                0 to stringResource(R.string.dubbing_export_fps_orig),
+                30 to stringResource(R.string.dubbing_export_fps_30),
+                60 to stringResource(R.string.dubbing_export_fps_60),
+            ).forEach { (fps, label) ->
+                FilterChip(
+                    selected = exportConfig.fps == fps,
+                    onClick = { onUpdateExportConfig(exportConfig.copy(fps = fps)) },
+                    label = { Text(label, maxLines = 1) },
+                    shape = NexoShapes.Control,
+                    modifier = Modifier.testTag("export_fps_$fps"),
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FilterChip(
+                selected = exportConfig.codec == ExportCodec.H264,
+                onClick = { onUpdateExportConfig(exportConfig.copy(codec = ExportCodec.H264)) },
+                label = { Text(stringResource(R.string.dubbing_export_codec_h264), maxLines = 1) },
+                shape = NexoShapes.Control,
+                modifier = Modifier.testTag("export_codec_${ExportCodec.H264.name}"),
+            )
+            if (showHevcOption) {
+                FilterChip(
+                    selected = exportConfig.codec == ExportCodec.HEVC,
+                    onClick = { onUpdateExportConfig(exportConfig.copy(codec = ExportCodec.HEVC)) },
+                    label = { Text(stringResource(R.string.dubbing_export_codec_hevc_beta), maxLines = 1) },
+                    shape = NexoShapes.Control,
+                    modifier = Modifier.testTag("export_codec_${ExportCodec.HEVC.name}"),
+                )
+            }
+        }
+
+        if (showHevcOption && exportConfig.codec == ExportCodec.HEVC) {
             Text(
-                text = stringResource(R.string.dubbing_sub_burnin_note),
+                text = stringResource(R.string.dubbing_export_codec_hevc_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -197,6 +313,7 @@ private fun SubExportSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -206,11 +323,12 @@ private fun SubExportSwitchRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f).padding(end = 8.dp),
         )
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
             modifier = Modifier.testTag(testTag),
         )

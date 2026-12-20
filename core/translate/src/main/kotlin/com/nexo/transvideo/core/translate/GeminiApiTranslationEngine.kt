@@ -2,6 +2,7 @@ package com.nexo.transvideo.core.translate
 
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.common.TranslationContextCodec
+import com.nexo.transvideo.core.common.TranslationQualityGuard
 import com.nexo.transvideo.core.model.OnlineTranslationConfig
 import com.nexo.transvideo.core.model.TranslationStylePreset
 import kotlinx.coroutines.CancellationException
@@ -208,24 +209,22 @@ class GeminiApiTranslationEngine(
             contextBefore = contextBefore,
             contextAfter = contextAfter,
         )
-        val missing = indices.filter { idx -> firstMap[idx].isNullOrBlank() }
-        if (missing.isEmpty() || cancelled.get()) {
+        val retryIndices = findRetryIndices(indices, request, firstMap)
+        if (retryIndices.isEmpty() || cancelled.get()) {
             return firstMap
         }
-        val merged = HashMap(firstMap)
         val retryMap = runCatching {
             callGeminiChunk(
                 apiKey = apiKey,
                 modelId = modelId,
                 systemInstruction = systemInstruction,
                 request = request,
-                indices = missing,
+                indices = retryIndices,
                 contextBefore = contextBefore,
                 contextAfter = contextAfter,
             )
         }.getOrDefault(emptyMap())
-        merged.putAll(retryMap)
-        return merged
+        return mergeRetryResults(indices, request, firstMap, retryMap)
     }
 
     private suspend fun callGeminiChunk(
@@ -237,65 +236,7 @@ class GeminiApiTranslationEngine(
         contextBefore: List<String>,
         contextAfter: List<String>,
     ): Map<Int, String> {
-        val glossaryPairs = request.lineContexts
-            ?.flatMap { it?.glossary.orEmpty() }
-            ?.distinct()
-            .orEmpty()
-
-        val userPayloadJson = buildJsonObject {
-            put("source_language", request.sourceLanguage.promptLanguageName)
-            put("target_language", request.targetLanguage.displayNameVi)
-            put("concise_mode", request.conciseMode)
-            if (glossaryPairs.isNotEmpty()) {
-                put(
-                    "glossary",
-                    buildJsonArray {
-                        glossaryPairs.forEach { (src, tgt) ->
-                            add(
-                                buildJsonObject {
-                                    put("source", src)
-                                    put("target", tgt)
-                                }
-                            )
-                        }
-                    }
-                )
-            }
-            if (contextBefore.isNotEmpty()) {
-                put(
-                    "context_before",
-                    buildJsonArray { contextBefore.forEach { add(JsonPrimitive(it)) } }
-                )
-            }
-            if (contextAfter.isNotEmpty()) {
-                put(
-                    "context_after",
-                    buildJsonArray { contextAfter.forEach { add(JsonPrimitive(it)) } }
-                )
-            }
-            put(
-                "items",
-                buildJsonArray {
-                    indices.forEach { idx ->
-                        val ctx = request.lineContexts?.getOrNull(idx)
-                        add(
-                            buildJsonObject {
-                                put("id", idx)
-                                put("text", request.sourceTexts[idx])
-                                val maxSyl = ctx?.maxSyllables
-                                if (maxSyl != null && maxSyl > 0) {
-                                    put("max_syllables", maxSyl)
-                                }
-                                val pronouns = ctx?.speakerPronouns
-                                if (!pronouns.isNullOrBlank()) {
-                                    put("pronouns", pronouns)
-                                }
-                            }
-                        )
-                    }
-                }
-            )
-        }.toString()
+        val userPayloadJson = buildUserPayloadJson(request, indices, contextBefore, contextAfter)
 
         val lowerModel = modelId.lowercase(Locale.US)
         val supportsSystemAndSchema = !lowerModel.startsWith("gemma-")
@@ -477,6 +418,132 @@ class GeminiApiTranslationEngine(
             put("required", JsonArray(listOf(JsonPrimitive("translations"))))
         }
 
+        internal fun buildUserPayloadJson(
+            request: TranslationBatchRequest,
+            indices: List<Int>,
+            contextBefore: List<String>,
+            contextAfter: List<String>,
+        ): String {
+            val glossaryPairs = request.lineContexts
+                ?.flatMap { it?.glossary.orEmpty() }
+                ?.distinct()
+                .orEmpty()
+
+            return buildJsonObject {
+                put("source_language", request.sourceLanguage.promptLanguageName)
+                put("target_language", request.targetLanguage.displayNameVi)
+                put("concise_mode", request.conciseMode)
+                if (glossaryPairs.isNotEmpty()) {
+                    put(
+                        "glossary",
+                        buildJsonArray {
+                            glossaryPairs.forEach { (src, tgt) ->
+                                add(
+                                    buildJsonObject {
+                                        put("source", src)
+                                        put("target", tgt)
+                                    }
+                                )
+                            }
+                        }
+                    )
+                }
+                if (contextBefore.isNotEmpty()) {
+                    put(
+                        "context_before",
+                        buildJsonArray { contextBefore.forEach { add(JsonPrimitive(it)) } }
+                    )
+                }
+                if (contextAfter.isNotEmpty()) {
+                    put(
+                        "context_after",
+                        buildJsonArray { contextAfter.forEach { add(JsonPrimitive(it)) } }
+                    )
+                }
+                put(
+                    "items",
+                    buildJsonArray {
+                        indices.forEach { idx ->
+                            val ctx = request.lineContexts?.getOrNull(idx)
+                            add(
+                                buildJsonObject {
+                                    put("id", idx)
+                                    put("text", request.sourceTexts[idx])
+                                    val speaker = ctx?.speakerLabel
+                                    if (!speaker.isNullOrBlank()) {
+                                        put("speaker", speaker)
+                                    }
+                                    val maxSyl = ctx?.maxSyllables
+                                    if (maxSyl != null && maxSyl > 0) {
+                                        put("max_syllables", maxSyl)
+                                    }
+                                    val pronouns = ctx?.speakerPronouns
+                                    if (!pronouns.isNullOrBlank()) {
+                                        put("pronouns", pronouns)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                )
+            }.toString()
+        }
+
+        internal fun findRetryIndices(
+            indices: List<Int>,
+            request: TranslationBatchRequest,
+            firstMap: Map<Int, String>,
+        ): List<Int> = indices.filter { idx ->
+            val candidate = firstMap[idx]?.trim().orEmpty()
+            if (candidate.isEmpty()) {
+                true
+            } else {
+                val report = TranslationQualityGuard.evaluate(
+                    sourceText = request.sourceTexts[idx],
+                    translatedText = candidate,
+                    sourceLanguage = request.sourceLanguage,
+                    targetLanguage = request.targetLanguage,
+                )
+                report.needsReview
+            }
+        }
+
+        internal fun mergeRetryResults(
+            indices: List<Int>,
+            request: TranslationBatchRequest,
+            firstMap: Map<Int, String>,
+            retryMap: Map<Int, String>,
+        ): Map<Int, String> {
+            val merged = HashMap(firstMap)
+            for (idx in indices) {
+                val fresh = retryMap[idx]?.trim().orEmpty()
+                if (fresh.isEmpty()) continue
+                val original = firstMap[idx]?.trim().orEmpty()
+                if (original.isEmpty()) {
+                    merged[idx] = fresh
+                    continue
+                }
+                val origReport = TranslationQualityGuard.evaluate(
+                    sourceText = request.sourceTexts[idx],
+                    translatedText = original,
+                    sourceLanguage = request.sourceLanguage,
+                    targetLanguage = request.targetLanguage,
+                )
+                val freshReport = TranslationQualityGuard.evaluate(
+                    sourceText = request.sourceTexts[idx],
+                    translatedText = fresh,
+                    sourceLanguage = request.sourceLanguage,
+                    targetLanguage = request.targetLanguage,
+                )
+                if (freshReport.confidence > origReport.confidence ||
+                    freshReport.issues.size < origReport.issues.size
+                ) {
+                    merged[idx] = fresh
+                }
+            }
+            return merged
+        }
+
         fun buildDubbingSystemPrompt(
             sourceLanguageName: String,
             targetLanguageName: String,
@@ -486,30 +553,37 @@ class GeminiApiTranslationEngine(
             conciseMode: Boolean = false,
         ): String = buildString {
             appendLine(
-                "Bạn là biên dịch viên chuyên nghiệp dịch phụ đề lồng tiếng video từ $sourceLanguageName sang $targetLanguageName tự nhiên (spoken Vietnamese)."
+                "Bạn là biên dịch viên lồng tiếng video từ $sourceLanguageName sang $targetLanguageName (văn nói TTS)."
             )
             appendLine()
-            appendLine("QUY TẮC BẮT BUỘC:")
-            appendLine("1. Dịch mượt mà, đúng văn nói tiếng Việt để đọc lồng tiếng (TTS), tránh dịch cứng nhắc từng chữ.")
-            appendLine("2. Giữ nhất quán xưng hô (anh/em, tôi/bạn, tao/mày, ta/ngươi...) dựa theo ngữ cảnh `context_before`, `context_after` và trường `pronouns` nếu có.")
-            appendLine("3. TUYỆT ĐỐI tuân thủ từ điển thuật ngữ (`glossary`) nếu được cung cấp.")
-            appendLine("4. Bám sát giới hạn độ dài `max_syllables` của từng câu (nếu có) để giọng lồng tiếng khớp khung thời gian video mà không phải tua nhanh.")
+            appendLine("QUY TẮC:")
+            appendLine("1. Dịch thoát ý, tự nhiên như người Việt nói thật; tránh dịch cứng chữ (\"một cách\", \"của tôi\", lặp \"tôi/bạn\"), không để sót chữ $sourceLanguageName.")
+            appendLine("2. Bản gốc từ ASR có thể sai đồng âm hoặc thiếu dấu câu — tự hiểu đúng nghĩa theo ngữ cảnh. Nếu 1 câu bị cắt sang 2 `id` liên tiếp, dịch nối mạch nhưng giữ nguyên từng `id`.")
+            appendLine("3. Giữ nhất quán xưng hô, tên riêng theo `context_before`, `context_after`, `speaker`, `pronouns` và bắt buộc tuân thủ `glossary`.")
             if (conciseMode) {
-                appendLine("   - CHẾ ĐỘ CÔ ĐỌNG ĐANG BẬT (`concise_mode = true`): ưu tiên rút gọn câu thật ngắn, súc tích nhưng giữ đủ ý chính.")
+                appendLine("4. Độ dài: Rút gọn súc tích để bám sát `max_syllables`, vẫn giữ ý chính.")
+            } else {
+                appendLine("4. Độ dài: Ưu tiên đủ nghĩa & tự nhiên; tham khảo `max_syllables` để viết gọn (không cắt cụt ý).")
             }
-            appendLine("5. Chỉ dịch các mục nằm trong mảng `items`; KHÔNG dịch lại `context_before` hay `context_after`.")
-            appendLine("6. Giữ nguyên số lượng và đúng từng `id` trong `items`, không gộp dòng, không tách dòng, không thêm lời giải thích hay dấu ngoặc kép thừa.")
-            appendLine("7. Chỉ trả về đúng JSON hợp lệ theo schema: {\"translations\": [{\"id\": <số>, \"translated\": \"<câu tiếng Việt>\"}]}.")
+            appendLine("5. Không dịch lại `context_before`/`context_after`; không gộp/tách/bỏ `id`. Chỉ trả về JSON: {\"translations\":[{\"id\":0,\"translated\":\"...\"}]}.")
             appendLine()
-            appendLine("PHONG CÁCH DỊCH:")
+            appendLine("PHONG CÁCH:")
             appendLine("- ${stylePreset.promptGuidance}")
             val trimmedCustom = customStyleInstruction.trim()
             if (trimmedCustom.isNotEmpty()) {
-                appendLine("- Hướng dẫn tùy chỉnh từ cài đặt: $trimmedCustom")
+                appendLine("- Tùy chỉnh: $trimmedCustom")
             }
             val trimmedOneOff = oneOffInstruction?.trim().orEmpty()
             if (trimmedOneOff.isNotEmpty()) {
-                appendLine("- Yêu cầu ưu tiên riêng cho đợt dịch này: $trimmedOneOff")
+                appendLine("- Ưu tiên đợt này: $trimmedOneOff")
+            }
+            if (sourceLanguageName.contains("Chinese", ignoreCase = true) ||
+                sourceLanguageName.contains("Cantonese", ignoreCase = true)
+            ) {
+                appendLine()
+                appendLine("VÍ DỤ:")
+                appendLine("{\"items\":[{\"id\":1,\"text\":\"其实这件事\"},{\"id\":2,\"text\":\"没你想的那么难\"}]}")
+                appendLine("-> {\"translations\":[{\"id\":1,\"translated\":\"Thật ra chuyện này\"},{\"id\":2,\"translated\":\"không khó như bạn nghĩ đâu.\"}]}")
             }
         }.trim()
 

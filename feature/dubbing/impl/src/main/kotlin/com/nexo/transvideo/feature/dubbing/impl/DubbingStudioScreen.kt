@@ -3,9 +3,11 @@ package com.nexo.transvideo.feature.dubbing.impl
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,20 +65,25 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.media.LiveDubOverlayAudioProcessor
 import com.nexo.transvideo.core.media.LiveDubOverlayClip
+import com.nexo.transvideo.core.media.edit.HevcEncoderSupport
+import com.nexo.transvideo.feature.dubbing.impl.studio.ClipToolPanel
 import com.nexo.transvideo.feature.dubbing.impl.studio.RetranslateSelectedDialog
 import com.nexo.transvideo.feature.dubbing.impl.studio.SegmentInspector
 import com.nexo.transvideo.feature.dubbing.impl.studio.StudioToolRail
 import com.nexo.transvideo.feature.dubbing.impl.studio.StudioTopBar
 import com.nexo.transvideo.feature.dubbing.impl.studio.TransportBar
 import com.nexo.transvideo.feature.dubbing.impl.studio.VideoPreviewPane
+import com.nexo.transvideo.feature.dubbing.impl.studio.rememberAddClipPicker
 import com.nexo.transvideo.feature.dubbing.impl.studio.sheets.SubtitlesExportSheet
 import com.nexo.transvideo.feature.dubbing.impl.studio.sheets.VoicesAndDictSheet
 import com.nexo.transvideo.feature.dubbing.impl.studio.timeline.MultiTrackTimeline
@@ -154,29 +161,94 @@ fun DubbingStudioScreen(
         srtPickerLauncher.launch(arrayOf("application/x-subrip", "text/plain", "application/octet-stream", "*/*"))
     }
 
+    val openAddClipPicker = rememberAddClipPicker { uriString, displayName ->
+        viewModel.onEvent(DubbingStudioUiEvent.AddClipFromUri(uriString, displayName))
+    }
+
+    val musicPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            uiScope.launch {
+                val metaResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val name = resolveAudioDisplayName(context, uri)
+                        val durMs = resolveAudioDurationMs(context, uri)
+                        name to durMs
+                    }
+                }
+                metaResult.onSuccess { (name, durMs) ->
+                    viewModel.onEvent(
+                        DubbingStudioUiEvent.AddMusicTrack(
+                            uriString = uri.toString(),
+                            displayName = name,
+                            durationMs = durMs,
+                        )
+                    )
+                }.onFailure {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(context.getString(R.string.dubbing_edit_music_import_err))
+                }
+            }
+        }
+    }
+
+    val showHevcOption = remember { HevcEncoderSupport.hasHardwareHevcEncoder() }
+
+    // Compose invokes the LAST registered enabled BackHandler first.
+    // Priority (highest → lowest): isReorderMode → activeClipTool → selectedClipId → isMultiSelectMode → onBack
     BackHandler(onBack = onBack)
     BackHandler(enabled = state.isMultiSelectMode) {
         showRetranslateDialog = false
         viewModel.onEvent(DubbingStudioUiEvent.ClearSegmentMultiSelect)
     }
+    BackHandler(
+        enabled = state.studioMode == StudioMode.EDIT &&
+            state.selectedClipId != null &&
+            state.activeClipTool == null &&
+            !state.isReorderMode,
+    ) {
+        viewModel.onEvent(DubbingStudioUiEvent.ClearClipSelection)
+    }
+    BackHandler(enabled = state.activeClipTool != null && !state.isReorderMode) {
+        viewModel.onEvent(DubbingStudioUiEvent.OpenClipTool(null))
+    }
+    BackHandler(enabled = state.isReorderMode) {
+        viewModel.onEvent(DubbingStudioUiEvent.ExitReorderMode)
+    }
 
     val project = state.project
-    val activeVideoUri = remember(
-        project?.sourceUriString,
+    val isPlayingDubbedOutput = remember(
         project?.outputVideoPath,
         state.previewMode,
         state.liveDubOverlayEnabled,
     ) {
         val outputPath = project?.outputVideoPath
-        if (!state.liveDubOverlayEnabled &&
+        !state.liveDubOverlayEnabled &&
             state.previewMode == PreviewAudioMode.DUBBED_IF_AVAILABLE &&
             !outputPath.isNullOrBlank() &&
             File(outputPath).exists()
-        ) {
-            Uri.fromFile(File(outputPath))
+    }
+    val activeVideoUri = remember(
+        project?.sourceUriString,
+        project?.mediaSources,
+        project?.outputVideoPath,
+        isPlayingDubbedOutput,
+    ) {
+        if (isPlayingDubbedOutput) {
+            Uri.fromFile(File(project!!.outputVideoPath!!))
         } else {
-            project?.sourceUriString?.let { Uri.parse(it) }
+            project?.resolveSourceUri()?.let { Uri.parse(it) }
         }
+    }
+    val activeClipsForPlayer = remember(project?.videoClips, isPlayingDubbedOutput) {
+        if (isPlayingDubbedOutput) emptyList() else project?.videoClips.orEmpty()
     }
 
     // Thread-safe playhead mirror for the real-time ExoPlayer audio processor thread.
@@ -245,15 +317,41 @@ fun DubbingStudioScreen(
         liveOverlayProcessor.enabled = clips.isNotEmpty()
     }
 
-    LaunchedEffect(activeVideoUri, exoPlayer) {
+    LaunchedEffect(activeVideoUri, activeClipsForPlayer, project?.mediaSources, exoPlayer) {
         val player = exoPlayer ?: return@LaunchedEffect
-        val uri = activeVideoUri ?: return@LaunchedEffect
         val pos = state.playheadMs
-        player.setMediaItem(MediaItem.fromUri(uri))
-        player.prepare()
-        if (pos > 0L) {
-            playbackPosMsRef.set(pos)
-            player.seekTo(pos)
+        if (activeClipsForPlayer.isNotEmpty() && project != null) {
+            val items = activeClipsForPlayer.mapNotNull { clip ->
+                val uriStr = project.resolveSourceUri(clip.sourceId) ?: return@mapNotNull null
+                MediaItem.Builder()
+                    .setUri(Uri.parse(uriStr))
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(clip.srcStartMs.coerceAtLeast(0L))
+                            .setEndPositionMs(clip.srcEndMs.coerceAtLeast(clip.srcStartMs + 1L))
+                            .build()
+                    )
+                    .build()
+            }
+            if (items.isNotEmpty()) {
+                player.setMediaItems(items)
+                player.prepare()
+                val mapped = TimelineMapper.timelineToSource(activeClipsForPlayer, pos)
+                val clip = activeClipsForPlayer.getOrNull(mapped.clipIndex)
+                if (clip != null) {
+                    val localMs = (mapped.srcMs - clip.srcStartMs).coerceAtLeast(0L)
+                    playbackPosMsRef.set(pos)
+                    player.seekTo(mapped.clipIndex.coerceAtMost(items.lastIndex), localMs)
+                }
+            }
+        } else {
+            val uri = activeVideoUri ?: return@LaunchedEffect
+            player.setMediaItem(MediaItem.fromUri(uri))
+            player.prepare()
+            if (pos > 0L) {
+                playbackPosMsRef.set(pos)
+                player.seekTo(pos)
+            }
         }
     }
 
@@ -266,13 +364,27 @@ fun DubbingStudioScreen(
         }
     }
 
-    LaunchedEffect(state.isPlaying, exoPlayer) {
+    LaunchedEffect(state.isPlaying, activeClipsForPlayer, exoPlayer) {
         val player = exoPlayer ?: return@LaunchedEffect
         while (state.isPlaying) {
             if (player.playbackState == Player.STATE_ENDED) {
                 viewModel.onEvent(DubbingStudioUiEvent.SetPlaying(false))
             } else {
-                val pos = player.currentPosition
+                val pos = if (activeClipsForPlayer.isNotEmpty()) {
+                    val idx = player.currentMediaItemIndex.coerceIn(0, activeClipsForPlayer.lastIndex)
+                    val clip = activeClipsForPlayer[idx]
+                    val targetSpeed = clip.safeSpeed
+                    if (kotlin.math.abs(player.playbackParameters.speed - targetSpeed) > 0.01f) {
+                        player.playbackParameters = PlaybackParameters(targetSpeed)
+                    }
+                    val startTl = TimelineMapper.clipStartMs(activeClipsForPlayer, idx)
+                    startTl + (player.currentPosition.coerceAtLeast(0L) / targetSpeed.toDouble()).toLong()
+                } else {
+                    if (kotlin.math.abs(player.playbackParameters.speed - 1f) > 0.01f) {
+                        player.playbackParameters = PlaybackParameters(1f)
+                    }
+                    player.currentPosition
+                }
                 playbackPosMsRef.set(pos)
                 viewModel.onEvent(DubbingStudioUiEvent.UpdatePlayheadFromPlayer(pos))
             }
@@ -292,7 +404,19 @@ fun DubbingStudioScreen(
                 }
                 is DubbingStudioEffect.SeekPlayer -> {
                     playbackPosMsRef.set(effect.positionMs)
-                    exoPlayer?.seekTo(effect.positionMs)
+                    val player = exoPlayer
+                    if (player != null) {
+                        if (activeClipsForPlayer.isNotEmpty()) {
+                            val mapped = TimelineMapper.timelineToSource(activeClipsForPlayer, effect.positionMs)
+                            val clip = activeClipsForPlayer.getOrNull(mapped.clipIndex)
+                            if (clip != null) {
+                                val localMs = (mapped.srcMs - clip.srcStartMs).coerceAtLeast(0L)
+                                player.seekTo(mapped.clipIndex.coerceAtMost((player.mediaItemCount - 1).coerceAtLeast(0)), localMs)
+                            }
+                        } else {
+                            player.seekTo(effect.positionMs)
+                        }
+                    }
                 }
                 is DubbingStudioEffect.PlayAuditionWav -> {
                     auditionPlayer.forEach { runCatching { it.release() } }
@@ -365,6 +489,12 @@ fun DubbingStudioScreen(
                         activeSheet = state.activeSheet,
                         isCollapsed = state.isRailCollapsed,
                         enabled = state.progress == null,
+                        studioMode = state.studioMode,
+                        hasSelectedClip = state.selectedClipId != null,
+                        canSplitClip = state.canSplitAtPlayhead,
+                        canDeleteClip = state.displayVideoClips.size > 1,
+                        activeClipTool = state.activeClipTool,
+                        isClipFrozen = state.selectedClip?.freezeFrame == true,
                         onToggleCollapse = {
                             viewModel.onEvent(DubbingStudioUiEvent.ToggleRailCollapsed)
                         },
@@ -383,18 +513,49 @@ fun DubbingStudioScreen(
                         onOpenSheet = { tab ->
                             viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(tab))
                         },
+                        onSelectMode = { mode ->
+                            viewModel.onEvent(DubbingStudioUiEvent.SetStudioMode(mode))
+                        },
+                        onEditBackLevel = {
+                            viewModel.onEvent(DubbingStudioUiEvent.ClearClipSelection)
+                        },
+                        onEditAddClip = openAddClipPicker,
+                        onEditSplitClip = {
+                            viewModel.onEvent(DubbingStudioUiEvent.SplitClipAtPlayhead)
+                        },
+                        onEditDeleteClip = {
+                            viewModel.onEvent(DubbingStudioUiEvent.DeleteSelectedClip)
+                        },
+                        onEditDuplicateClip = {
+                            viewModel.onEvent(DubbingStudioUiEvent.DuplicateSelectedClip)
+                        },
+                        onEditOpenTool = { tool ->
+                            viewModel.onEvent(DubbingStudioUiEvent.OpenClipTool(tool))
+                        },
+                        onEditRotateClip = {
+                            viewModel.onEvent(DubbingStudioUiEvent.RotateSelectedClip)
+                        },
+                        onEditFlipClip = {
+                            viewModel.onEvent(DubbingStudioUiEvent.ToggleFlipSelectedClipH)
+                        },
+                        onEditToggleFreeze = {
+                            viewModel.onEvent(DubbingStudioUiEvent.ToggleFreezeSelectedClip)
+                        },
                     )
 
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         StudioTopBar(
                             project = project,
                             isBusy = state.progress != null,
+                            studioMode = state.studioMode,
+                            clipCount = state.displayVideoClips.size,
                             onBack = onBack,
                             onAnalyze = { launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase1Analyze) },
                             onContinueFromSubtitles = {
                                 launchWithNotificationPrompt(DubbingStudioUiEvent.ContinueFromSubtitles)
                             },
                             onDubAndExport = { launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport) },
+                            onExportEditedVideo = { viewModel.onEvent(DubbingStudioUiEvent.ExportEditedVideo) },
                             onSaveGallery = { viewModel.onEvent(DubbingStudioUiEvent.ExportToGallery) },
                             onShareVideo = { viewModel.onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
                             onShareSrt = { viewModel.onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
@@ -411,7 +572,11 @@ fun DubbingStudioScreen(
                                 totalWorkspaceHeight >= 400.dp -> 38.dp
                                 else -> 34.dp
                             }
-                            val maxTimelineHeight = (maxHeight * 0.48f).coerceIn(136.dp, 236.dp)
+                            val maxTimelineHeight = if (state.studioMode == StudioMode.EDIT) {
+                                if (maxHeight < 360.dp) 136.dp else (maxHeight * 0.52f).coerceIn(150.dp, 250.dp)
+                            } else {
+                                (maxHeight * 0.48f).coerceIn(136.dp, 236.dp)
+                            }
                             val compactInspector = totalWorkspaceHeight < 400.dp
                             val effectiveShowSubtitles = if (totalWorkspaceHeight < 360.dp && !userToggledSubtitleLane) {
                                 project.stage == ProjectStage.SUBTITLES_READY || project.importedSegments.isNotEmpty()
@@ -420,6 +585,19 @@ fun DubbingStudioScreen(
                             }
                             val showSubtitleActionStrip =
                                 project.stage == ProjectStage.SUBTITLES_READY || project.importedSegments.isNotEmpty()
+                            val activeClipForPreview = remember(state.selectedClip, state.displayVideoClips, state.playheadMs) {
+                                state.selectedClip ?: if (state.displayVideoClips.isNotEmpty()) {
+                                    val pos = TimelineMapper.timelineToSource(state.displayVideoClips, state.playheadMs)
+                                    state.displayVideoClips.getOrNull(pos.clipIndex)
+                                } else null
+                            }
+                            val sourceAspect = remember(project.width, project.height) {
+                                if (project.width > 0 && project.height > 0) {
+                                    (project.width.toFloat() / project.height.toFloat()).coerceIn(0.45f, 2.4f)
+                                } else {
+                                    16f / 9f
+                                }
+                            }
 
                             Column(modifier = Modifier.fillMaxSize()) {
                                 Row(
@@ -438,71 +616,166 @@ fun DubbingStudioScreen(
                                         subtitleText = state.subtitleAtPlayhead?.translatedText,
                                         onToggleAudioMode = { viewModel.onEvent(DubbingStudioUiEvent.TogglePreviewAudioMode) },
                                         onToggleLiveOverlay = { viewModel.onEvent(DubbingStudioUiEvent.ToggleLiveDubOverlay) },
+                                        canvas = project.canvas,
+                                        activeClip = if (isPlayingDubbedOutput) null else activeClipForPreview,
+                                        isCropActive = state.studioMode == StudioMode.EDIT &&
+                                            state.activeClipTool == ClipTool.CROP &&
+                                            state.selectedClip != null,
+                                        onPreviewCrop = { rect ->
+                                            state.selectedClipId?.let { id ->
+                                                viewModel.onEvent(DubbingStudioUiEvent.PreviewClipCrop(id, rect))
+                                            }
+                                        },
+                                        onCommitCrop = {
+                                            viewModel.onEvent(DubbingStudioUiEvent.CommitClipPropertyEdit)
+                                        },
+                                        playheadMs = state.playheadMs,
+                                        overlays = project.overlays,
                                         modifier = Modifier
                                             .weight(1f)
                                             .fillMaxHeight(),
                                     )
 
-                                    SegmentInspector(
-                                        state = state,
-                                        project = project,
-                                        compact = compactInspector,
-                                        onAnalyze = { launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase1Analyze) },
-                                        onToggleAutoTranslate = { enabled ->
-                                            viewModel.onEvent(DubbingStudioUiEvent.ToggleAutoTranslate(enabled))
-                                        },
-                                        onSelectSegment = { seg ->
-                                            viewModel.onEvent(DubbingStudioUiEvent.SelectSegment(seg.id, true))
-                                        },
-                                        onOpenEditSheet = { seg ->
-                                            viewModel.onEvent(DubbingStudioUiEvent.OpenEditSegment(seg.id))
-                                        },
-                                        onSaveInlineEdit = { seg, newText ->
-                                            viewModel.onEvent(
-                                                DubbingStudioUiEvent.SaveSegmentEdit(
-                                                    segmentId = seg.id,
-                                                    translatedText = newText,
-                                                    isMuted = seg.isMuted,
-                                                    closeEditSheet = false,
+                                    if (state.studioMode == StudioMode.EDIT) {
+                                        state.activeClipTool?.let { tool ->
+                                            ClipToolPanel(
+                                                tool = tool,
+                                                selectedClip = state.selectedClip,
+                                                sourceAspect = sourceAspect,
+                                                canvas = project.canvas,
+                                                enabled = state.progress == null,
+                                                onClose = { viewModel.onEvent(DubbingStudioUiEvent.OpenClipTool(null)) },
+                                                onPreviewSpeed = { id, spd ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.PreviewClipSpeed(id, spd))
+                                                },
+                                                onSetSpeed = { id, spd ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipSpeed(id, spd))
+                                                },
+                                                onPreviewVolume = { id, vol ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.PreviewClipVolume(id, vol))
+                                                },
+                                                onPreviewFades = { id, fi, fo ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.PreviewClipFades(id, fi, fo))
+                                                },
+                                                onSetCrop = { id, rect ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipCrop(id, rect))
+                                                },
+                                                onCommitPropertyEdit = {
+                                                    viewModel.onEvent(DubbingStudioUiEvent.CommitClipPropertyEdit)
+                                                },
+                                                onSetCanvas = { nextCanvas ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetCanvasSpec(nextCanvas))
+                                                },
+                                                fallbackClip = state.displayVideoClips.firstOrNull(),
+                                                overlays = project.overlays,
+                                                selectedOverlayId = state.selectedOverlayId,
+                                                musicTracks = project.musicTracks,
+                                                selectedMusicTrackId = state.selectedMusicTrackId,
+                                                totalDurationMs = TimelineMapper.totalDurationMs(
+                                                    state.displayVideoClips,
+                                                    project.durationMs,
+                                                ),
+                                                onSelectOverlay = { ovId ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SelectOverlay(ovId))
+                                                },
+                                                onAddTextOverlay = {
+                                                    viewModel.onEvent(
+                                                        DubbingStudioUiEvent.AddTextOverlay(
+                                                            text = context.getString(R.string.dubbing_edit_text_default),
+                                                        )
+                                                    )
+                                                },
+                                                onUpdateOverlay = { item ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.UpdateOverlay(item))
+                                                },
+                                                onDeleteOverlay = { ovId ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.DeleteOverlay(ovId))
+                                                },
+                                                onSelectMusicTrack = { trId ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SelectMusicTrack(trId))
+                                                },
+                                                onAddMusicClick = {
+                                                    musicPickerLauncher.launch(arrayOf("audio/*"))
+                                                },
+                                                onUpdateMusicTrack = { track ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.UpdateMusicTrack(track))
+                                                },
+                                                onDeleteMusicTrack = { trId ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.DeleteMusicTrack(trId))
+                                                },
+                                                onPreviewFilter = { id, filter ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.PreviewClipFilter(id, filter))
+                                                },
+                                                onSetFilter = { id, filter ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipFilter(id, filter))
+                                                },
+                                                onSetTransition = { id, transition ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipTransition(id, transition))
+                                                },
+                                            )
+                                        }
+                                    } else {
+                                        SegmentInspector(
+                                            state = state,
+                                            project = project,
+                                            compact = compactInspector,
+                                            onAnalyze = { launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase1Analyze) },
+                                            onToggleAutoTranslate = { enabled ->
+                                                viewModel.onEvent(DubbingStudioUiEvent.ToggleAutoTranslate(enabled))
+                                            },
+                                            onSelectSegment = { seg ->
+                                                viewModel.onEvent(DubbingStudioUiEvent.SelectSegment(seg.id, true))
+                                            },
+                                            onOpenEditSheet = { seg ->
+                                                viewModel.onEvent(DubbingStudioUiEvent.OpenEditSegment(seg.id))
+                                            },
+                                            onSaveInlineEdit = { seg, newText ->
+                                                viewModel.onEvent(
+                                                    DubbingStudioUiEvent.SaveSegmentEdit(
+                                                        segmentId = seg.id,
+                                                        translatedText = newText,
+                                                        isMuted = seg.isMuted,
+                                                        closeEditSheet = false,
+                                                    )
                                                 )
-                                            )
-                                        },
-                                        onUpdateSpeaker = { seg, speakerLabel ->
-                                            viewModel.onEvent(
-                                                DubbingStudioUiEvent.UpdateSegmentSpeaker(seg.id, speakerLabel)
-                                            )
-                                        },
-                                        onSetSegmentSpeed = { seg, speed ->
-                                            viewModel.onEvent(
-                                                DubbingStudioUiEvent.SetSegmentSpeed(seg.id, speed)
-                                            )
-                                        },
-                                        onAudition = { seg ->
-                                            viewModel.onEvent(DubbingStudioUiEvent.AuditionSegmentTts(seg.id))
-                                        },
-                                        onMergeWithNext = { seg ->
-                                            viewModel.onEvent(DubbingStudioUiEvent.MergeSegmentWithNext(seg.id))
-                                        },
-                                        onToggleMute = { seg ->
-                                            viewModel.onEvent(DubbingStudioUiEvent.ToggleMuteSegment(seg))
-                                        },
-                                        onToggleMultiSelect = { seg ->
-                                            viewModel.onEvent(DubbingStudioUiEvent.ToggleSegmentMultiSelect(seg.id))
-                                        },
-                                        onSelectReviewForRetranslate = {
-                                            viewModel.onEvent(DubbingStudioUiEvent.SelectReviewSegmentsForRetranslate)
-                                        },
-                                        onSelectAllForRetranslate = {
-                                            viewModel.onEvent(DubbingStudioUiEvent.SelectAllSegmentsForRetranslate)
-                                        },
-                                        onClearMultiSelect = {
-                                            showRetranslateDialog = false
-                                            viewModel.onEvent(DubbingStudioUiEvent.ClearSegmentMultiSelect)
-                                        },
-                                        onRequestRetranslateSelected = {
-                                            showRetranslateDialog = true
-                                        },
-                                    )
+                                            },
+                                            onUpdateSpeaker = { seg, speakerLabel ->
+                                                viewModel.onEvent(
+                                                    DubbingStudioUiEvent.UpdateSegmentSpeaker(seg.id, speakerLabel)
+                                                )
+                                            },
+                                            onSetSegmentSpeed = { seg, speed ->
+                                                viewModel.onEvent(
+                                                    DubbingStudioUiEvent.SetSegmentSpeed(seg.id, speed)
+                                                )
+                                            },
+                                            onAudition = { seg ->
+                                                viewModel.onEvent(DubbingStudioUiEvent.AuditionSegmentTts(seg.id))
+                                            },
+                                            onMergeWithNext = { seg ->
+                                                viewModel.onEvent(DubbingStudioUiEvent.MergeSegmentWithNext(seg.id))
+                                            },
+                                            onToggleMute = { seg ->
+                                                viewModel.onEvent(DubbingStudioUiEvent.ToggleMuteSegment(seg))
+                                            },
+                                            onToggleMultiSelect = { seg ->
+                                                viewModel.onEvent(DubbingStudioUiEvent.ToggleSegmentMultiSelect(seg.id))
+                                            },
+                                            onSelectReviewForRetranslate = {
+                                                viewModel.onEvent(DubbingStudioUiEvent.SelectReviewSegmentsForRetranslate)
+                                            },
+                                            onSelectAllForRetranslate = {
+                                                viewModel.onEvent(DubbingStudioUiEvent.SelectAllSegmentsForRetranslate)
+                                            },
+                                            onClearMultiSelect = {
+                                                showRetranslateDialog = false
+                                                viewModel.onEvent(DubbingStudioUiEvent.ClearSegmentMultiSelect)
+                                            },
+                                            onRequestRetranslateSelected = {
+                                                showRetranslateDialog = true
+                                            },
+                                        )
+                                    }
                                 }
 
                                 state.progress?.let { progress ->
@@ -518,8 +791,13 @@ fun DubbingStudioScreen(
 
                                 TransportBar(
                                     playheadMs = state.playheadMs,
-                                    durationMs = project.durationMs,
+                                    durationMs = TimelineMapper.totalDurationMs(state.displayVideoClips, project.durationMs),
                                     isPlaying = state.isPlaying,
+                                    showUndoRedo = state.studioMode == StudioMode.EDIT,
+                                    canUndo = state.canUndo,
+                                    canRedo = state.canRedo,
+                                    onUndo = { viewModel.onEvent(DubbingStudioUiEvent.UndoEdit) },
+                                    onRedo = { viewModel.onEvent(DubbingStudioUiEvent.RedoEdit) },
                                     onTogglePlayPause = { viewModel.onEvent(DubbingStudioUiEvent.TogglePlayPause) },
                                     onSeekRelative = { delta -> viewModel.onEvent(DubbingStudioUiEvent.SeekRelative(delta)) },
                                     onZoomChange = { factor -> viewModel.onEvent(DubbingStudioUiEvent.ChangeZoom(factor)) },
@@ -541,7 +819,7 @@ fun DubbingStudioScreen(
                                 }
 
                                 MultiTrackTimeline(
-                                    durationMs = project.durationMs,
+                                    durationMs = TimelineMapper.totalDurationMs(state.displayVideoClips, project.durationMs),
                                     playheadMs = state.playheadMs,
                                     pxPerSec = state.pxPerSec,
                                     waveform = state.waveform,
@@ -565,6 +843,46 @@ fun DubbingStudioScreen(
                                     selectedSegmentIds = state.selectedSegmentIdsForRetranslate,
                                     onLongPressSegment = { seg ->
                                         viewModel.onEvent(DubbingStudioUiEvent.ToggleSegmentMultiSelect(seg.id))
+                                    },
+                                    videoClips = state.displayVideoClips,
+                                    selectedClipId = state.selectedClipId,
+                                    isEditMode = state.studioMode == StudioMode.EDIT,
+                                    isReorderMode = state.isReorderMode,
+                                    sourceThumbnails = state.sourceThumbnails,
+                                    onRequestSourceThumbnail = { sourceId, bucketMs ->
+                                        viewModel.loadSourceThumbnail(sourceId, bucketMs)
+                                    },
+                                    onSelectClip = { clipId ->
+                                        viewModel.onEvent(DubbingStudioUiEvent.SelectClip(clipId))
+                                    },
+                                    onEnterReorderMode = {
+                                        viewModel.onEvent(DubbingStudioUiEvent.EnterReorderMode)
+                                    },
+                                    onExitReorderMode = {
+                                        viewModel.onEvent(DubbingStudioUiEvent.ExitReorderMode)
+                                    },
+                                    onMoveClip = { fromIdx, toIdx ->
+                                        viewModel.onEvent(DubbingStudioUiEvent.MoveClip(fromIdx, toIdx))
+                                    },
+                                    onPreviewTrimStart = { clipId, newSrcStart ->
+                                        viewModel.onEvent(DubbingStudioUiEvent.PreviewTrimClipStart(clipId, newSrcStart))
+                                    },
+                                    onPreviewTrimEnd = { clipId, newSrcEnd ->
+                                        viewModel.onEvent(DubbingStudioUiEvent.PreviewTrimClipEnd(clipId, newSrcEnd))
+                                    },
+                                    onCommitTrim = {
+                                        viewModel.onEvent(DubbingStudioUiEvent.CommitTrim)
+                                    },
+                                    onAddClipClick = openAddClipPicker,
+                                    overlays = project.overlays,
+                                    selectedOverlayId = state.selectedOverlayId,
+                                    musicTracks = project.musicTracks,
+                                    selectedMusicTrackId = state.selectedMusicTrackId,
+                                    onSelectOverlay = { ovId ->
+                                        viewModel.onEvent(DubbingStudioUiEvent.SelectOverlay(ovId))
+                                    },
+                                    onSelectMusicTrack = { trId ->
+                                        viewModel.onEvent(DubbingStudioUiEvent.SelectMusicTrack(trId))
                                     },
                                 )
                             }
@@ -650,6 +968,57 @@ fun DubbingStudioScreen(
                                     end = 12.dp,
                                 ),
                         )
+                    }
+                }
+
+                // Floating Video Edited / Needs Re-export Banner below top bar
+                if (state.needsReexportBanner &&
+                    state.progress == null &&
+                    state.quotaNotice == null &&
+                    state.completionSummary == null
+                ) {
+                    Surface(
+                        shape = NexoShapes.Control,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shadowElevation = 3.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(
+                                top = 52.dp,
+                                start = if (state.isRailCollapsed) 12.dp else 66.dp,
+                                end = 12.dp,
+                            )
+                            .testTag("edit_changed_banner"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.dubbing_edit_banner_changed_msg),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            NexoTonalButton(
+                                onClick = {
+                                    if (project.segments.isNotEmpty()) {
+                                        launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport)
+                                    } else {
+                                        viewModel.onEvent(DubbingStudioUiEvent.ExportEditedVideo)
+                                    }
+                                },
+                                shape = NexoShapes.Control,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.testTag("edit_changed_banner_cta"),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.dubbing_edit_banner_reexport),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -797,6 +1166,11 @@ fun DubbingStudioScreen(
                         onShareVideo = { viewModel.onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
                         onShareSrt = { viewModel.onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
                         onDismiss = { viewModel.onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
+                        exportConfig = project.exportConfig,
+                        showHevcOption = showHevcOption,
+                        onUpdateExportConfig = { cfg ->
+                            viewModel.onEvent(DubbingStudioUiEvent.UpdateExportConfig(cfg))
+                        },
                     )
                 }
                 if (showRetranslateDialog && state.isMultiSelectMode) {
@@ -832,6 +1206,28 @@ private fun shareLocalFile(context: Context, path: String, mimeType: String, cho
     }
     context.startActivity(Intent.createChooser(intent, chooserTitle))
 }
+
+private fun resolveAudioDisplayName(context: Context, uri: Uri): String =
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
+                } else null
+            }
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+
+private fun resolveAudioDurationMs(context: Context, uri: Uri): Long =
+    runCatching {
+        val mmr = MediaMetadataRetriever()
+        try {
+            mmr.setDataSource(context, uri)
+            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } finally {
+            runCatching { mmr.release() }
+        }
+    }.getOrDefault(0L)
 
 @Composable
 private fun SubtitlePauseActionStrip(

@@ -1,0 +1,189 @@
+package com.nexo.transvideo.core.model
+
+import kotlinx.serialization.Serializable
+
+const val MAIN_SOURCE_ID = "main"
+
+@Serializable
+data class NormalizedRect(
+    val left: Float = 0f,
+    val top: Float = 0f,
+    val right: Float = 1f,
+    val bottom: Float = 1f,
+) {
+    fun isValid(): Boolean =
+        left in 0f..1f && top in 0f..1f && right in 0f..1f && bottom in 0f..1f &&
+            right > left && bottom > top
+}
+
+@Serializable
+enum class CanvasAspect {
+    ORIGINAL,
+    RATIO_9_16,
+    RATIO_16_9,
+    RATIO_1_1,
+    RATIO_4_5,
+}
+
+@Serializable
+enum class CanvasFit {
+    CONTAIN,
+    COVER,
+}
+
+@Serializable
+data class CanvasSpec(
+    val aspect: CanvasAspect = CanvasAspect.ORIGINAL,
+    val fit: CanvasFit = CanvasFit.CONTAIN,
+    val backgroundArgb: Int = 0xFF000000.toInt(),
+)
+
+@Serializable
+enum class VideoExportMode {
+    AUTO,
+    FAST_REMUX,
+    REENCODE,
+}
+
+@Serializable
+enum class ExportCodec {
+    H264,
+    HEVC,
+}
+
+@Serializable
+data class VideoExportConfig(
+    val mode: VideoExportMode = VideoExportMode.AUTO,
+    val maxHeight: Int = 0,
+    val fps: Int = 0,
+    val videoBitrateKbps: Int = 0,
+    val codec: ExportCodec = ExportCodec.H264,
+    val burnInSubtitles: Boolean = false,
+    val burnInBilingual: Boolean = false,
+)
+
+@Serializable
+enum class FilterPreset {
+    NONE,
+    WARM,
+    COOL,
+    BW,
+    VIVID,
+    CINEMA,
+    VINTAGE,
+}
+
+@Serializable
+data class ClipFilter(
+    val preset: FilterPreset = FilterPreset.NONE,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+) {
+    fun isIdentity(): Boolean =
+        preset == FilterPreset.NONE &&
+            kotlin.math.abs(brightness) < 0.005f &&
+            kotlin.math.abs(contrast - 1f) < 0.005f &&
+            kotlin.math.abs(saturation - 1f) < 0.005f
+}
+
+@Serializable
+enum class TransitionKind {
+    NONE,
+    CROSSFADE,
+    SLIDE_LEFT,
+    WIPE_LEFT,
+}
+
+@Serializable
+data class ClipTransition(
+    val kind: TransitionKind = TransitionKind.NONE,
+    val durationMs: Long = 500L,
+) {
+    fun isEnabled(): Boolean = kind != TransitionKind.NONE && durationMs >= 100L
+}
+
+@Serializable
+data class AudioOverlayTrack(
+    val id: String,
+    val uriString: String,
+    val displayName: String = "",
+    val startMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val volume: Float = 0.6f,
+    val fadeInMs: Long = 0L,
+    val fadeOutMs: Long = 0L,
+)
+
+@Serializable
+data class MediaSource(
+    val id: String,
+    val uriString: String,
+    val displayName: String = "",
+    val durationMs: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val hasAudio: Boolean = true,
+)
+
+@Serializable
+data class VideoClip(
+    val id: String,
+    val originId: String,
+    val sourceId: String = MAIN_SOURCE_ID,
+    val srcStartMs: Long,
+    val srcEndMs: Long,
+    val speed: Float = 1f,
+    val volume: Float = 1f,
+    val fadeInMs: Long = 0L,
+    val fadeOutMs: Long = 0L,
+    val rotationDegrees: Int = 0,
+    val flipH: Boolean = false,
+    val flipV: Boolean = false,
+    val crop: NormalizedRect? = null,
+    val freezeFrame: Boolean = false,
+    val filter: ClipFilter = ClipFilter(),
+    val transitionIn: ClipTransition = ClipTransition(),
+) {
+    val safeSpeed: Float
+        get() = speed.coerceIn(MIN_SPEED, MAX_SPEED)
+
+    val sourceDurationMs: Long
+        get() = (srcEndMs - srcStartMs).coerceAtLeast(0L)
+
+    val timelineDurationMs: Long
+        get() = (sourceDurationMs / safeSpeed.toDouble()).toLong().coerceAtLeast(0L)
+
+    companion object {
+        const val MIN_SPEED = 0.25f
+        const val MAX_SPEED = 4.0f
+        const val MIN_CLIP_DURATION_MS = 100L
+        const val MAX_TIMELINE_DURATION_MS = 30L * 60L * 1000L
+    }
+}
+
+@Serializable
+enum class OverlayKind {
+    BITMAP,
+    TEXT,
+    STICKER,
+    SUBTITLE,
+}
+
+@Serializable
+data class OverlayItem(
+    val id: String,
+    val kind: OverlayKind = OverlayKind.TEXT,
+    val text: String = "",
+    val imagePath: String? = null,
+    val startMs: Long = 0L,
+    val endMs: Long = 0L,
+    val x: Float = 0.5f,
+    val y: Float = 0.85f,
+    val scale: Float = 1f,
+    val rotationDegrees: Float = 0f,
+    val opacity: Float = 1f,
+    val colorArgb: Int = 0xFFFFFFFF.toInt(),
+    val bgColorArgb: Int = 0x80000000.toInt(),
+    val fontSizeSp: Float = 20f,
+)

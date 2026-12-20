@@ -11,6 +11,11 @@ object NativeWorkerProtocol {
     const val MSG_TTS_RELEASE = 5
     const val MSG_CANCEL = 6
     const val MSG_ENROLL_NANO_VOICE = 7
+    const val MSG_SEPARATE_STEMS = 8
+    const val MSG_EDIT_RENDER_AUDIO = 9
+    const val MSG_EDIT_RENDER_VIDEO = 10
+    const val MSG_EDIT_MIX_DUB = 11
+    const val MSG_EDIT_THUMB_STRIP = 12
 
     // Worker -> Client (main process)
     const val MSG_PROGRESS = 101
@@ -138,4 +143,56 @@ data class WorkerHardwareResult(
     val gpuSupported: Boolean,
     val gpuName: String,
     val vulkanVersion: String,
+)
+
+@Serializable
+data class WorkerSeparateStemsPayload(
+    val modelPath: String,
+    val inputWavPath: String,
+    val outputDir: String,
+    val numThreads: Int = 4,
+)
+
+@Serializable
+data class WorkerSeparateStemsResult(
+    val vocalsWavPath: String,
+    val accompanimentWavPath: String,
+    val backendLabel: String,
+)
+
+@Serializable
+data class WorkerEditPlanPayload(
+    val planJson: String,
+    val outputPath: String = "",
+)
+
+@Serializable
+data class WorkerEditAudioResult(
+    val outputWavPath: String,
+    val durationMs: Long,
+    val sampleRate: Int,
+    val channels: Int,
+    val backendLabel: String,
+)
+
+@Serializable
+data class WorkerEditVideoResult(
+    val outputMp4Path: String,
+    val durationMs: Long,
+    val backendLabel: String,
+)
+
+@Serializable
+data class WorkerEditThumbStripPayload(
+    val sourceId: String,
+    val uriString: String,
+    val timesUs: List<Long>,
+    val maxWidthPx: Int,
+    val outDir: String,
+)
+
+@Serializable
+data class WorkerEditThumbStripResult(
+    val outputDir: String,
+    val framePaths: List<String>,
 )

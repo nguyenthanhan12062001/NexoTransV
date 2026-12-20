@@ -99,6 +99,38 @@ internal fun WorkflowStage1InputContent(
                     )
                 }
             }
+            val selectedLang = draft.sourceLanguage
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.testTag("wf_stage1_lang_compat_row"),
+            ) {
+                NexoChip(
+                    text = if (selectedLang.supportsSenseVoiceAsr) "ASR ✓" else "ASR —",
+                    colors = if (selectedLang.supportsSenseVoiceAsr) palette.activeChip else palette.mutedChip,
+                )
+                NexoChip(
+                    text = "Dịch ✓",
+                    colors = palette.activeChip,
+                )
+                NexoChip(
+                    text = if (selectedLang.supportsBuiltInOcr) "OCR ✓" else "OCR —",
+                    colors = if (selectedLang.supportsBuiltInOcr) palette.activeChip else palette.mutedChip,
+                )
+            }
+            if (selectedLang == SourceLanguage.CANTONESE) {
+                Text(
+                    text = "Lưu ý: Tiếng Quảng Đông hoạt động tốt nhất với dịch Online hoặc HY-MT offline (Qwen 0.5B chưa tối ưu).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (selectedLang == SourceLanguage.THAI) {
+                Text(
+                    text = "Lưu ý: Tiếng Thái đang chờ gói ASR đa ngôn ngữ bổ sung.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         NexoCard(
@@ -139,18 +171,26 @@ internal fun WorkflowStage1InputContent(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+            val ocrSupportedForLang = draft.sourceLanguage.supportsBuiltInOcr
             WorkflowSwitchRow(
                 title = stringResource(R.string.dubbing_audio_ocr_title),
-                subtitle = if (state.ocrModelInstalled) {
-                    stringResource(R.string.dubbing_audio_ocr_ready)
-                } else {
-                    stringResource(R.string.dubbing_audio_ocr_missing)
+                subtitle = when {
+                    !ocrSupportedForLang -> stringResource(
+                        R.string.dubbing_audio_ocr_lang_unsupported,
+                        draft.sourceLanguage.displayNameVi,
+                    )
+                    state.ocrModelInstalled -> stringResource(R.string.dubbing_audio_ocr_ready)
+                    else -> stringResource(R.string.dubbing_audio_ocr_missing)
                 },
-                checked = draft.enableHardcodedSubtitleOcr,
-                onCheckedChange = { onEvent(WorkflowSetupUiEvent.SetEnableOcr(it)) },
+                checked = ocrSupportedForLang && draft.enableHardcodedSubtitleOcr,
+                onCheckedChange = {
+                    if (ocrSupportedForLang) {
+                        onEvent(WorkflowSetupUiEvent.SetEnableOcr(it))
+                    }
+                },
                 testTag = "wf_stage1_ocr_switch",
             )
-            if (draft.enableHardcodedSubtitleOcr && !state.ocrModelInstalled) {
+            if (ocrSupportedForLang && draft.enableHardcodedSubtitleOcr && !state.ocrModelInstalled) {
                 NexoTonalButton(
                     onClick = onOpenModelsManager,
                     shape = NexoShapes.Control,

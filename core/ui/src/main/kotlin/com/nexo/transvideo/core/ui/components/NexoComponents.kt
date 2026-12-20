@@ -138,6 +138,7 @@ fun NexoRailItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentDescription: String = label,
+    showLabel: Boolean = true,
 ) {
     val activeTint = MaterialTheme.colorScheme.primary
     val idleTint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -156,7 +157,7 @@ fun NexoRailItem(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp, horizontal = 2.dp),
+                .padding(vertical = if (showLabel) 8.dp else 10.dp, horizontal = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
@@ -166,17 +167,19 @@ fun NexoRailItem(
                 tint = tint.copy(alpha = if (enabled) 1f else 0.4f),
                 modifier = Modifier.size(20.dp),
             )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                ),
-                color = tint.copy(alpha = if (enabled) 1f else 0.4f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (showLabel) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = tint.copy(alpha = if (enabled) 1f else 0.4f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

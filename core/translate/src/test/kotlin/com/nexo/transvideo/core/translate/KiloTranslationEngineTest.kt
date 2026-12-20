@@ -1,6 +1,7 @@
 package com.nexo.transvideo.core.translate
 
 import com.nexo.transvideo.core.common.DispatcherProvider
+import com.nexo.transvideo.core.common.TranslationContextCodec
 import com.nexo.transvideo.core.model.OnlineKiloModelOption
 import com.nexo.transvideo.core.model.OnlineTranslationConfig
 import com.nexo.transvideo.core.model.SourceLanguage
@@ -572,6 +573,50 @@ class KiloTranslationEngineTest {
         )!!.getOrThrow()
         assertEquals(2, networkCalls)
         assertEquals(1, staleCheck.size)
+    }
+
+    @Test
+    fun `kilo engine forwards speaker field and retries quality-flagged residual CJK lines`() = runBlocking {
+        val sentBodies = mutableListOf<String>()
+        var callCount = 0
+        val client = mockHttpClient { req ->
+            val buf = Buffer()
+            req.body?.writeTo(buf)
+            sentBodies.add(buf.readUtf8())
+            callCount++
+            val content = if (callCount == 1) {
+                """{"translations":[{"id":0,"translated":"Anh đi 哪里 vậy?"}]}"""
+            } else {
+                """{"translations":[{"id":0,"translated":"Anh đi đâu vậy?"}]}"""
+            }
+            jsonResponse(req, 200, openAiChatJson(content))
+        }
+        val engine = KiloApiTranslationEngine(
+            configProvider = { KiloRuntimeConfig(modelId = "kilo-auto/free") },
+            dispatchers = dispatchers,
+            client = client,
+            baseUrl = "https://mock.kilo.local",
+            delayMs = { },
+        )
+        val out = engine.translateBatch(
+            TranslationBatchRequest(
+                modelPath = "",
+                sourceLanguage = SourceLanguage.CHINESE,
+                targetLanguage = TargetLanguage.VIETNAMESE,
+                sourceTexts = listOf("你去哪里？"),
+                lineContexts = listOf(
+                    TranslationContextCodec.LineContext(
+                        speakerLabel = "SPK_1",
+                        speakerPronouns = "anh - em",
+                        maxSyllables = 8,
+                    )
+                ),
+            )
+        ).getOrThrow()
+
+        assertEquals(2, callCount)
+        assertTrue(sentBodies[0].contains("\\\"speaker\\\":\\\"SPK_1\\\""))
+        assertEquals(listOf("Anh đi đâu vậy?"), out)
     }
 
     private fun fakeEngine(handler: (TranslationBatchRequest) -> Result<List<String>>) = object : TranslationEngine {

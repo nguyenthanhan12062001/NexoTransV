@@ -311,6 +311,8 @@ class NanoVoiceCloningFeatureTest {
             autoDucking: Boolean,
             outputWavPath: String,
             isAccompanimentStem: Boolean,
+            vocalsStemWavPath: String?,
+            vocalsStemVolume: Float,
             onProgress: (Float) -> Unit,
         ) = Result.success(outputWavPath)
 

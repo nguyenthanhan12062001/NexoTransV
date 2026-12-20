@@ -7,9 +7,13 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Message
+import android.net.Uri
 import android.os.Messenger
 import android.util.Log
 import com.nexo.transvideo.core.common.DefaultDispatcherProvider
+import com.nexo.transvideo.core.media.edit.EditPlan
+import com.nexo.transvideo.core.media.edit.NativeVideoEditEngine
+import com.nexo.transvideo.core.media.edit.VideoEditException
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.speech.NanoVoiceCloneRequest
@@ -18,6 +22,7 @@ import com.nexo.transvideo.core.speech.NativeLlmTranslationGatewayImpl
 import com.nexo.transvideo.core.speech.NativeTranslateRequest
 import com.nexo.transvideo.core.speech.NativeTtsEngine
 import com.nexo.transvideo.core.speech.NativeVadAsrEngine
+import com.nexo.transvideo.core.speech.SpleeterOnnxEngine
 import com.nexo.transvideo.core.speech.TtsModelPaths
 import com.nexo.transvideo.core.speech.TtsSynthesizeRequest
 import com.nexo.transvideo.core.speech.VadAsrRequest
@@ -46,6 +51,17 @@ class NativeWorkerService : Service() {
     private val vadAsrEngine by lazy { NativeVadAsrEngine(dispatchers) }
     private val llmGateway by lazy { NativeLlmTranslationGatewayImpl(dispatchers) }
     private val ttsEngine by lazy { NativeTtsEngine(dispatchers) }
+    private val vocalSeparator by lazy { SpleeterOnnxEngine() }
+    private val videoEditEngine by lazy {
+        NativeVideoEditEngine(
+            dispatchers = dispatchers,
+            fdProvider = { uriStr ->
+                runCatching {
+                    contentResolver.openFileDescriptor(Uri.parse(uriStr), "r")?.detachFd()
+                }.getOrNull()
+            },
+        )
+    }
 
     private val activeJobs = ConcurrentHashMap<Long, Job>()
     private val cancelledIds = ConcurrentHashMap.newKeySet<Long>()
@@ -207,9 +223,109 @@ class NativeWorkerService : Service() {
                     }
                 }
 
+                NativeWorkerProtocol.MSG_SEPARATE_STEMS -> {
+                    dispatchRequest(requestId, replyTo) {
+                        val payload = json.decodeFromString(WorkerSeparateStemsPayload.serializer(), payloadJson)
+                        sendProgress(replyTo, requestId, 0.1f, "Đang tách giọng & nhạc nền bằng Direct-ORT Spleeter...")
+                        val res = vocalSeparator.separateStems(
+                            modelPath = payload.modelPath,
+                            inputWavPath = payload.inputWavPath,
+                            outputDir = payload.outputDir,
+                            numThreads = payload.numThreads,
+                        ).getOrThrow()
+                        json.encodeToString(
+                            WorkerSeparateStemsResult.serializer(),
+                            WorkerSeparateStemsResult(
+                                vocalsWavPath = res.vocalsWavPath,
+                                accompanimentWavPath = res.accompanimentWavPath,
+                                backendLabel = res.backendLabel,
+                            ),
+                        )
+                    }
+                }
+
+                NativeWorkerProtocol.MSG_EDIT_RENDER_AUDIO -> {
+                    dispatchRequest(requestId, replyTo) {
+                        val payload = json.decodeFromString(WorkerEditPlanPayload.serializer(), payloadJson)
+                        val plan = json.decodeFromString(EditPlan.serializer(), payload.planJson)
+                        val res = videoEditEngine.renderAudio(plan) { frac, stage ->
+                            sendProgress(replyTo, requestId, frac, stage)
+                        }.getOrElse { throw encodeEditError(it) }
+                        json.encodeToString(
+                            WorkerEditAudioResult.serializer(),
+                            WorkerEditAudioResult(
+                                outputWavPath = res.outputWavPath,
+                                durationMs = res.durationMs,
+                                sampleRate = res.sampleRate,
+                                channels = res.channels,
+                                backendLabel = res.backendLabel,
+                            ),
+                        )
+                    }
+                }
+
+                NativeWorkerProtocol.MSG_EDIT_RENDER_VIDEO -> {
+                    dispatchRequest(requestId, replyTo) {
+                        val payload = json.decodeFromString(WorkerEditPlanPayload.serializer(), payloadJson)
+                        val plan = json.decodeFromString(EditPlan.serializer(), payload.planJson)
+                        val res = videoEditEngine.renderVideo(plan) { frac, stage ->
+                            sendProgress(replyTo, requestId, frac, stage)
+                        }.getOrElse { throw encodeEditError(it) }
+                        json.encodeToString(
+                            WorkerEditVideoResult.serializer(),
+                            WorkerEditVideoResult(
+                                outputMp4Path = res.outputMp4Path,
+                                durationMs = res.durationMs,
+                                backendLabel = res.backendLabel,
+                            ),
+                        )
+                    }
+                }
+
+                NativeWorkerProtocol.MSG_EDIT_MIX_DUB -> {
+                    dispatchRequest(requestId, replyTo) {
+                        val payload = json.decodeFromString(WorkerEditPlanPayload.serializer(), payloadJson)
+                        val plan = json.decodeFromString(EditPlan.serializer(), payload.planJson)
+                        val res = videoEditEngine.mixDub(plan, payload.outputPath) { frac, stage ->
+                            sendProgress(replyTo, requestId, frac, stage)
+                        }.getOrElse { throw encodeEditError(it) }
+                        json.encodeToString(
+                            WorkerEditAudioResult.serializer(),
+                            WorkerEditAudioResult(
+                                outputWavPath = res.outputWavPath,
+                                durationMs = res.durationMs,
+                                sampleRate = res.sampleRate,
+                                channels = res.channels,
+                                backendLabel = res.backendLabel,
+                            ),
+                        )
+                    }
+                }
+
+                NativeWorkerProtocol.MSG_EDIT_THUMB_STRIP -> {
+                    dispatchRequest(requestId, replyTo) {
+                        val payload = json.decodeFromString(WorkerEditThumbStripPayload.serializer(), payloadJson)
+                        val res = videoEditEngine.extractThumbStrip(
+                            sourceId = payload.sourceId,
+                            uriString = payload.uriString,
+                            timesUs = payload.timesUs.toLongArray(),
+                            maxWidthPx = payload.maxWidthPx,
+                            outDir = payload.outDir,
+                        ).getOrElse { throw encodeEditError(it) }
+                        json.encodeToString(
+                            WorkerEditThumbStripResult.serializer(),
+                            WorkerEditThumbStripResult(
+                                outputDir = res.outputDir,
+                                framePaths = res.framePaths,
+                            ),
+                        )
+                    }
+                }
+
                 NativeWorkerProtocol.MSG_TTS_RELEASE -> {
                     workerScope.launch {
                         runCatching { ttsEngine.release() }
+                        runCatching { vocalSeparator.release() }
                     }
                 }
 
@@ -231,6 +347,7 @@ class NativeWorkerService : Service() {
     override fun onDestroy() {
         cancelAll()
         runCatching { ttsEngine.release() }
+        runCatching { vocalSeparator.release() }
         workerScope.cancel()
         super.onDestroy()
     }
@@ -278,6 +395,8 @@ class NativeWorkerService : Service() {
         runCatching { vadAsrEngine.cancel() }
         runCatching { llmGateway.cancel() }
         runCatching { ttsEngine.cancel() }
+        runCatching { vocalSeparator.cancel() }
+        runCatching { videoEditEngine.cancel() }
     }
 
     private fun cancelAll() {
@@ -287,7 +406,16 @@ class NativeWorkerService : Service() {
         runCatching { vadAsrEngine.cancel() }
         runCatching { llmGateway.cancel() }
         runCatching { ttsEngine.cancel() }
+        runCatching { vocalSeparator.cancel() }
+        runCatching { videoEditEngine.cancel() }
     }
+
+    private fun encodeEditError(err: Throwable): Throwable =
+        if (err is VideoEditException) {
+            IllegalStateException("${err.status.name}:${err.message}", err)
+        } else {
+            err
+        }
 
     private fun sendProgress(replyTo: Messenger?, requestId: Long, fraction: Float, message: String) {
         if (replyTo == null) return

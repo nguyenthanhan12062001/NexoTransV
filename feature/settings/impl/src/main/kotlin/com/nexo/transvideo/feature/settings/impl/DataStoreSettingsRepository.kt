@@ -26,6 +26,7 @@ import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.model.TranslationStylePreset
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.model.VocalMixMode
 import com.nexo.transvideo.core.model.VoiceTuningParams
 import com.nexo.transvideo.core.model.WorkflowPresetConfig
 import com.nexo.transvideo.core.translate.OkHttpKiloModelCatalogGateway
@@ -135,6 +136,9 @@ class DataStoreSettingsRepository(
             prefs[KEY_MAX_SPEED_CAP] = config.maxSpeedCap.coerceIn(1.1f, 1.6f)
             prefs[KEY_DUB_VOLUME] = config.dubVolume.coerceIn(0f, 1.5f)
             prefs[KEY_ORIGINAL_VOLUME] = config.originalVolume.coerceIn(0f, 1f)
+            prefs[KEY_ORIGINAL_VOCALS_VOLUME] = config.originalVocalsVolume.coerceIn(0f, 1f)
+            prefs[KEY_VOCAL_MIX_MODE] = config.vocalMixMode.name
+            prefs[KEY_ENABLE_VOCAL_SEP] = config.wantsVocalSeparation
             prefs[KEY_ENABLE_OCR] = config.enableHardcodedSubtitleOcr
             prefs[KEY_AUTO_TRANSLATE_AFTER_EXTRACT] = config.autoTranslateAfterExtract
             if (tuningEncoded.isBlank()) prefs.remove(KEY_VOICE_TUNING_JSON) else prefs[KEY_VOICE_TUNING_JSON] = tuningEncoded
@@ -343,6 +347,9 @@ class DataStoreSettingsRepository(
             prefs[KEY_MAX_SPEED_CAP] = audioCfg.maxSpeedCap
             prefs[KEY_DUB_VOLUME] = audioCfg.dubVolume
             prefs[KEY_ORIGINAL_VOLUME] = audioCfg.originalVolume
+            prefs[KEY_ORIGINAL_VOCALS_VOLUME] = audioCfg.originalVocalsVolume
+            prefs[KEY_VOCAL_MIX_MODE] = audioCfg.vocalMixMode.name
+            prefs[KEY_ENABLE_VOCAL_SEP] = audioCfg.wantsVocalSeparation
             prefs[KEY_ENABLE_OCR] = audioCfg.enableHardcodedSubtitleOcr
             prefs[KEY_AUTO_TRANSLATE_AFTER_EXTRACT] = audioCfg.autoTranslateAfterExtract
             if (tuningEncoded.isBlank()) prefs.remove(KEY_VOICE_TUNING_JSON) else prefs[KEY_VOICE_TUNING_JSON] = tuningEncoded
@@ -477,6 +484,12 @@ class DataStoreSettingsRepository(
                 voiceKey = this[KEY_TTS_VOICE_KEY],
                 dubVolume = this[KEY_DUB_VOLUME] ?: defaults.dubVolume,
                 originalVolume = this[KEY_ORIGINAL_VOLUME] ?: defaults.originalVolume,
+                originalVocalsVolume = this[KEY_ORIGINAL_VOCALS_VOLUME] ?: defaults.originalVocalsVolume,
+                vocalMixMode = VocalMixMode.entries.firstOrNull { it.name == this[KEY_VOCAL_MIX_MODE] }
+                    ?: if (this[KEY_ENABLE_VOCAL_SEP] == true) VocalMixMode.KEEP_ACCOMPANIMENT else defaults.vocalMixMode,
+                enableVocalSeparation = (this[KEY_ENABLE_VOCAL_SEP] ?: defaults.enableVocalSeparation) ||
+                    (VocalMixMode.entries.firstOrNull { it.name == this[KEY_VOCAL_MIX_MODE] }
+                        ?.let { it != VocalMixMode.AUTO_DUCK } == true),
                 useGpuIfAvailable = this[KEY_USE_GPU] ?: defaults.useGpuIfAvailable,
                 autoDucking = this[KEY_AUTO_DUCKING] ?: defaults.autoDucking,
                 exportSrt = this[KEY_EXPORT_SRT] ?: defaults.exportSrt,
@@ -522,6 +535,9 @@ class DataStoreSettingsRepository(
         private val KEY_MAX_SPEED_CAP = floatPreferencesKey("default_max_speed_cap")
         private val KEY_DUB_VOLUME = floatPreferencesKey("default_dub_volume")
         private val KEY_ORIGINAL_VOLUME = floatPreferencesKey("default_original_volume")
+        private val KEY_ORIGINAL_VOCALS_VOLUME = floatPreferencesKey("default_original_vocals_volume")
+        private val KEY_VOCAL_MIX_MODE = stringPreferencesKey("default_vocal_mix_mode")
+        private val KEY_ENABLE_VOCAL_SEP = booleanPreferencesKey("default_enable_vocal_separation")
         private val KEY_ENABLE_OCR = booleanPreferencesKey("default_enable_ocr")
         private val KEY_AUTO_TRANSLATE_AFTER_EXTRACT = booleanPreferencesKey("default_auto_translate_after_extract")
         private val KEY_VOICE_TUNING_JSON = stringPreferencesKey("default_voice_tuning_json")

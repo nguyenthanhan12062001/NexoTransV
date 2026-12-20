@@ -3,15 +3,26 @@ package com.nexo.transvideo.feature.dubbing.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nexo.transvideo.core.common.DictionaryJsonCodec
+import com.nexo.transvideo.core.common.EditOps
 import com.nexo.transvideo.core.common.ImportedDictionary
 import com.nexo.transvideo.core.common.SrtExporter
+import com.nexo.transvideo.core.common.TimelineMapper
+import com.nexo.transvideo.core.model.AudioOverlayTrack
+import com.nexo.transvideo.core.model.CanvasSpec
+import com.nexo.transvideo.core.model.ClipFilter
+import com.nexo.transvideo.core.model.ClipTransition
 import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
+import com.nexo.transvideo.core.model.MediaSource
 import com.nexo.transvideo.core.model.ModelInstallState
 import com.nexo.transvideo.core.model.ModelReadiness
+import com.nexo.transvideo.core.model.NormalizedRect
+import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.OverlayKind
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.model.PronunciationDictEntry
@@ -19,14 +30,18 @@ import com.nexo.transvideo.core.model.SpeakerVoiceProfile
 import com.nexo.transvideo.core.model.SubtitleLane
 import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.model.VideoClip
+import com.nexo.transvideo.core.model.VideoExportConfig
 import com.nexo.transvideo.core.model.VoiceTuningParams
 import com.nexo.transvideo.core.speech.TtsVoiceCatalog
 import com.nexo.transvideo.core.speech.TtsVoiceOption
 import com.nexo.transvideo.core.translate.KiloApiException
 import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
+import com.nexo.transvideo.feature.dubbing.api.ProjectEditSnapshot
 import com.nexo.transvideo.feature.models.api.ModelCatalogRepository
 import com.nexo.transvideo.feature.settings.api.AppSettings
 import com.nexo.transvideo.feature.settings.api.SettingsRepository
+import java.util.UUID
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,6 +69,26 @@ enum class PreviewAudioMode {
     DUBBED_IF_AVAILABLE,
     ORIGINAL_ONLY,
 }
+
+enum class StudioMode {
+    DUB,
+    EDIT,
+}
+
+enum class ClipTool {
+    SPEED,
+    VOLUME,
+    CROP,
+    CANVAS,
+    BACKGROUND,
+    TEXT,
+    MUSIC,
+    FILTER,
+    TRANSITION,
+}
+
+const val VIRTUAL_MAIN_CLIP_ID = "main_1"
+const val VIRTUAL_MAIN_ORIGIN_ID = "orig_main_1"
 
 sealed interface StudioCompletionSummary {
     data class Phase1Summary(
@@ -114,11 +149,61 @@ data class DubbingStudioUiState(
     val isSavingSegmentEdit: Boolean = false,
     val isSubtitleLaneVisible: Boolean = true,
     val thumbnails: Map<Long, String> = emptyMap(),
+    val sourceThumbnails: Map<String, String> = emptyMap(),
+    val studioMode: StudioMode = StudioMode.DUB,
+    val selectedClipId: String? = null,
+    val selectedOverlayId: String? = null,
+    val selectedMusicTrackId: String? = null,
+    val activeClipTool: ClipTool? = null,
+    val isReorderMode: Boolean = false,
+    val pendingTrimClips: List<VideoClip>? = null,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val lastExportedEditRevision: Int = 0,
+    val isExportingEditedVideo: Boolean = false,
 ) {
     val isMultiSelectMode: Boolean get() = selectedSegmentIdsForRetranslate.isNotEmpty()
     val isAudioSettingsOpen: Boolean get() = activeSheet == StudioSheetTab.AUDIO_AI
     val isSpeakerGlossaryOpen: Boolean get() = activeSheet == StudioSheetTab.VOICES_DICT
     val isSubtitlesExportOpen: Boolean get() = activeSheet == StudioSheetTab.SUBTITLES_EXPORT
+
+    val displayVideoClips: List<VideoClip>
+        get() {
+            pendingTrimClips?.let { return it }
+            val proj = project ?: return emptyList()
+            if (proj.videoClips.isNotEmpty()) return proj.videoClips
+            if (proj.durationMs <= 0L) return emptyList()
+            return listOf(
+                VideoClip(
+                    id = VIRTUAL_MAIN_CLIP_ID,
+                    originId = VIRTUAL_MAIN_ORIGIN_ID,
+                    sourceId = MAIN_SOURCE_ID,
+                    srcStartMs = 0L,
+                    srcEndMs = proj.durationMs,
+                ),
+            )
+        }
+
+    val selectedClip: VideoClip?
+        get() = displayVideoClips.firstOrNull { it.id == selectedClipId }
+
+    val canSplitAtPlayhead: Boolean
+        get() {
+            val clips = displayVideoClips
+            val selId = selectedClipId ?: return false
+            val idx = clips.indexOfFirst { it.id == selId }
+            if (idx < 0) return false
+            val startMs = TimelineMapper.clipStartMs(clips, idx)
+            val endMs = startMs + clips[idx].timelineDurationMs
+            return playheadMs >= startMs + VideoClip.MIN_CLIP_DURATION_MS &&
+                playheadMs <= endMs - VideoClip.MIN_CLIP_DURATION_MS
+        }
+
+    val needsReexportBanner: Boolean
+        get() {
+            val proj = project ?: return false
+            return proj.editRevision > lastExportedEditRevision && proj.editRevision > 0
+        }
 
     val activePlayheadSegment: DubSegment?
         get() {
@@ -236,6 +321,49 @@ sealed interface DubbingStudioUiEvent {
     ) : DubbingStudioUiEvent
     data object DismissQuotaNotice : DubbingStudioUiEvent
     data object RetryAfterQuotaNotice : DubbingStudioUiEvent
+    data class SetStudioMode(val mode: StudioMode) : DubbingStudioUiEvent
+    data class SelectClip(val clipId: String) : DubbingStudioUiEvent
+    data object ClearClipSelection : DubbingStudioUiEvent
+    data object EnterReorderMode : DubbingStudioUiEvent
+    data object ExitReorderMode : DubbingStudioUiEvent
+    data object SplitClipAtPlayhead : DubbingStudioUiEvent
+    data class PreviewTrimClipStart(val clipId: String, val newSrcStartMs: Long) : DubbingStudioUiEvent
+    data class PreviewTrimClipEnd(val clipId: String, val newSrcEndMs: Long) : DubbingStudioUiEvent
+    data object CommitTrim : DubbingStudioUiEvent
+    data object CancelTrimPreview : DubbingStudioUiEvent
+    data object DeleteSelectedClip : DubbingStudioUiEvent
+    data object DuplicateSelectedClip : DubbingStudioUiEvent
+    data class MoveClip(val fromIndex: Int, val toIndex: Int) : DubbingStudioUiEvent
+    data class AddClipFromUri(val uriString: String, val displayName: String = "") : DubbingStudioUiEvent
+    data object UndoEdit : DubbingStudioUiEvent
+    data object RedoEdit : DubbingStudioUiEvent
+    data object ExportEditedVideo : DubbingStudioUiEvent
+    data class OpenClipTool(val tool: ClipTool?) : DubbingStudioUiEvent
+    data class PreviewClipSpeed(val clipId: String, val speed: Float) : DubbingStudioUiEvent
+    data class SetClipSpeed(val clipId: String, val speed: Float) : DubbingStudioUiEvent
+    data class PreviewClipVolume(val clipId: String, val volume: Float) : DubbingStudioUiEvent
+    data class PreviewClipFades(val clipId: String, val fadeInMs: Long, val fadeOutMs: Long) : DubbingStudioUiEvent
+    data class PreviewClipCrop(val clipId: String, val crop: NormalizedRect?) : DubbingStudioUiEvent
+    data class SetClipCrop(val clipId: String, val crop: NormalizedRect?) : DubbingStudioUiEvent
+    data object CommitClipPropertyEdit : DubbingStudioUiEvent
+    data object CancelClipPropertyPreview : DubbingStudioUiEvent
+    data object RotateSelectedClip : DubbingStudioUiEvent
+    data object ToggleFlipSelectedClipH : DubbingStudioUiEvent
+    data object ToggleFlipSelectedClipV : DubbingStudioUiEvent
+    data object ToggleFreezeSelectedClip : DubbingStudioUiEvent
+    data class SetCanvasSpec(val canvas: CanvasSpec) : DubbingStudioUiEvent
+    data class SelectOverlay(val overlayId: String?) : DubbingStudioUiEvent
+    data class AddTextOverlay(val text: String = "", val x: Float = 0.5f, val y: Float = 0.82f) : DubbingStudioUiEvent
+    data class UpdateOverlay(val item: OverlayItem) : DubbingStudioUiEvent
+    data class DeleteOverlay(val overlayId: String) : DubbingStudioUiEvent
+    data class SelectMusicTrack(val trackId: String?) : DubbingStudioUiEvent
+    data class AddMusicTrack(val uriString: String, val displayName: String, val durationMs: Long = 0L) : DubbingStudioUiEvent
+    data class UpdateMusicTrack(val track: AudioOverlayTrack) : DubbingStudioUiEvent
+    data class DeleteMusicTrack(val trackId: String) : DubbingStudioUiEvent
+    data class PreviewClipFilter(val clipId: String, val filter: ClipFilter) : DubbingStudioUiEvent
+    data class SetClipFilter(val clipId: String, val filter: ClipFilter) : DubbingStudioUiEvent
+    data class SetClipTransition(val clipId: String, val transition: ClipTransition) : DubbingStudioUiEvent
+    data class UpdateExportConfig(val config: VideoExportConfig) : DubbingStudioUiEvent
 }
 
 sealed interface DubbingStudioEffect {
@@ -269,6 +397,18 @@ private data class LocalStudioState(
     val quotaNotice: TranslationQuotaNotice? = null,
     val isSubtitleLaneVisible: Boolean = true,
     val thumbnails: Map<Long, String> = emptyMap(),
+    val sourceThumbnails: Map<String, String> = emptyMap(),
+    val studioMode: StudioMode = StudioMode.DUB,
+    val selectedClipId: String? = null,
+    val selectedOverlayId: String? = null,
+    val selectedMusicTrackId: String? = null,
+    val activeClipTool: ClipTool? = null,
+    val isReorderMode: Boolean = false,
+    val pendingTrimClips: List<VideoClip>? = null,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val lastExportedEditRevision: Int? = null,
+    val isExportingEditedVideo: Boolean = false,
 )
 
 private data class ModelCatalogSnapshot(
@@ -285,7 +425,9 @@ class DubbingStudioViewModel(
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(LocalStudioState())
+    private val undoStack = EditUndoStack(maxDepth = 50)
     private val inFlightThumbBuckets = mutableSetOf<Long>()
+    private val inFlightSourceThumbs = mutableSetOf<String>()
     private val _effects = Channel<DubbingStudioEffect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
 
@@ -358,6 +500,18 @@ class DubbingStudioViewModel(
             isSavingSegmentEdit = local.isSavingSegmentEdit,
             isSubtitleLaneVisible = local.isSubtitleLaneVisible,
             thumbnails = local.thumbnails,
+            sourceThumbnails = local.sourceThumbnails,
+            studioMode = local.studioMode,
+            selectedClipId = local.selectedClipId,
+            selectedOverlayId = local.selectedOverlayId,
+            selectedMusicTrackId = local.selectedMusicTrackId,
+            activeClipTool = local.activeClipTool,
+            isReorderMode = local.isReorderMode,
+            pendingTrimClips = local.pendingTrimClips,
+            canUndo = local.canUndo,
+            canRedo = local.canRedo,
+            lastExportedEditRevision = local.lastExportedEditRevision ?: (base.project?.editRevision ?: 0),
+            isExportingEditedVideo = local.isExportingEditedVideo,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -387,7 +541,15 @@ class DubbingStudioViewModel(
             DubbingStudioUiEvent.StartPhase2DubAndExport -> launchPhase2()
             DubbingStudioUiEvent.CancelPipeline -> dubbingRepository.cancelActivePipeline(projectId)
             is DubbingStudioUiEvent.SelectSegment -> {
-                localState.update { it.copy(selectedSegmentId = event.segmentId) }
+                localState.update {
+                    it.copy(
+                        studioMode = StudioMode.DUB,
+                        selectedClipId = null,
+                        activeClipTool = null,
+                        isReorderMode = false,
+                        selectedSegmentId = event.segmentId,
+                    )
+                }
                 if (event.seekToSegment) {
                     val seg = uiState.value.project?.segments?.firstOrNull { it.id == event.segmentId }
                     if (seg != null) {
@@ -1018,7 +1180,754 @@ class DubbingStudioViewModel(
                     null -> Unit
                 }
             }
+            is DubbingStudioUiEvent.SetStudioMode -> {
+                localState.update {
+                    it.copy(
+                        studioMode = event.mode,
+                        isReorderMode = if (event.mode == StudioMode.DUB) false else it.isReorderMode,
+                        selectedClipId = if (event.mode == StudioMode.DUB) null else it.selectedClipId,
+                        selectedOverlayId = if (event.mode == StudioMode.DUB) null else it.selectedOverlayId,
+                        selectedMusicTrackId = if (event.mode == StudioMode.DUB) null else it.selectedMusicTrackId,
+                        activeClipTool = if (event.mode == StudioMode.DUB) null else it.activeClipTool,
+                        pendingTrimClips = if (event.mode == StudioMode.DUB) null else it.pendingTrimClips,
+                    )
+                }
+            }
+            is DubbingStudioUiEvent.SelectClip -> {
+                localState.update {
+                    val keepTool = it.activeClipTool?.takeIf { tool ->
+                        tool != ClipTool.CANVAS &&
+                            tool != ClipTool.BACKGROUND &&
+                            tool != ClipTool.TEXT &&
+                            tool != ClipTool.MUSIC
+                    }
+                    it.copy(
+                        studioMode = StudioMode.EDIT,
+                        selectedClipId = event.clipId,
+                        activeClipTool = keepTool,
+                        selectedSegmentId = null,
+                        selectedSegmentIdsForRetranslate = emptySet(),
+                    )
+                }
+            }
+            DubbingStudioUiEvent.ClearClipSelection -> {
+                localState.update {
+                    val keepTool = it.activeClipTool?.takeIf { tool ->
+                        tool == ClipTool.CANVAS ||
+                            tool == ClipTool.BACKGROUND ||
+                            tool == ClipTool.TEXT ||
+                            tool == ClipTool.MUSIC ||
+                            tool == ClipTool.FILTER
+                    }
+                    it.copy(
+                        selectedClipId = null,
+                        activeClipTool = keepTool,
+                        isReorderMode = false,
+                        pendingTrimClips = null,
+                    )
+                }
+            }
+            DubbingStudioUiEvent.EnterReorderMode -> {
+                localState.update {
+                    it.copy(
+                        studioMode = StudioMode.EDIT,
+                        activeClipTool = null,
+                        isReorderMode = true,
+                    )
+                }
+            }
+            DubbingStudioUiEvent.ExitReorderMode -> {
+                localState.update { it.copy(isReorderMode = false) }
+            }
+            DubbingStudioUiEvent.SplitClipAtPlayhead -> handleSplitClipAtPlayhead()
+            is DubbingStudioUiEvent.PreviewTrimClipStart -> handlePreviewTrimStart(event.clipId, event.newSrcStartMs)
+            is DubbingStudioUiEvent.PreviewTrimClipEnd -> handlePreviewTrimEnd(event.clipId, event.newSrcEndMs)
+            DubbingStudioUiEvent.CommitTrim -> handleCommitTrim()
+            DubbingStudioUiEvent.CancelTrimPreview -> localState.update { it.copy(pendingTrimClips = null) }
+            DubbingStudioUiEvent.DeleteSelectedClip -> handleDeleteSelectedClip()
+            DubbingStudioUiEvent.DuplicateSelectedClip -> handleDuplicateSelectedClip()
+            is DubbingStudioUiEvent.MoveClip -> handleMoveClip(event.fromIndex, event.toIndex)
+            is DubbingStudioUiEvent.AddClipFromUri -> handleAddClipFromUri(event.uriString, event.displayName)
+            DubbingStudioUiEvent.UndoEdit -> handleUndoEdit()
+            DubbingStudioUiEvent.RedoEdit -> handleRedoEdit()
+            DubbingStudioUiEvent.ExportEditedVideo -> launchExportEditedVideo()
+            is DubbingStudioUiEvent.OpenClipTool -> handleOpenClipTool(event.tool)
+            is DubbingStudioUiEvent.PreviewClipSpeed -> handlePreviewClipSpeed(event.clipId, event.speed)
+            is DubbingStudioUiEvent.SetClipSpeed -> handleSetClipSpeed(event.clipId, event.speed)
+            is DubbingStudioUiEvent.PreviewClipVolume -> handlePreviewClipVolume(event.clipId, event.volume)
+            is DubbingStudioUiEvent.PreviewClipFades -> handlePreviewClipFades(event.clipId, event.fadeInMs, event.fadeOutMs)
+            is DubbingStudioUiEvent.PreviewClipCrop -> handlePreviewClipCrop(event.clipId, event.crop)
+            is DubbingStudioUiEvent.SetClipCrop -> handleSetClipCrop(event.clipId, event.crop)
+            DubbingStudioUiEvent.CommitClipPropertyEdit -> handleCommitTrim()
+            DubbingStudioUiEvent.CancelClipPropertyPreview -> localState.update { it.copy(pendingTrimClips = null) }
+            DubbingStudioUiEvent.RotateSelectedClip -> handleRotateSelectedClip()
+            DubbingStudioUiEvent.ToggleFlipSelectedClipH -> handleToggleFlipSelectedClip(horizontal = true)
+            DubbingStudioUiEvent.ToggleFlipSelectedClipV -> handleToggleFlipSelectedClip(horizontal = false)
+            DubbingStudioUiEvent.ToggleFreezeSelectedClip -> handleToggleFreezeSelectedClip()
+            is DubbingStudioUiEvent.SetCanvasSpec -> handleSetCanvasSpec(event.canvas)
+            is DubbingStudioUiEvent.SelectOverlay -> {
+                localState.update {
+                    it.copy(
+                        studioMode = StudioMode.EDIT,
+                        selectedOverlayId = event.overlayId,
+                        activeClipTool = if (event.overlayId != null) ClipTool.TEXT else it.activeClipTool,
+                    )
+                }
+            }
+            is DubbingStudioUiEvent.AddTextOverlay -> handleAddTextOverlay(event.text, event.x, event.y)
+            is DubbingStudioUiEvent.UpdateOverlay -> handleUpdateOverlay(event.item)
+            is DubbingStudioUiEvent.DeleteOverlay -> handleDeleteOverlay(event.overlayId)
+            is DubbingStudioUiEvent.SelectMusicTrack -> {
+                localState.update {
+                    it.copy(
+                        studioMode = StudioMode.EDIT,
+                        selectedMusicTrackId = event.trackId,
+                        activeClipTool = if (event.trackId != null) ClipTool.MUSIC else it.activeClipTool,
+                    )
+                }
+            }
+            is DubbingStudioUiEvent.AddMusicTrack -> handleAddMusicTrack(event.uriString, event.displayName, event.durationMs)
+            is DubbingStudioUiEvent.UpdateMusicTrack -> handleUpdateMusicTrack(event.track)
+            is DubbingStudioUiEvent.DeleteMusicTrack -> handleDeleteMusicTrack(event.trackId)
+            is DubbingStudioUiEvent.PreviewClipFilter -> handlePreviewClipFilter(event.clipId, event.filter)
+            is DubbingStudioUiEvent.SetClipFilter -> handleSetClipFilter(event.clipId, event.filter)
+            is DubbingStudioUiEvent.SetClipTransition -> handleSetClipTransition(event.clipId, event.transition)
+            is DubbingStudioUiEvent.UpdateExportConfig -> handleUpdateExportConfig(event.config)
         }
+    }
+
+    private fun currentSnapshot(proj: DubbingProject): ProjectEditSnapshot {
+        val baseClips = proj.videoClips.ifEmpty {
+            listOf(
+                VideoClip(
+                    id = VIRTUAL_MAIN_CLIP_ID,
+                    originId = VIRTUAL_MAIN_ORIGIN_ID,
+                    sourceId = MAIN_SOURCE_ID,
+                    srcStartMs = 0L,
+                    srcEndMs = proj.durationMs.coerceAtLeast(VideoClip.MIN_CLIP_DURATION_MS),
+                ),
+            )
+        }
+        val baseSources = if (proj.mediaSources.any { it.id == MAIN_SOURCE_ID } || proj.sourceUriString.isBlank()) {
+            proj.mediaSources
+        } else {
+            listOf(
+                MediaSource(
+                    id = MAIN_SOURCE_ID,
+                    uriString = proj.sourceUriString,
+                    displayName = proj.title,
+                    durationMs = proj.durationMs,
+                    width = proj.width,
+                    height = proj.height,
+                    hasAudio = true,
+                ),
+            ) + proj.mediaSources
+        }
+        return ProjectEditSnapshot(
+            videoClips = baseClips,
+            mediaSources = baseSources,
+            segments = proj.segments,
+            importedSegments = proj.importedSegments,
+            canvas = proj.canvas,
+            overlays = proj.overlays,
+            musicTracks = proj.musicTracks,
+            exportConfig = proj.exportConfig,
+        )
+    }
+
+    private fun commitEdit(
+        proj: DubbingProject,
+        nextClips: List<VideoClip>,
+        nextSegments: List<DubSegment>,
+        nextImported: List<DubSegment>,
+        nextSelectedClipId: String? = localState.value.selectedClipId,
+        seekAfterMs: Long? = null,
+        nextCanvas: CanvasSpec = proj.canvas,
+        nextOverlays: List<OverlayItem> = proj.overlays,
+        nextMusicTracks: List<AudioOverlayTrack> = proj.musicTracks,
+        nextExportConfig: VideoExportConfig = proj.exportConfig,
+    ) {
+        val before = currentSnapshot(proj)
+        undoStack.pushBeforeEdit(before)
+        localState.update {
+            it.copy(
+                pendingTrimClips = null,
+                canUndo = undoStack.canUndo,
+                canRedo = undoStack.canRedo,
+                selectedClipId = nextSelectedClipId,
+                lastExportedEditRevision = it.lastExportedEditRevision ?: proj.editRevision,
+            )
+        }
+        viewModelScope.launch {
+            dubbingRepository.saveProjectEdit(
+                projectId = projectId,
+                videoClips = nextClips,
+                mediaSources = before.mediaSources,
+                segments = nextSegments,
+                importedSegments = nextImported,
+                canvas = nextCanvas,
+                overlays = nextOverlays,
+                musicTracks = nextMusicTracks,
+                exportConfig = nextExportConfig,
+            ).onSuccess { updated ->
+                val maxDur = updated.durationMs.coerceAtLeast(0L)
+                val targetPlayhead = (seekAfterMs ?: localState.value.playheadMs).coerceIn(0L, maxDur)
+                localState.update {
+                    it.copy(
+                        playheadMs = targetPlayhead,
+                        canUndo = undoStack.canUndo,
+                        canRedo = undoStack.canRedo,
+                    )
+                }
+                if (seekAfterMs != null) {
+                    _effects.trySend(DubbingStudioEffect.SeekPlayer(targetPlayhead))
+                }
+                _effects.trySend(DubbingStudioEffect.TriggerHaptic)
+            }.onFailure { err ->
+                undoStack.popUndo(before)
+                localState.update {
+                    it.copy(
+                        canUndo = undoStack.canUndo,
+                        canRedo = undoStack.canRedo,
+                    )
+                }
+                _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_edit_add_clip_err)))
+            }
+        }
+    }
+
+    private fun handleSplitClipAtPlayhead() {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val selId = localState.value.selectedClipId
+        if (selId == null) {
+            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_need_clip_err)))
+            return
+        }
+        val clips = snapshot.videoClips
+        val idx = clips.indexOfFirst { it.id == selId }
+        if (idx < 0) return
+        val startMs = TimelineMapper.clipStartMs(clips, idx)
+        val endMs = startMs + clips[idx].timelineDurationMs
+        val atMs = localState.value.playheadMs
+        if (atMs < startMs + VideoClip.MIN_CLIP_DURATION_MS || atMs > endMs - VideoClip.MIN_CLIP_DURATION_MS) {
+            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_split_too_short)))
+            return
+        }
+        val leftId = "clip_${UUID.randomUUID().toString().take(8)}"
+        val rightId = "clip_${UUID.randomUUID().toString().take(8)}"
+        val result = EditOps.split(
+            clips = clips,
+            segments = snapshot.segments,
+            importedSegments = snapshot.importedSegments,
+            atTimelineMs = atMs,
+            leftId = leftId,
+            rightId = rightId,
+        )
+        if (result.clips == clips) return
+        commitEdit(proj, result.clips, result.segments, result.importedSegments, nextSelectedClipId = rightId)
+    }
+
+    private fun handlePreviewTrimStart(clipId: String, newSrcStartMs: Long) {
+        val proj = uiState.value.project ?: return
+        val base = localState.value.pendingTrimClips ?: currentSnapshot(proj).videoClips
+        val res = EditOps.trimStart(base, emptyList(), emptyList(), clipId, newSrcStartMs)
+        if (res.clips != base) {
+            localState.update { it.copy(pendingTrimClips = res.clips) }
+        }
+    }
+
+    private fun handlePreviewTrimEnd(clipId: String, newSrcEndMs: Long) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val base = localState.value.pendingTrimClips ?: snapshot.videoClips
+        val clip = base.firstOrNull { it.id == clipId } ?: return
+        val maxSrc = snapshot.mediaSources.firstOrNull { it.id == clip.sourceId }?.durationMs
+            ?.takeIf { it > 0L } ?: proj.durationMs
+        val res = EditOps.trimEnd(base, emptyList(), emptyList(), clipId, newSrcEndMs, maxSrc)
+        if (res.clips != base) {
+            localState.update { it.copy(pendingTrimClips = res.clips) }
+        }
+    }
+
+    private fun handleCommitTrim() {
+        val pending = localState.value.pendingTrimClips ?: return
+        val proj = uiState.value.project ?: run {
+            localState.update { it.copy(pendingTrimClips = null) }
+            return
+        }
+        val snapshot = currentSnapshot(proj)
+        if (pending == snapshot.videoClips) {
+            localState.update { it.copy(pendingTrimClips = null) }
+            return
+        }
+        val remappedPrimary = com.nexo.transvideo.core.common.RemapSegments.remapSegments(
+            snapshot.videoClips,
+            pending,
+            snapshot.segments,
+        )
+        val remappedImported = com.nexo.transvideo.core.common.RemapSegments.remapSegments(
+            snapshot.videoClips,
+            pending,
+            snapshot.importedSegments,
+        )
+        commitEdit(proj, pending, remappedPrimary, remappedImported)
+    }
+
+    private fun handleDeleteSelectedClip() {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val selId = localState.value.selectedClipId ?: run {
+            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_need_clip_err)))
+            return
+        }
+        if (snapshot.videoClips.size <= 1) {
+            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_delete_last_clip_err)))
+            return
+        }
+        val deletedIdx = snapshot.videoClips.indexOfFirst { it.id == selId }
+        val result = EditOps.deleteClip(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, selId)
+        if (result.clips == snapshot.videoClips) return
+        val nextSel = result.clips.getOrNull(deletedIdx.coerceAtMost(result.clips.lastIndex))?.id
+        commitEdit(proj, result.clips, result.segments, result.importedSegments, nextSelectedClipId = nextSel)
+    }
+
+    private fun handleDuplicateSelectedClip() {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val selId = localState.value.selectedClipId ?: run {
+            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_need_clip_err)))
+            return
+        }
+        val newClipId = "clip_${UUID.randomUUID().toString().take(8)}"
+        val newOriginId = "orig_${UUID.randomUUID().toString().take(8)}"
+        val result = EditOps.duplicateClip(
+            clips = snapshot.videoClips,
+            segments = snapshot.segments,
+            importedSegments = snapshot.importedSegments,
+            clipId = selId,
+            newClipId = newClipId,
+            newOriginId = newOriginId,
+        )
+        if (result.clips == snapshot.videoClips) return
+        if (TimelineMapper.totalDurationMs(result.clips) > VideoClip.MAX_TIMELINE_DURATION_MS) {
+            _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_max_duration_err, listOf(30))))
+            return
+        }
+        commitEdit(proj, result.clips, result.segments, result.importedSegments, nextSelectedClipId = newClipId)
+    }
+
+    private fun handleMoveClip(fromIndex: Int, toIndex: Int) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val result = EditOps.moveClip(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, fromIndex, toIndex)
+        if (result.clips == snapshot.videoClips) return
+        commitEdit(proj, result.clips, result.segments, result.importedSegments)
+    }
+
+    private fun handleAddClipFromUri(uriString: String, displayName: String) {
+        val proj = uiState.value.project ?: return
+        val before = currentSnapshot(proj)
+        undoStack.pushBeforeEdit(before)
+        localState.update {
+            it.copy(
+                canUndo = undoStack.canUndo,
+                canRedo = undoStack.canRedo,
+                lastExportedEditRevision = it.lastExportedEditRevision ?: proj.editRevision,
+            )
+        }
+        viewModelScope.launch {
+            dubbingRepository.addMediaSourceAndClip(
+                projectId = projectId,
+                videoUriString = uriString,
+                displayName = displayName,
+                insertAtTimelineMs = null,
+            ).onSuccess { updated ->
+                val addedId = updated.videoClips.lastOrNull()?.id
+                localState.update {
+                    it.copy(
+                        studioMode = StudioMode.EDIT,
+                        selectedClipId = addedId,
+                        canUndo = undoStack.canUndo,
+                        canRedo = undoStack.canRedo,
+                    )
+                }
+                _effects.trySend(DubbingStudioEffect.TriggerHaptic)
+            }.onFailure { err ->
+                undoStack.popUndo(before)
+                localState.update {
+                    it.copy(
+                        canUndo = undoStack.canUndo,
+                        canRedo = undoStack.canRedo,
+                    )
+                }
+                _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_edit_add_clip_err)))
+            }
+        }
+    }
+
+    private fun handleUndoEdit() {
+        val proj = uiState.value.project ?: return
+        val current = currentSnapshot(proj)
+        val target = undoStack.popUndo(current) ?: return
+        localState.update {
+            it.copy(
+                pendingTrimClips = null,
+                canUndo = undoStack.canUndo,
+                canRedo = undoStack.canRedo,
+                lastExportedEditRevision = it.lastExportedEditRevision ?: proj.editRevision,
+            )
+        }
+        viewModelScope.launch {
+            dubbingRepository.restoreEditSnapshot(projectId, target)
+                .onSuccess { updated ->
+                    val maxDur = updated.durationMs.coerceAtLeast(0L)
+                    localState.update {
+                        it.copy(
+                            playheadMs = it.playheadMs.coerceIn(0L, maxDur),
+                            selectedClipId = it.selectedClipId?.takeIf { id -> updated.videoClips.any { c -> c.id == id } },
+                        )
+                    }
+                    _effects.trySend(DubbingStudioEffect.TriggerHaptic)
+                }
+                .onFailure { err ->
+                    _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_edit_add_clip_err)))
+                }
+        }
+    }
+
+    private fun handleRedoEdit() {
+        val proj = uiState.value.project ?: return
+        val current = currentSnapshot(proj)
+        val target = undoStack.popRedo(current) ?: return
+        localState.update {
+            it.copy(
+                pendingTrimClips = null,
+                canUndo = undoStack.canUndo,
+                canRedo = undoStack.canRedo,
+                lastExportedEditRevision = it.lastExportedEditRevision ?: proj.editRevision,
+            )
+        }
+        viewModelScope.launch {
+            dubbingRepository.restoreEditSnapshot(projectId, target)
+                .onSuccess { updated ->
+                    val maxDur = updated.durationMs.coerceAtLeast(0L)
+                    localState.update {
+                        it.copy(
+                            playheadMs = it.playheadMs.coerceIn(0L, maxDur),
+                            selectedClipId = it.selectedClipId?.takeIf { id -> updated.videoClips.any { c -> c.id == id } },
+                        )
+                    }
+                    _effects.trySend(DubbingStudioEffect.TriggerHaptic)
+                }
+                .onFailure { err ->
+                    _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_edit_add_clip_err)))
+                }
+        }
+    }
+
+    private fun launchExportEditedVideo() {
+        if (localState.value.isExportingEditedVideo) return
+        localState.update { it.copy(isExportingEditedVideo = true, isProgressMinimized = false) }
+        viewModelScope.launch {
+            try {
+                dubbingRepository.exportEditedVideoOnly(projectId)
+                    .onSuccess { updated ->
+                        localState.update { it.copy(lastExportedEditRevision = updated.editRevision) }
+                        _effects.trySend(DubbingStudioEffect.TriggerHaptic)
+                        _effects.trySend(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_export_done)))
+                    }
+                    .onFailure { err ->
+                        _effects.trySend(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_edit_export_err)))
+                    }
+            } finally {
+                localState.update { it.copy(isExportingEditedVideo = false) }
+            }
+        }
+    }
+
+    private fun handleOpenClipTool(tool: ClipTool?) {
+        localState.update { current ->
+            val toggled = if (tool != null && current.activeClipTool == tool) null else tool
+            current.copy(
+                studioMode = if (toggled != null) StudioMode.EDIT else current.studioMode,
+                activeClipTool = toggled,
+                isReorderMode = if (toggled != null) false else current.isReorderMode,
+            )
+        }
+    }
+
+    private fun handlePreviewClipSpeed(clipId: String, speed: Float) {
+        val proj = uiState.value.project ?: return
+        val base = localState.value.pendingTrimClips ?: currentSnapshot(proj).videoClips
+        val res = EditOps.setSpeed(base, emptyList(), emptyList(), clipId, speed)
+        if (res.clips != base) {
+            localState.update { it.copy(pendingTrimClips = res.clips) }
+        }
+    }
+
+    private fun handleSetClipSpeed(clipId: String, speed: Float) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val res = EditOps.setSpeed(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, clipId, speed)
+        if (res.clips == snapshot.videoClips) return
+        commitEdit(proj, res.clips, res.segments, res.importedSegments)
+    }
+
+    private fun handlePreviewClipVolume(clipId: String, volume: Float) {
+        val proj = uiState.value.project ?: return
+        val base = localState.value.pendingTrimClips ?: currentSnapshot(proj).videoClips
+        val res = EditOps.setVolume(base, emptyList(), emptyList(), clipId, volume)
+        if (res.clips != base) {
+            localState.update { it.copy(pendingTrimClips = res.clips) }
+        }
+    }
+
+    private fun handlePreviewClipFades(clipId: String, fadeInMs: Long, fadeOutMs: Long) {
+        val proj = uiState.value.project ?: return
+        val base = localState.value.pendingTrimClips ?: currentSnapshot(proj).videoClips
+        val res = EditOps.setFades(base, emptyList(), emptyList(), clipId, fadeInMs, fadeOutMs)
+        if (res.clips != base) {
+            localState.update { it.copy(pendingTrimClips = res.clips) }
+        }
+    }
+
+    private fun handlePreviewClipCrop(clipId: String, crop: NormalizedRect?) {
+        val proj = uiState.value.project ?: return
+        val base = localState.value.pendingTrimClips ?: currentSnapshot(proj).videoClips
+        val res = EditOps.setCrop(base, emptyList(), emptyList(), clipId, crop)
+        if (res.clips != base) {
+            localState.update { it.copy(pendingTrimClips = res.clips) }
+        }
+    }
+
+    private fun handleSetClipCrop(clipId: String, crop: NormalizedRect?) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val res = EditOps.setCrop(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, clipId, crop)
+        if (res.clips == snapshot.videoClips) return
+        commitEdit(proj, res.clips, res.segments, res.importedSegments)
+    }
+
+    private fun handleRotateSelectedClip() {
+        val proj = uiState.value.project ?: return
+        val selId = localState.value.selectedClipId ?: return
+        val snapshot = currentSnapshot(proj)
+        val current = snapshot.videoClips.firstOrNull { it.id == selId } ?: return
+        val nextRot = (current.rotationDegrees + 90) % 360
+        val res = EditOps.setRotation(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, selId, nextRot)
+        if (res.clips == snapshot.videoClips) return
+        commitEdit(proj, res.clips, res.segments, res.importedSegments)
+    }
+
+    private fun handleToggleFlipSelectedClip(horizontal: Boolean) {
+        val proj = uiState.value.project ?: return
+        val selId = localState.value.selectedClipId ?: return
+        val snapshot = currentSnapshot(proj)
+        val current = snapshot.videoClips.firstOrNull { it.id == selId } ?: return
+        val res = EditOps.setFlip(
+            clips = snapshot.videoClips,
+            segments = snapshot.segments,
+            importedSegments = snapshot.importedSegments,
+            clipId = selId,
+            flipH = if (horizontal) !current.flipH else current.flipH,
+            flipV = if (!horizontal) !current.flipV else current.flipV,
+        )
+        if (res.clips == snapshot.videoClips) return
+        commitEdit(proj, res.clips, res.segments, res.importedSegments)
+    }
+
+    private fun handleToggleFreezeSelectedClip() {
+        val proj = uiState.value.project ?: return
+        val selId = localState.value.selectedClipId ?: return
+        val snapshot = currentSnapshot(proj)
+        val current = snapshot.videoClips.firstOrNull { it.id == selId } ?: return
+        val res = EditOps.setFreezeFrame(
+            clips = snapshot.videoClips,
+            segments = snapshot.segments,
+            importedSegments = snapshot.importedSegments,
+            clipId = selId,
+            freeze = !current.freezeFrame,
+        )
+        if (res.clips == snapshot.videoClips) return
+        commitEdit(proj, res.clips, res.segments, res.importedSegments)
+    }
+
+    private fun handleSetCanvasSpec(canvas: CanvasSpec) {
+        val proj = uiState.value.project ?: return
+        if (proj.canvas == canvas) return
+        val snapshot = currentSnapshot(proj)
+        commitEdit(
+            proj = proj,
+            nextClips = snapshot.videoClips,
+            nextSegments = snapshot.segments,
+            nextImported = snapshot.importedSegments,
+            nextCanvas = canvas,
+        )
+    }
+
+    private fun handleAddTextOverlay(text: String, x: Float, y: Float) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val totalDur = TimelineMapper.totalDurationMs(snapshot.videoClips).coerceAtLeast(3_000L)
+        val startMs = localState.value.playheadMs.coerceIn(0L, (totalDur - 500L).coerceAtLeast(0L))
+        val endMs = (startMs + 3_000L).coerceAtMost(totalDur)
+        val item = OverlayItem(
+            id = "ov_${UUID.randomUUID().toString().take(8)}",
+            kind = OverlayKind.TEXT,
+            text = text.ifBlank { "Tiêu đề mới" },
+            startMs = startMs,
+            endMs = endMs,
+            x = x.coerceIn(0.05f, 0.95f),
+            y = y.coerceIn(0.05f, 0.95f),
+        )
+        val nextOverlays = EditOps.addOverlay(snapshot.overlays, item)
+        localState.update {
+            it.copy(
+                studioMode = StudioMode.EDIT,
+                selectedOverlayId = item.id,
+                activeClipTool = ClipTool.TEXT,
+            )
+        }
+        commitEdit(
+            proj = proj,
+            nextClips = snapshot.videoClips,
+            nextSegments = snapshot.segments,
+            nextImported = snapshot.importedSegments,
+            nextOverlays = nextOverlays,
+        )
+    }
+
+    private fun handleUpdateOverlay(item: OverlayItem) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextOverlays = EditOps.updateOverlay(snapshot.overlays, item)
+        if (nextOverlays == snapshot.overlays) return
+        commitEdit(
+            proj = proj,
+            nextClips = snapshot.videoClips,
+            nextSegments = snapshot.segments,
+            nextImported = snapshot.importedSegments,
+            nextOverlays = nextOverlays,
+        )
+    }
+
+    private fun handleDeleteOverlay(overlayId: String) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextOverlays = EditOps.deleteOverlay(snapshot.overlays, overlayId)
+        if (nextOverlays == snapshot.overlays) return
+        localState.update {
+            it.copy(selectedOverlayId = nextOverlays.firstOrNull()?.id)
+        }
+        commitEdit(
+            proj = proj,
+            nextClips = snapshot.videoClips,
+            nextSegments = snapshot.segments,
+            nextImported = snapshot.importedSegments,
+            nextOverlays = nextOverlays,
+        )
+    }
+
+    private fun handleAddMusicTrack(uriString: String, displayName: String, durationMs: Long) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val track = AudioOverlayTrack(
+            id = "mus_${UUID.randomUUID().toString().take(8)}",
+            uriString = uriString,
+            displayName = displayName.ifBlank { "Music" },
+            startMs = localState.value.playheadMs.coerceAtLeast(0L),
+            durationMs = durationMs.coerceAtLeast(0L),
+        )
+        val nextTracks = snapshot.musicTracks + track
+        localState.update {
+            it.copy(
+                studioMode = StudioMode.EDIT,
+                selectedMusicTrackId = track.id,
+                activeClipTool = ClipTool.MUSIC,
+            )
+        }
+        commitEdit(
+            proj = proj,
+            nextClips = snapshot.videoClips,
+            nextSegments = snapshot.segments,
+            nextImported = snapshot.importedSegments,
+            nextMusicTracks = nextTracks,
+        )
+    }
+
+    private fun handleUpdateMusicTrack(track: AudioOverlayTrack) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextTracks = snapshot.musicTracks.map { if (it.id == track.id) track else it }
+        if (nextTracks == snapshot.musicTracks) return
+        commitEdit(
+            proj = proj,
+            nextClips = snapshot.videoClips,
+            nextSegments = snapshot.segments,
+            nextImported = snapshot.importedSegments,
+            nextMusicTracks = nextTracks,
+        )
+    }
+
+    private fun handleDeleteMusicTrack(trackId: String) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextTracks = snapshot.musicTracks.filterNot { it.id == trackId }
+        if (nextTracks == snapshot.musicTracks) return
+        localState.update {
+            it.copy(selectedMusicTrackId = nextTracks.firstOrNull()?.id)
+        }
+        commitEdit(
+            proj = proj,
+            nextClips = snapshot.videoClips,
+            nextSegments = snapshot.segments,
+            nextImported = snapshot.importedSegments,
+            nextMusicTracks = nextTracks,
+        )
+    }
+
+    private fun handlePreviewClipFilter(clipId: String, filter: ClipFilter) {
+        val proj = uiState.value.project ?: return
+        val base = localState.value.pendingTrimClips ?: currentSnapshot(proj).videoClips
+        val res = EditOps.setFilter(base, emptyList(), emptyList(), clipId, filter)
+        if (res.clips != base) {
+            localState.update { it.copy(pendingTrimClips = res.clips) }
+        }
+    }
+
+    private fun handleSetClipFilter(clipId: String, filter: ClipFilter) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val res = EditOps.setFilter(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, clipId, filter)
+        if (res.clips == snapshot.videoClips) return
+        commitEdit(proj, res.clips, res.segments, res.importedSegments)
+    }
+
+    private fun handleSetClipTransition(clipId: String, transition: ClipTransition) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val res = EditOps.setTransitionIn(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, clipId, transition)
+        if (res.clips == snapshot.videoClips) return
+        commitEdit(proj, res.clips, res.segments, res.importedSegments)
+    }
+
+    private fun handleUpdateExportConfig(config: VideoExportConfig) {
+        val proj = uiState.value.project ?: return
+        val normalized = if (!config.burnInSubtitles && config.burnInBilingual) {
+            config.copy(burnInBilingual = false)
+        } else {
+            config
+        }
+        if (proj.exportConfig == normalized) return
+        val snapshot = currentSnapshot(proj)
+        commitEdit(
+            proj = proj,
+            nextClips = snapshot.videoClips,
+            nextSegments = snapshot.segments,
+            nextImported = snapshot.importedSegments,
+            nextExportConfig = normalized,
+        )
     }
 
     private fun launchRetranslateSelected(
@@ -1082,6 +1991,23 @@ class DubbingStudioViewModel(
                     }
             } finally {
                 inFlightThumbBuckets.remove(normalized)
+            }
+        }
+    }
+
+    fun loadSourceThumbnail(sourceId: String, bucketMs: Long) {
+        val normalized = (bucketMs.coerceAtLeast(0L) / 2_000L) * 2_000L
+        val key = "$sourceId:$normalized"
+        if (localState.value.sourceThumbnails.containsKey(key)) return
+        if (!inFlightSourceThumbs.add(key)) return
+        viewModelScope.launch {
+            try {
+                dubbingRepository.thumbnailAtSource(projectId, sourceId, normalized, targetHeightPx = 120)
+                    .onSuccess { path ->
+                        localState.update { it.copy(sourceThumbnails = it.sourceThumbnails + (key to path)) }
+                    }
+            } finally {
+                inFlightSourceThumbs.remove(key)
             }
         }
     }
@@ -1186,6 +2112,7 @@ class DubbingStudioViewModel(
                         it.copy(
                             previewMode = PreviewAudioMode.DUBBED_IF_AVAILABLE,
                             isProgressMinimized = false,
+                            lastExportedEditRevision = updated.editRevision,
                             completionSummary = StudioCompletionSummary.Phase2Summary(
                                 activeCount = active.size,
                                 fitCount = fits,

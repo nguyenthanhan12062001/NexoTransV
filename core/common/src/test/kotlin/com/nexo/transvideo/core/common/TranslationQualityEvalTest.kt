@@ -59,6 +59,21 @@ class TranslationQualityEvalTest {
     }
 
     @Test
+    fun `flags residual Japanese kana Korean hangul and Thai script`() {
+        val ja = TranslationQualityGuard.evaluate("おはようございます", "Chào buổi sáng おはよう", SourceLanguage.JAPANESE, TargetLanguage.VIETNAMESE)
+        assertTrue(ja.needsReview)
+
+        val ko = TranslationQualityGuard.evaluate("안녕하세요 친구야", "Xin chào 친구야", SourceLanguage.KOREAN, TargetLanguage.VIETNAMESE)
+        assertTrue(ko.needsReview)
+
+        val th = TranslationQualityGuard.evaluate("สวัสดีครับ", "Xin chào ครับ", SourceLanguage.THAI, TargetLanguage.VIETNAMESE)
+        assertTrue(th.needsReview)
+
+        val koClean = TranslationQualityGuard.evaluate("안녕하세요", "Xin chào", SourceLanguage.KOREAN, TargetLanguage.VIETNAMESE)
+        assertFalse(koClean.needsReview)
+    }
+
+    @Test
     fun `evaluates 24-pair Chinese to Vietnamese reference benchmark with zero defects`() {
         val pairs = listOf(
             Triple(2_000L, "你好，最近怎么样？", "Chào bạn, dạo này sao rồi?"),

@@ -573,6 +573,35 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                        val selectedLang = state.settings.defaultSourceLanguage
+                        val asrLabel = stringResource(
+                            if (selectedLang.supportsSenseVoiceAsr) R.string.settings_lang_compat_asr_ok
+                            else R.string.settings_lang_compat_asr_wait
+                        )
+                        val ocrLabel = stringResource(
+                            if (selectedLang.supportsBuiltInOcr) R.string.settings_lang_compat_ocr_ok
+                            else R.string.settings_lang_compat_ocr_none
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_lang_compat_summary, asrLabel, ocrLabel),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selectedLang.supportsSenseVoiceAsr) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("settings_lang_compat_summary"),
+                        )
+                        when (selectedLang) {
+                            SourceLanguage.CANTONESE -> Text(
+                                text = stringResource(R.string.settings_lang_compat_yue_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            SourceLanguage.THAI -> Text(
+                                text = stringResource(R.string.settings_lang_compat_th_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            else -> Unit
+                        }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 

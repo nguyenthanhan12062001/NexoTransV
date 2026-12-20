@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
@@ -32,6 +33,7 @@ import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.ui.components.NexoGradientButton
 import com.nexo.transvideo.core.ui.components.NexoTopBar
 import com.nexo.transvideo.feature.dubbing.impl.R
+import com.nexo.transvideo.feature.dubbing.impl.StudioMode
 import java.util.Locale
 
 @Composable
@@ -47,10 +49,13 @@ internal fun StudioTopBar(
     onShareSrt: () -> Unit,
     onOpenWorkflowSetup: () -> Unit = {},
     modifier: Modifier = Modifier,
+    studioMode: StudioMode = StudioMode.DUB,
+    clipCount: Int = project.videoClips.size,
+    onExportEditedVideo: () -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val reviewCount = remember(project.segments) { project.segments.count { it.needsReview } }
-    val subtitle = if (reviewCount > 0) {
+    val baseSubtitle = if (reviewCount > 0) {
         stringResource(
             R.string.dubbing_studio_meta_review,
             project.sourceLanguage.code.uppercase(Locale.US),
@@ -63,6 +68,11 @@ internal fun StudioTopBar(
             project.sourceLanguage.code.uppercase(Locale.US),
             project.segments.size,
         )
+    }
+    val subtitle = if (clipCount > 1) {
+        "$baseSubtitle ${stringResource(R.string.dubbing_edit_clip_count_meta, clipCount)}"
+    } else {
+        baseSubtitle
     }
 
     NexoTopBar(
@@ -95,7 +105,7 @@ internal fun StudioTopBar(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            if (project.segments.isNotEmpty()) {
+            if (project.segments.isNotEmpty() || studioMode == StudioMode.EDIT || !project.outputVideoPath.isNullOrBlank()) {
                 Box {
                     IconButton(
                         onClick = { menuOpen = true },
@@ -113,16 +123,29 @@ internal fun StudioTopBar(
                         expanded = menuOpen,
                         onDismissRequest = { menuOpen = false },
                     ) {
+                        if (project.segments.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.dubbing_retranslate)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onAnalyze()
+                                },
+                                modifier = Modifier.testTag("studio_analyze_button"),
+                            )
+                        }
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.dubbing_retranslate)) },
+                            text = { Text(stringResource(R.string.dubbing_edit_export_video_menu)) },
                             leadingIcon = {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.MovieCreation, contentDescription = null, modifier = Modifier.size(18.dp))
                             },
                             onClick = {
                                 menuOpen = false
-                                onAnalyze()
+                                onExportEditedVideo()
                             },
-                            modifier = Modifier.testTag("studio_analyze_button"),
+                            modifier = Modifier.testTag("studio_export_edited_video_menu_item"),
                         )
                         if (!project.outputVideoPath.isNullOrBlank()) {
                             DropdownMenuItem(
@@ -148,17 +171,19 @@ internal fun StudioTopBar(
                                 modifier = Modifier.testTag("studio_share_video_button"),
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.dubbing_share_srt_cd)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onShareSrt()
-                            },
-                            modifier = Modifier.testTag("studio_share_srt_button"),
-                        )
+                        if (project.segments.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.dubbing_share_srt_cd)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onShareSrt()
+                                },
+                                modifier = Modifier.testTag("studio_share_srt_button"),
+                            )
+                        }
                     }
                 }
             }
@@ -174,6 +199,20 @@ internal fun StudioTopBar(
                     ) {
                         Text(
                             text = stringResource(R.string.dubbing_sub_continue_cta),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                            maxLines = 1,
+                        )
+                    }
+                }
+                studioMode == StudioMode.EDIT && project.segments.isEmpty() -> {
+                    NexoGradientButton(
+                        onClick = onExportEditedVideo,
+                        enabled = !isBusy,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("studio_export_video_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dubbing_edit_export_video),
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                             maxLines = 1,
                         )

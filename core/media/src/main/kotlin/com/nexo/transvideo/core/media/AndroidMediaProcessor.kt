@@ -336,13 +336,17 @@ class AndroidMediaProcessor(
         autoDucking: Boolean,
         outputWavPath: String,
         isAccompanimentStem: Boolean,
+        vocalsStemWavPath: String?,
+        vocalsStemVolume: Float,
         onProgress: (Float) -> Unit,
     ): Result<String> = withContext(dispatchers.io) {
         cancelled.set(false)
         runCatching {
             val origFile = File(originalWavPath)
             val header = WavFileUtil.readHeader(origFile)
-            val out = if (header.channels >= 2 || isAccompanimentStem) {
+            val vocalsFile = vocalsStemWavPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+            val hasVocalsStem = vocalsFile != null && vocalsStemVolume > 0.001f && vocalsFile.exists()
+            val out = if (header.channels >= 2 || isAccompanimentStem || hasVocalsStem) {
                 StreamingAudioEngine.mixStereoTracksStreaming(
                     originalWav = origFile,
                     placements = placements,
@@ -350,6 +354,8 @@ class AndroidMediaProcessor(
                     autoDucking = autoDucking,
                     outputWav = File(outputWavPath),
                     isAccompanimentStem = isAccompanimentStem,
+                    vocalsStemWav = vocalsFile,
+                    vocalsStemVolume = vocalsStemVolume,
                     isCancelled = { cancelled.get() },
                     onProgress = onProgress,
                     normalizeDubClips = true,

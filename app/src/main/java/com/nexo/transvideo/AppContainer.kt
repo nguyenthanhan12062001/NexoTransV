@@ -5,16 +5,22 @@ import com.nexo.transvideo.core.common.DefaultDispatcherProvider
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.media.AndroidMediaProcessor
 import com.nexo.transvideo.core.media.MediaProcessor
+import com.nexo.transvideo.core.media.edit.Media3VideoEditEngine
+import com.nexo.transvideo.core.media.edit.RoutingVideoEditGateway
+import com.nexo.transvideo.core.media.edit.VideoEditGateway
 import com.nexo.transvideo.core.speech.HardwareProbeGateway
 import com.nexo.transvideo.core.speech.NativeLlmTranslationGateway
 import com.nexo.transvideo.core.speech.TtsEngine
 import com.nexo.transvideo.core.speech.VadAsrEngine
+import com.nexo.transvideo.core.speech.VocalSeparatorGateway
 import com.nexo.transvideo.core.speech.ipc.NativeWorkerClient
 import com.nexo.transvideo.core.speech.ipc.RemoteHardwareProbeGateway
 import com.nexo.transvideo.core.speech.ipc.RemoteLlmTranslationGateway
 import com.nexo.transvideo.core.speech.ipc.RemoteNativeWorkerClient
 import com.nexo.transvideo.core.speech.ipc.RemoteTtsEngine
 import com.nexo.transvideo.core.speech.ipc.RemoteVadAsrEngine
+import com.nexo.transvideo.core.speech.ipc.RemoteVideoEditGateway
+import com.nexo.transvideo.core.speech.ipc.RemoteVocalSeparatorGateway
 import com.nexo.transvideo.core.translate.GeminiApiTranslationEngine
 import com.nexo.transvideo.core.translate.GeminiModelCatalogGateway
 import com.nexo.transvideo.core.translate.GeminiRuntimeConfig
@@ -136,6 +142,12 @@ class AppContainer(context: Context) {
         dispatchers = dispatchers,
     )
 
+    val vocalSeparator: VocalSeparatorGateway = RemoteVocalSeparatorGateway(nativeWorkerClient)
+    val videoEdit: VideoEditGateway = RoutingVideoEditGateway(
+        native = RemoteVideoEditGateway(nativeWorkerClient),
+        fallback = Media3VideoEditEngine(appContext, dispatchers),
+    )
+
     val dubbingRepository: DubbingRepository = DefaultDubbingRepository(
         context = appContext,
         storage = projectStorage,
@@ -149,6 +161,8 @@ class AppContainer(context: Context) {
         pipelineNotifier = pipelineNotifier,
         backgroundScope = applicationScope,
         settingsRepository = settingsRepository,
+        vocalSeparator = vocalSeparator,
         ocrGateway = ocrGateway,
+        videoEditGateway = videoEdit,
     )
 }

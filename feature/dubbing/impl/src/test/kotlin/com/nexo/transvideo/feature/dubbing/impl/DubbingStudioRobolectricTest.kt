@@ -527,6 +527,8 @@ class DubbingStudioRobolectricTest {
                 autoDucking: Boolean,
                 outputWavPath: String,
                 isAccompanimentStem: Boolean,
+                vocalsStemWavPath: String?,
+                vocalsStemVolume: Float,
                 onProgress: (Float) -> Unit,
             ) = Result.success(outputWavPath)
             override suspend fun remuxVideoWithAudio(

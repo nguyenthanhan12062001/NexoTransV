@@ -1,0 +1,458 @@
+#include "nexo_edit/edit_plan.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <map>
+#include <memory>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "plan/timeline_math.h"
+
+namespace nexo::edit {
+
+namespace {
+
+struct JsonValue;
+using JsonObject = std::map<std::string, std::shared_ptr<JsonValue>>;
+using JsonArray = std::vector<std::shared_ptr<JsonValue>>;
+
+struct JsonValue {
+    enum class Type { Null, Bool, Number, String, Array, Object };
+    Type type = Type::Null;
+    bool boolVal = false;
+    double numVal = 0.0;
+    std::string strVal;
+    JsonArray arrVal;
+    JsonObject objVal;
+
+    const JsonValue* get(const std::string& key) const {
+        if (type != Type::Object) return nullptr;
+        auto it = objVal.find(key);
+        return (it != objVal.end()) ? it->second.get() : nullptr;
+    }
+
+    std::string asString(const std::string& def = "") const {
+        return (type == Type::String) ? strVal : def;
+    }
+
+    double asDouble(double def = 0.0) const {
+        return (type == Type::Number) ? numVal : def;
+    }
+
+    int64_t asInt64(int64_t def = 0) const {
+        return (type == Type::Number) ? static_cast<int64_t>(std::llround(numVal)) : def;
+    }
+
+    int32_t asInt32(int32_t def = 0) const {
+        return (type == Type::Number) ? static_cast<int32_t>(std::llround(numVal)) : def;
+    }
+
+    bool asBool(bool def = false) const {
+        return (type == Type::Bool) ? boolVal : def;
+    }
+};
+
+class MiniJsonParser {
+public:
+    explicit MiniJsonParser(const std::string& src) : src_(src) {}
+
+    bool parse(std::shared_ptr<JsonValue>& out) {
+        skipWs();
+        if (!parseValue(out, 0)) return false;
+        skipWs();
+        return pos_ == src_.size();
+    }
+
+private:
+    const std::string& src_;
+    size_t pos_ = 0;
+
+    void skipWs() {
+        while (pos_ < src_.size() && std::isspace(static_cast<unsigned char>(src_[pos_]))) {
+            ++pos_;
+        }
+    }
+
+    bool parseValue(std::shared_ptr<JsonValue>& out, int depth) {
+        if (depth > 32) return false;
+        skipWs();
+        if (pos_ >= src_.size()) return false;
+        char c = src_[pos_];
+        if (c == '{') return parseObject(out, depth + 1);
+        if (c == '[') return parseArray(out, depth + 1);
+        if (c == '"') {
+            std::string s;
+            if (!parseString(s)) return false;
+            out = std::make_shared<JsonValue>();
+            out->type = JsonValue::Type::String;
+            out->strVal = std::move(s);
+            return true;
+        }
+        if (c == 't' && src_.compare(pos_, 4, "true") == 0) {
+            pos_ += 4;
+            out = std::make_shared<JsonValue>();
+            out->type = JsonValue::Type::Bool;
+            out->boolVal = true;
+            return true;
+        }
+        if (c == 'f' && src_.compare(pos_, 5, "false") == 0) {
+            pos_ += 5;
+            out = std::make_shared<JsonValue>();
+            out->type = JsonValue::Type::Bool;
+            out->boolVal = false;
+            return true;
+        }
+        if (c == 'n' && src_.compare(pos_, 4, "null") == 0) {
+            pos_ += 4;
+            out = std::make_shared<JsonValue>();
+            out->type = JsonValue::Type::Null;
+            return true;
+        }
+        if (c == '-' || std::isdigit(static_cast<unsigned char>(c))) {
+            return parseNumber(out);
+        }
+        return false;
+    }
+
+    bool parseString(std::string& out) {
+        if (pos_ >= src_.size() || src_[pos_] != '"') return false;
+        ++pos_;
+        out.clear();
+        while (pos_ < src_.size()) {
+            char c = src_[pos_++];
+            if (c == '"') return true;
+            if (c == '\\') {
+                if (pos_ >= src_.size()) return false;
+                char esc = src_[pos_++];
+                switch (esc) {
+                    case '"': out.push_back('"'); break;
+                    case '\\': out.push_back('\\'); break;
+                    case '/': out.push_back('/'); break;
+                    case 'b': out.push_back('\b'); break;
+                    case 'f': out.push_back('\f'); break;
+                    case 'n': out.push_back('\n'); break;
+                    case 'r': out.push_back('\r'); break;
+                    case 't': out.push_back('\t'); break;
+                    case 'u': {
+                        if (pos_ + 4 > src_.size()) return false;
+                        // Keep basic ASCII \u00xx escapes; replace higher code points as UTF-8.
+                        unsigned int cp = 0;
+                        for (int i = 0; i < 4; ++i) {
+                            char h = src_[pos_++];
+                            cp <<= 4;
+                            if (h >= '0' && h <= '9') cp |= static_cast<unsigned int>(h - '0');
+                            else if (h >= 'a' && h <= 'f') cp |= static_cast<unsigned int>(10 + h - 'a');
+                            else if (h >= 'A' && h <= 'F') cp |= static_cast<unsigned int>(10 + h - 'A');
+                            else return false;
+                        }
+                        if (cp <= 0x7F) {
+                            out.push_back(static_cast<char>(cp));
+                        } else if (cp <= 0x7FF) {
+                            out.push_back(static_cast<char>(0xC0 | ((cp >> 6) & 0x1F)));
+                            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                        } else {
+                            out.push_back(static_cast<char>(0xE0 | ((cp >> 12) & 0x0F)));
+                            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                        }
+                        break;
+                    }
+                    default: return false;
+                }
+            } else {
+                out.push_back(c);
+            }
+        }
+        return false;
+    }
+
+    bool parseNumber(std::shared_ptr<JsonValue>& out) {
+        const char* start = src_.c_str() + pos_;
+        char* end = nullptr;
+        double val = std::strtod(start, &end);
+        if (end == start || !std::isfinite(val)) return false;
+        pos_ = static_cast<size_t>(end - src_.c_str());
+        out = std::make_shared<JsonValue>();
+        out->type = JsonValue::Type::Number;
+        out->numVal = val;
+        return true;
+    }
+
+    bool parseArray(std::shared_ptr<JsonValue>& out, int depth) {
+        if (src_[pos_] != '[') return false;
+        ++pos_;
+        out = std::make_shared<JsonValue>();
+        out->type = JsonValue::Type::Array;
+        skipWs();
+        if (pos_ < src_.size() && src_[pos_] == ']') {
+            ++pos_;
+            return true;
+        }
+        while (pos_ < src_.size()) {
+            std::shared_ptr<JsonValue> elem;
+            if (!parseValue(elem, depth)) return false;
+            out->arrVal.push_back(std::move(elem));
+            skipWs();
+            if (pos_ >= src_.size()) return false;
+            if (src_[pos_] == ']') {
+                ++pos_;
+                return true;
+            }
+            if (src_[pos_] != ',') return false;
+            ++pos_;
+        }
+        return false;
+    }
+
+    bool parseObject(std::shared_ptr<JsonValue>& out, int depth) {
+        if (src_[pos_] != '{') return false;
+        ++pos_;
+        out = std::make_shared<JsonValue>();
+        out->type = JsonValue::Type::Object;
+        skipWs();
+        if (pos_ < src_.size() && src_[pos_] == '}') {
+            ++pos_;
+            return true;
+        }
+        while (pos_ < src_.size()) {
+            skipWs();
+            std::string key;
+            if (!parseString(key)) return false;
+            skipWs();
+            if (pos_ >= src_.size() || src_[pos_] != ':') return false;
+            ++pos_;
+            std::shared_ptr<JsonValue> val;
+            if (!parseValue(val, depth)) return false;
+            out->objVal[std::move(key)] = std::move(val);
+            skipWs();
+            if (pos_ >= src_.size()) return false;
+            if (src_[pos_] == '}') {
+                ++pos_;
+                return true;
+            }
+            if (src_[pos_] != ',') return false;
+            ++pos_;
+        }
+        return false;
+    }
+};
+
+}  // namespace
+
+ValidationResult validatePlan(const EditPlanSpec& plan, int32_t targetFps) {
+    if (plan.schemaVersion < 1) {
+        return {Status::InvalidPlan, "Unsupported schemaVersion"};
+    }
+    if (plan.canvas.width <= 0 || plan.canvas.height <= 0) {
+        return {Status::InvalidPlan, "Canvas dimensions must be positive"};
+    }
+    if ((plan.canvas.width % 2) != 0 || (plan.canvas.height % 2) != 0) {
+        return {Status::InvalidPlan, "Canvas dimensions must be even for YUV encoders"};
+    }
+    if (plan.clips.empty()) {
+        return {Status::InvalidPlan, "EditPlan must contain at least one clip"};
+    }
+    if (plan.audioSampleRate <= 0 || (plan.audioChannels != 1 && plan.audioChannels != 2)) {
+        return {Status::InvalidPlan, "Unsupported audio format"};
+    }
+
+    for (const auto& clip : plan.clips) {
+        if (clip.sourceId.empty()) {
+            return {Status::InvalidPlan, "Clip sourceId must not be empty"};
+        }
+        if (clip.srcStartUs < 0 || clip.srcEndUs <= clip.srcStartUs) {
+            return {Status::InvalidPlan, "Clip requires srcEndUs > srcStartUs >= 0"};
+        }
+        if (!std::isfinite(clip.speed) || clip.speed < kMinSpeed || clip.speed > kMaxSpeed) {
+            return {Status::InvalidPlan, "Clip speed outside [0.25, 4.0]"};
+        }
+        if (clip.volume < 0.0 || !std::isfinite(clip.volume)) {
+            return {Status::InvalidPlan, "Clip volume must be non-negative and finite"};
+        }
+        if (clip.fadeInUs < 0 || clip.fadeOutUs < 0) {
+            return {Status::InvalidPlan, "Clip fades must be non-negative"};
+        }
+        if (clip.hasCrop && !clip.crop.isValid()) {
+            return {Status::InvalidPlan, "Clip crop rect is invalid"};
+        }
+        if (clip.freezeHoldUs < 0) {
+            return {Status::InvalidPlan, "Clip freezeHoldUs must be non-negative"};
+        }
+        if (clip.transitionIn.durationUs < 0) {
+            return {Status::InvalidPlan, "Clip transition duration must be non-negative"};
+        }
+    }
+
+    for (const auto& ov : plan.overlays) {
+        if (ov.timelineEndUs < ov.timelineStartUs) {
+            return {Status::InvalidPlan, "Overlay end must be >= start"};
+        }
+        if (ov.opacity < 0.0 || ov.opacity > 1.0) {
+            return {Status::InvalidPlan, "Overlay opacity outside [0, 1]"};
+        }
+    }
+
+    const int64_t computedTotalUs = totalTimelineDurationUs(plan.clips);
+    if (computedTotalUs <= 0 || computedTotalUs > kMaxTimelineDurationUs) {
+        return {Status::InvalidPlan, "Timeline duration out of allowed range"};
+    }
+
+    if (plan.expectedDurationUs > 0) {
+        const int32_t fps = std::max(1, targetFps);
+        const int64_t oneFrameUs = 1'000'000LL / fps;
+        if (std::llabs(computedTotalUs - plan.expectedDurationUs) > oneFrameUs) {
+            return {Status::InvalidPlan, "expectedDurationUs mismatch exceeds one frame"};
+        }
+    }
+
+    return {Status::Ok, ""};
+}
+
+ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
+    out = EditPlanSpec{};
+    if (json.empty()) {
+        return {Status::InvalidPlan, "Empty plan JSON"};
+    }
+    MiniJsonParser parser(json);
+    std::shared_ptr<JsonValue> root;
+    if (!parser.parse(root) || !root || root->type != JsonValue::Type::Object) {
+        return {Status::InvalidPlan, "Malformed plan JSON object"};
+    }
+
+    if (auto* v = root->get("schemaVersion")) out.schemaVersion = v->asInt32(1);
+    if (auto* v = root->get("expectedDurationUs")) out.expectedDurationUs = v->asInt64(0);
+
+    if (auto* canvas = root->get("canvas"); canvas && canvas->type == JsonValue::Type::Object) {
+        if (auto* v = canvas->get("width")) out.canvas.width = v->asInt32(1280);
+        if (auto* v = canvas->get("height")) out.canvas.height = v->asInt32(720);
+        if (auto* v = canvas->get("fit")) out.canvas.fit = v->asString("CONTAIN");
+        if (auto* v = canvas->get("bgColorArgb")) {
+            out.canvas.bgColorArgb = static_cast<uint32_t>(v->asInt64(0xFF000000LL) & 0xFFFFFFFFLL);
+        }
+    }
+
+    if (auto* sources = root->get("sources"); sources && sources->type == JsonValue::Type::Array) {
+        for (const auto& s : sources->arrVal) {
+            if (!s || s->type != JsonValue::Type::Object) continue;
+            SourceSpec spec;
+            if (auto* v = s->get("id")) spec.id = v->asString();
+            if (auto* v = s->get("uriString")) spec.uriString = v->asString();
+            if (auto* v = s->get("fd")) spec.fd = v->asInt32(-1);
+            if (auto* v = s->get("mimeType")) spec.mimeType = v->asString("video/mp4");
+            if (auto* v = s->get("durationUs")) spec.durationUs = v->asInt64(0);
+            if (auto* v = s->get("isHdr")) spec.isHdr = v->asBool(false);
+            out.sources.push_back(std::move(spec));
+        }
+    }
+
+    if (auto* clips = root->get("clips"); clips && clips->type == JsonValue::Type::Array) {
+        for (const auto& c : clips->arrVal) {
+            if (!c || c->type != JsonValue::Type::Object) continue;
+            ClipSpec spec;
+            if (auto* v = c->get("id")) spec.id = v->asString();
+            if (auto* v = c->get("sourceId")) spec.sourceId = v->asString();
+            if (auto* v = c->get("srcStartUs")) spec.srcStartUs = v->asInt64(0);
+            if (auto* v = c->get("srcEndUs")) spec.srcEndUs = v->asInt64(0);
+            if (auto* v = c->get("speed")) spec.speed = v->asDouble(1.0);
+            if (auto* v = c->get("volume")) spec.volume = v->asDouble(1.0);
+            if (auto* v = c->get("muted")) spec.muted = v->asBool(false);
+            if (auto* v = c->get("fadeInUs")) spec.fadeInUs = v->asInt64(0);
+            if (auto* v = c->get("fadeOutUs")) spec.fadeOutUs = v->asInt64(0);
+            if (auto* v = c->get("rotationDeg")) spec.rotationDeg = v->asInt32(0);
+            if (auto* v = c->get("flipH")) spec.flipH = v->asBool(false);
+            if (auto* v = c->get("flipV")) spec.flipV = v->asBool(false);
+            if (auto* v = c->get("freezeAtSrcUs"); v && v->type == JsonValue::Type::Number) {
+                spec.freezeAtSrcUs = v->asInt64(-1);
+            }
+            if (auto* v = c->get("freezeHoldUs")) spec.freezeHoldUs = v->asInt64(0);
+            if (auto* crop = c->get("crop"); crop && crop->type == JsonValue::Type::Object) {
+                spec.hasCrop = true;
+                if (auto* v = crop->get("left")) spec.crop.left = v->asDouble(0.0);
+                if (auto* v = crop->get("top")) spec.crop.top = v->asDouble(0.0);
+                if (auto* v = crop->get("right")) spec.crop.right = v->asDouble(1.0);
+                if (auto* v = crop->get("bottom")) spec.crop.bottom = v->asDouble(1.0);
+            }
+            if (auto* flt = c->get("filter"); flt && flt->type == JsonValue::Type::Object) {
+                if (auto* v = flt->get("preset")) spec.filter.preset = v->asString("NONE");
+                if (auto* v = flt->get("brightness")) spec.filter.brightness = v->asDouble(0.0);
+                if (auto* v = flt->get("contrast")) spec.filter.contrast = v->asDouble(1.0);
+                if (auto* v = flt->get("saturation")) spec.filter.saturation = v->asDouble(1.0);
+            }
+            if (auto* tr = c->get("transitionIn"); tr && tr->type == JsonValue::Type::Object) {
+                if (auto* v = tr->get("kind")) spec.transitionIn.kind = v->asString("NONE");
+                if (auto* v = tr->get("durationUs")) spec.transitionIn.durationUs = v->asInt64(0);
+            }
+            out.clips.push_back(std::move(spec));
+        }
+    } else {
+        return {Status::InvalidPlan, "Plan JSON missing clips array"};
+    }
+
+    if (auto* overlays = root->get("overlays"); overlays && overlays->type == JsonValue::Type::Array) {
+        for (const auto& ov : overlays->arrVal) {
+            if (!ov || ov->type != JsonValue::Type::Object) continue;
+            OverlaySpec spec;
+            if (auto* v = ov->get("id")) spec.id = v->asString();
+            if (auto* v = ov->get("kind")) spec.kind = v->asString("TEXT");
+            if (auto* v = ov->get("content")) spec.content = v->asString();
+            if (auto* v = ov->get("bitmapPath")) spec.bitmapPath = v->asString();
+            if (auto* v = ov->get("bitmapWidth")) spec.bitmapWidth = v->asInt32(0);
+            if (auto* v = ov->get("bitmapHeight")) spec.bitmapHeight = v->asInt32(0);
+            if (auto* v = ov->get("timelineStartUs")) spec.timelineStartUs = v->asInt64(0);
+            if (auto* v = ov->get("timelineEndUs")) spec.timelineEndUs = v->asInt64(0);
+            if (auto* v = ov->get("centerX")) spec.centerX = v->asDouble(0.5);
+            if (auto* v = ov->get("centerY")) spec.centerY = v->asDouble(0.85);
+            if (auto* v = ov->get("scale")) spec.scale = v->asDouble(1.0);
+            if (auto* v = ov->get("rotationDeg")) spec.rotationDeg = v->asDouble(0.0);
+            if (auto* v = ov->get("opacity")) spec.opacity = v->asDouble(1.0);
+            out.overlays.push_back(std::move(spec));
+        }
+    }
+
+    if (auto* music = root->get("musicTracks"); music && music->type == JsonValue::Type::Array) {
+        for (const auto& m : music->arrVal) {
+            if (!m || m->type != JsonValue::Type::Object) continue;
+            MusicTrackSpec spec;
+            if (auto* v = m->get("id")) spec.id = v->asString();
+            if (auto* v = m->get("uriString")) spec.uriString = v->asString();
+            if (auto* v = m->get("fd")) spec.fd = v->asInt32(-1);
+            if (auto* v = m->get("startUs")) spec.startUs = v->asInt64(0);
+            if (auto* v = m->get("durationUs")) spec.durationUs = v->asInt64(0);
+            if (auto* v = m->get("volume")) spec.volume = v->asDouble(0.6);
+            if (auto* v = m->get("fadeInUs")) spec.fadeInUs = v->asInt64(0);
+            if (auto* v = m->get("fadeOutUs")) spec.fadeOutUs = v->asInt64(0);
+            out.musicTracks.push_back(std::move(spec));
+        }
+    }
+
+    if (auto* audio = root->get("audio"); audio && audio->type == JsonValue::Type::Object) {
+        if (auto* v = audio->get("sampleRate")) out.audioSampleRate = v->asInt32(48000);
+        if (auto* v = audio->get("channels")) out.audioChannels = v->asInt32(2);
+        if (auto* v = audio->get("outputWavPath")) out.audioOutputWavPath = v->asString();
+        if (auto* v = audio->get("dubWavPath")) out.dubWavPath = v->asString();
+    }
+
+    if (auto* video = root->get("video"); video && video->type == JsonValue::Type::Object) {
+        if (auto* v = video->get("outputMp4Path")) out.video.outputMp4Path = v->asString();
+        if (auto* v = video->get("fps")) out.video.fps = v->asInt32(30);
+        if (auto* v = video->get("bitrateBps")) out.video.bitrateBps = v->asInt32(6'000'000);
+        if (auto* v = video->get("codec")) out.video.codec = v->asString("H264");
+        if (auto* v = video->get("codecName")) out.video.codecName = v->asString();
+        if (auto* v = video->get("mode")) out.video.mode = v->asString("AUTO");
+        if (auto* v = video->get("burnInSubtitles")) out.video.burnInSubtitles = v->asBool(false);
+        if (auto* v = video->get("audioWavOverridePath")) out.video.audioWavOverridePath = v->asString();
+    }
+
+    return validatePlan(out, out.video.fps);
+}
+
+ValidationResult validatePlanJson(const std::string& json) {
+    EditPlanSpec parsed;
+    return parseEditPlanJson(json, parsed);
+}
+
+}  // namespace nexo::edit

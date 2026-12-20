@@ -63,6 +63,13 @@
     <string name="settings_src_ja">Tiếng Nhật</string>
     <string name="settings_src_ko">Tiếng Hàn</string>
     <string name="settings_src_th">Tiếng Thái</string>
+    <string name="settings_lang_compat_asr_ok">ASR ✓</string>
+    <string name="settings_lang_compat_asr_wait">ASR (chưa có gói)</string>
+    <string name="settings_lang_compat_ocr_ok">OCR ✓</string>
+    <string name="settings_lang_compat_ocr_none">OCR —</string>
+    <string name="settings_lang_compat_summary">%1$s · Dịch ✓ · %2$s</string>
+    <string name="settings_lang_compat_yue_note">Tiếng Quảng Đông dùng tốt nhất với dịch Online hoặc HY-MT offline (Qwen 0.5B chưa tối ưu).</string>
+    <string name="settings_lang_compat_th_note">Tiếng Thái đang chờ gói ASR đa ngôn ngữ bổ sung.</string>
 
     <string name="settings_models_title">Quản lý mô hình AI (Offline &amp; Online)</string>
     <string name="settings_models_ready">Đã sẵn sàng đầy đủ (VAD, ASR, LLM, TTS)</string>

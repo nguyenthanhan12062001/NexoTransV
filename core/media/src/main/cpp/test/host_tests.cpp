@@ -1,0 +1,220 @@
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "dsp/gain_fade.h"
+#include "dsp/mixer.h"
+#include "dsp/peaks.h"
+#include "dsp/resampler.h"
+#include "dsp/wav_io.h"
+#include "dsp/wsola.h"
+#include "nexo_edit/edit_plan.h"
+#include "plan/timeline_math.h"
+
+namespace {
+
+void testTimelineMath() {
+    nexo::edit::ClipSpec c1;
+    c1.id = "c1";
+    c1.sourceId = "main";
+    c1.srcStartUs = 1'000'000;
+    c1.srcEndUs = 5'000'000;
+    c1.speed = 2.0;
+
+    nexo::edit::ClipSpec c2;
+    c2.id = "c2";
+    c2.sourceId = "main";
+    c2.srcStartUs = 0;
+    c2.srcEndUs = 2'000'000;
+    c2.speed = 0.5;
+
+    assert(nexo::edit::clipTimelineDurationUs(c1) == 2'000'000);
+    assert(nexo::edit::clipTimelineDurationUs(c2) == 4'000'000);
+
+    std::vector<nexo::edit::ClipSpec> clips = {c1, c2};
+    auto offsets = nexo::edit::clipStartOffsetsUs(clips);
+    assert(offsets.size() == 2);
+    assert(offsets[0] == 0);
+    assert(offsets[1] == 2'000'000);
+    assert(nexo::edit::totalTimelineDurationUs(clips) == 6'000'000);
+}
+
+void testValidatePlan() {
+    nexo::edit::EditPlanSpec plan;
+    plan.canvas.width = 1280;
+    plan.canvas.height = 720;
+
+    nexo::edit::ClipSpec clip;
+    clip.id = "c1";
+    clip.sourceId = "main";
+    clip.srcStartUs = 0;
+    clip.srcEndUs = 2'000'000;
+    clip.speed = 1.0;
+    clip.filter.preset = "WARM";
+    clip.transitionIn.kind = "CROSSFADE";
+    clip.transitionIn.durationUs = 400'000;
+    plan.clips.push_back(clip);
+    plan.expectedDurationUs = 2'000'000;
+
+    auto ok = nexo::edit::validatePlan(plan, 30);
+    assert(ok.status == nexo::edit::Status::Ok);
+
+    plan.canvas.width = 1279;  // odd width must fail
+    auto odd = nexo::edit::validatePlan(plan, 30);
+    assert(odd.status == nexo::edit::Status::InvalidPlan);
+
+    plan.canvas.width = 1280;
+    plan.expectedDurationUs = 2'500'000;  // > 1 frame mismatch
+    auto mismatch = nexo::edit::validatePlan(plan, 30);
+    assert(mismatch.status == nexo::edit::Status::InvalidPlan);
+}
+
+void testParseEditPlanJson() {
+    const std::string json = R"({
+        "schemaVersion": 1,
+        "canvas": {"width": 720, "height": 1280, "fit": "CONTAIN", "bgColorArgb": 4278190080},
+        "sources": [{"id": "main", "uriString": "content://x", "durationUs": 4000000}],
+        "clips": [{
+            "id": "c1", "sourceId": "main", "srcStartUs": 0, "srcEndUs": 4000000,
+            "speed": 2.0, "volume": 1.0,
+            "filter": {"preset": "CINEMA", "brightness": 0.1, "contrast": 1.1, "saturation": 0.9},
+            "transitionIn": {"kind": "CROSSFADE", "durationUs": 500000}
+        }],
+        "overlays": [{"id": "t1", "kind": "TEXT", "content": "Xin chao", "timelineStartUs": 100000, "timelineEndUs": 1000000, "opacity": 0.9}],
+        "expectedDurationUs": 2000000,
+        "audio": {"sampleRate": 48000, "channels": 2},
+        "video": {"fps": 30, "codec": "H264", "burnInSubtitles": true}
+    })";
+    nexo::edit::EditPlanSpec parsed;
+    auto res = nexo::edit::parseEditPlanJson(json, parsed);
+    assert(res.status == nexo::edit::Status::Ok);
+    assert(parsed.canvas.width == 720 && parsed.canvas.height == 1280);
+    assert(parsed.clips.size() == 1);
+    assert(parsed.clips[0].filter.preset == "CINEMA");
+    assert(parsed.clips[0].transitionIn.kind == "CROSSFADE");
+    assert(parsed.overlays.size() == 1);
+    assert(parsed.video.burnInSubtitles);
+}
+
+void testGainAndFades() {
+    std::vector<float> buf(4800 * 2, 1.0f);  // 100 ms stereo at 48kHz
+    nexo::edit::applyGainAndFades(buf, 2, 48000, 0.5f, false, 10'000, 10'000);
+    assert(std::fabs(buf[0]) < 1e-4f);
+    assert(std::fabs(buf[buf.size() / 2] - 0.5f) < 1e-3f);
+    assert(std::fabs(buf.back()) < 1e-4f);
+
+    nexo::edit::applyGainAndFades(buf, 2, 48000, 1.0f, true, 0, 0);
+    assert(buf[buf.size() / 2] == 0.0f);
+}
+
+void testResamplerAndPeaks() {
+    constexpr int32_t sr = 48000;
+    std::vector<float> src(sr, 0.0f);  // 1 s mono
+    for (int i = 0; i < sr; ++i) {
+        src[static_cast<size_t>(i)] =
+            std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / static_cast<float>(sr));
+    }
+    auto down = nexo::edit::resampleLinear(src, 1, 48000, 16000);
+    assert(down.size() >= 15990 && down.size() <= 16010);
+
+    auto peaks = nexo::edit::computePeaks(src, 1, 160);
+    assert(peaks.size() == 160);
+    assert(peaks[10] > 0.9f && peaks[10] <= 1.0f);
+}
+
+void testWsola() {
+    constexpr int32_t sr = 16000;
+    std::vector<float> src(sr, 0.0f);  // 1 s mono
+    for (int i = 0; i < sr; ++i) {
+        src[static_cast<size_t>(i)] =
+            0.5f * std::sin(2.0f * 3.14159265f * 220.0f * static_cast<float>(i) /
+                            static_cast<float>(sr));
+    }
+    auto fast = nexo::edit::timeStretchWsola(src, 1, sr, 2.0);
+    assert(fast.size() >= 7900 && fast.size() <= 8100);
+
+    auto slow = nexo::edit::timeStretchWsola(src, 1, sr, 0.5);
+    assert(slow.size() >= 31900 && slow.size() <= 32100);
+}
+
+void testWavRoundTrip() {
+    nexo::edit::WavData out;
+    out.sampleRate = 16000;
+    out.channels = 1;
+    out.samples = {0.0f, 0.25f, -0.25f, 0.5f, -0.5f};
+
+    const std::string path = "nexo_edit_host_test.wav";
+    assert(nexo::edit::writeWav16(path, out));
+
+    nexo::edit::WavData in;
+    assert(nexo::edit::readWav16(path, in));
+    assert(in.sampleRate == 16000);
+    assert(in.channels == 1);
+    assert(in.samples.size() == out.samples.size());
+    for (size_t i = 0; i < out.samples.size(); ++i) {
+        assert(std::fabs(in.samples[i] - out.samples[i]) < 1e-3f);
+    }
+    std::remove(path.c_str());
+}
+
+void testMixerParity() {
+    constexpr int32_t sr = 16000;
+    const std::string basePath = "nexo_mix_base.wav";
+    const std::string dubPath = "nexo_mix_dub.wav";
+    const std::string vocPath = "nexo_mix_voc.wav";
+    const std::string outPath = "nexo_mix_out.wav";
+
+    nexo::edit::WavData base{sr, 2, std::vector<float>(sr * 2, 0.4f)};  // 1s stereo DC 0.4
+    nexo::edit::WavData dub{sr, 1, std::vector<float>(sr / 2, 0.2f)};   // 0.5s mono DC 0.2
+    nexo::edit::WavData voc{sr, 1, std::vector<float>(sr, 0.1f)};       // 1s mono DC 0.1
+    assert(nexo::edit::writeWav16(basePath, base));
+    assert(nexo::edit::writeWav16(dubPath, dub));
+    assert(nexo::edit::writeWav16(vocPath, voc));
+
+    nexo::edit::MixOptions opts;
+    opts.originalVolume = 0.5f;
+    opts.autoDucking = true;
+    opts.vocalsStemWavPath = vocPath;
+    opts.vocalsStemVolume = 0.5f;
+    opts.stereoOutput = true;
+
+    std::string err;
+    auto st = nexo::edit::mixDubbedTrackWav(
+        basePath,
+        {{dubPath, 200, 500, 1.0f}},
+        opts,
+        outPath,
+        err);
+    assert(st == nexo::edit::Status::Ok);
+
+    nexo::edit::WavData mixed;
+    assert(nexo::edit::readWav16(outPath, mixed));
+    assert(mixed.channels == 2);
+    assert(mixed.samples.size() == base.samples.size());
+    // Outside dub (t = 50ms): 0.4*0.5 + 0.1*0.5 = 0.25
+    assert(std::fabs(mixed.samples[800 * 2] - 0.25f) < 2e-3f);
+    // Mid dub (t = 450ms): ducked orig 0.4*0.5*0.25 + voc 0.05 + dub 0.2 = 0.30
+    assert(std::fabs(mixed.samples[7200 * 2] - 0.30f) < 2e-3f);
+
+    std::remove(basePath.c_str());
+    std::remove(dubPath.c_str());
+    std::remove(vocPath.c_str());
+    std::remove(outPath.c_str());
+}
+
+}  // namespace
+
+int main() {
+    testTimelineMath();
+    testValidatePlan();
+    testParseEditPlanJson();
+    testGainAndFades();
+    testResamplerAndPeaks();
+    testWsola();
+    testWavRoundTrip();
+    testMixerParity();
+    std::printf("nexo_edit_host_tests: ALL PASSED\n");
+    return 0;
+}

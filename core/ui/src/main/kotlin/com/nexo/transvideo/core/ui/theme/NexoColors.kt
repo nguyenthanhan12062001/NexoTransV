@@ -108,6 +108,7 @@ data class NexoExtendedColors(
     val subtitleOverlayFg: Color,
     val reviewDot: Color,
     val progressTrack: Color,
+    val videoClipFill: Color,
 ) {
     fun accentGradientBrush(): Brush =
         Brush.linearGradient(colors = listOf(primaryFill, accentGradientEnd))
@@ -137,6 +138,7 @@ val NexoDarkExtendedColors = NexoExtendedColors(
     subtitleOverlayFg = Color.White,
     reviewDot = Color.White,
     progressTrack = NexoDarkSurfaceHighest,
+    videoClipFill = Color(0xFF8EA0C8),
 )
 
 val NexoLightExtendedColors = NexoExtendedColors(
@@ -163,6 +165,7 @@ val NexoLightExtendedColors = NexoExtendedColors(
     subtitleOverlayFg = Color.White,
     reviewDot = Color.White,
     progressTrack = NexoLightSurfaceHighest,
+    videoClipFill = Color(0xFF475B8A),
 )
 
 val NexoDarkColorScheme: ColorScheme = darkColorScheme(

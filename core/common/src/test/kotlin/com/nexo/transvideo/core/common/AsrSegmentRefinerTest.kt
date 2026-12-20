@@ -1,5 +1,6 @@
 package com.nexo.transvideo.core.common
 
+import com.nexo.transvideo.core.model.SourceLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,5 +45,25 @@ class AsrSegmentRefinerTest {
         assertEquals(2, refined.size)
         assertEquals("你好朋友", refined[0].text)
         assertEquals("我先走了", refined[1].text)
+    }
+
+    @Test
+    fun `does not split moderate English sentence at CJK threshold`() {
+        val text = "We should check the timing carefully before starting the final dubbing export."
+        val cues = listOf(TimedSpeechCue(0L, 4_500L, text))
+        val refined = AsrSegmentRefiner.refine(cues, sourceLanguage = SourceLanguage.ENGLISH)
+        assertEquals(1, refined.size)
+        assertEquals(text, refined[0].text)
+    }
+
+    @Test
+    fun `merges adjacent Japanese kana fragments without inserting space`() {
+        val cues = listOf(
+            TimedSpeechCue(0L, 1_200L, "こんにちは"),
+            TimedSpeechCue(1_400L, 2_500L, "ありがとう。"),
+        )
+        val refined = AsrSegmentRefiner.refine(cues, sourceLanguage = SourceLanguage.JAPANESE)
+        assertEquals(1, refined.size)
+        assertEquals("こんにちはありがとう。", refined[0].text)
     }
 }

@@ -63,6 +63,13 @@
     <string name="settings_src_ja">Japanese</string>
     <string name="settings_src_ko">Korean</string>
     <string name="settings_src_th">Thai</string>
+    <string name="settings_lang_compat_asr_ok">ASR ✓</string>
+    <string name="settings_lang_compat_asr_wait">ASR (pack pending)</string>
+    <string name="settings_lang_compat_ocr_ok">OCR ✓</string>
+    <string name="settings_lang_compat_ocr_none">OCR —</string>
+    <string name="settings_lang_compat_summary">%1$s · Translate ✓ · %2$s</string>
+    <string name="settings_lang_compat_yue_note">Cantonese works best with Online translation or offline HY-MT (Qwen 0.5B is not tuned for it).</string>
+    <string name="settings_lang_compat_th_note">Thai is awaiting an additional multilingual ASR pack.</string>
 
     <string name="settings_models_title">AI Models (Offline &amp; Online)</string>
     <string name="settings_models_ready">All core models ready (VAD, ASR, LLM, TTS)</string>

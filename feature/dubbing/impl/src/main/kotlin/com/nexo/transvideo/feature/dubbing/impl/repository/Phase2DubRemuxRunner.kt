@@ -1,0 +1,474 @@
+package com.nexo.transvideo.feature.dubbing.impl.repository
+
+import com.nexo.transvideo.core.common.AnchorTimeAligner
+import com.nexo.transvideo.core.common.DispatcherProvider
+import com.nexo.transvideo.core.common.SrtExporter
+import com.nexo.transvideo.core.common.TimelineMapper
+import com.nexo.transvideo.core.media.AudioTimelinePlacement
+import com.nexo.transvideo.core.media.MediaProcessor
+import com.nexo.transvideo.core.media.WavFileUtil
+import com.nexo.transvideo.core.media.edit.OverlayBitmapRasterizer
+import com.nexo.transvideo.core.media.edit.VideoEditGateway
+import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.PipelinePhase
+import com.nexo.transvideo.core.model.PipelineProgress
+import com.nexo.transvideo.core.model.ProgressLogItem
+import com.nexo.transvideo.core.model.ProjectStage
+import com.nexo.transvideo.core.model.VocalMixMode
+import com.nexo.transvideo.core.model.TtsEngineKind
+import com.nexo.transvideo.core.speech.HardwareProbeGateway
+import com.nexo.transvideo.core.speech.TtsEngine
+import com.nexo.transvideo.core.speech.TtsSynthesisResult
+import com.nexo.transvideo.core.speech.TtsSynthesizeRequest
+import com.nexo.transvideo.feature.dubbing.api.PipelineLifecycleNotifier
+import com.nexo.transvideo.feature.dubbing.impl.JsonProjectStorage
+import com.nexo.transvideo.feature.models.api.ModelCatalogRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+import kotlin.math.abs
+
+internal class Phase2DubRemuxRunner(
+    private val storage: JsonProjectStorage,
+    private val mediaProcessor: MediaProcessor,
+    private val ttsEngine: TtsEngine,
+    private val hardwareProbe: HardwareProbeGateway,
+    private val modelCatalog: ModelCatalogRepository,
+    private val dispatchers: DispatcherProvider,
+    private val pipelineNotifier: PipelineLifecycleNotifier,
+    private val state: DubbingStateCoordinator,
+    private val voiceDict: DubbingVoiceDictManager,
+    private val overflowRewriter: Phase2OverflowRewriter,
+    private val videoEditGateway: VideoEditGateway? = null,
+) {
+    suspend fun execute(projectId: String): Result<DubbingProject> =
+        withContext(dispatchers.io) {
+            state.clearCancelled(projectId)
+            val initial = state.findProject(projectId)
+                ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+            val ttsPaths = modelCatalog.resolveTtsModels(
+                initial.audioConfig.ttsEngineKind,
+                initial.audioConfig.ttsPackId,
+            ).getOrElse { err ->
+                pipelineNotifier.onPipelineFailed(projectId, initial.title, err.message ?: "Thiếu model TTS Tiếng Việt.")
+                return@withContext Result.failure(err)
+            }
+            val hw = hardwareProbe.probe().getOrNull()
+            val threads = hw?.recommendedThreads ?: 4
+            val useGpu = (hw?.gpuSupported == true) && initial.audioConfig.useGpuIfAvailable
+
+            val prepared = state.promoteImportedToPrimary(initial)
+            var current = prepared.copy(
+                stage = ProjectStage.DUBBING,
+                lastError = null,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
+            state.upsertProject(current)
+            pipelineNotifier.onPipelineStarted(projectId, current.title, "Đang lồng tiếng & xuất MP4")
+            try {
+                val workDir = storage.projectDir(projectId)
+                val origMixWav = File(workDir, "audio/original_mix.wav")
+                if (!origMixWav.exists()) {
+                    val extracted = mediaProcessor.extractAudio(
+                        current.resolveSourceUri() ?: current.sourceUriString,
+                        File(workDir, "audio").absolutePath,
+                    ).getOrElse { return@withContext state.failOrCancel(projectId, current, it) }
+                    storage.saveWaveform(projectId, extracted.waveformPeaks)
+                }
+
+                val ttsDir = File(workDir, "tts").apply { mkdirs() }
+                val updatedSegments = current.segments.toMutableList()
+                val phase2StartedAtMs = System.currentTimeMillis()
+                val phase2Logs = ArrayDeque<ProgressLogItem>()
+                fun pushPhase2Log(item: ProgressLogItem) {
+                    phase2Logs.addFirst(item)
+                    while (phase2Logs.size > 6) phase2Logs.removeLast()
+                }
+
+                // Optional concise LLM pass for OVERFLOW segments before TTS synthesis.
+                overflowRewriter.rewriteIfNeeded(
+                    current = current,
+                    updatedSegments = updatedSegments,
+                    threads = threads,
+                    useGpu = useGpu,
+                    phase2StartedAtMs = phase2StartedAtMs,
+                    pushLog = ::pushPhase2Log,
+                    recentLogs = { phase2Logs.toList() },
+                )
+
+                val speakerProfileMap = current.speakerProfiles.associateBy { it.speakerLabel }
+                val activeSegments = updatedSegments.filter { !it.isMuted && it.translatedText.isNotBlank() }
+                val placements = ArrayList<AudioTimelinePlacement>(activeSegments.size)
+                val calibrationSamplesByVoice = HashMap<String, MutableList<Pair<String, Long>>>()
+                val calibratedRateByVoice = HashMap<String, Double>()
+                var lastPlacedEndMs: Long? = null
+
+                val dictRules = voiceDict.pronunciationDict.value
+                val dictHash = DubbingTtsPreviewManager.hashPronunciationDict(dictRules)
+
+                activeSegments.forEachIndexed { activeIdx, seg ->
+                    if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
+                    val nextStart = activeSegments.getOrNull(activeIdx + 1)?.startMs
+                    val speakerProfile = speakerProfileMap[seg.speakerLabel]?.takeIf { it.hasExplicitVoiceOverride() }
+                    val segEngineKind = speakerProfile?.ttsEngineKind ?: current.audioConfig.ttsEngineKind
+                    val segPackId = speakerProfile?.ttsPackId?.takeIf { it.isNotBlank() } ?: current.audioConfig.ttsPackId
+                    val segTtsPaths = if (
+                        speakerProfile?.ttsPackId?.takeIf { it.isNotBlank() } != null && speakerProfile.ttsPackId != current.audioConfig.ttsPackId ||
+                        speakerProfile?.ttsEngineKind != null && speakerProfile.ttsEngineKind != current.audioConfig.ttsEngineKind
+                    ) {
+                        modelCatalog.resolveTtsModels(segEngineKind, segPackId).getOrNull() ?: ttsPaths
+                    } else {
+                        ttsPaths
+                    }
+                    val effectiveSpeakerId = speakerProfile?.speakerId ?: current.audioConfig.speakerId
+                    val effectiveVoiceKey = (speakerProfile?.voiceKey?.takeIf { it.isNotBlank() } ?: current.audioConfig.voiceKey).orEmpty()
+                    val effectiveReferenceAudio = speakerProfile?.referenceAudioPath.orEmpty()
+                    val voiceRateKey = "${segTtsPaths.engineKind.name}:${segPackId.orEmpty()}:$effectiveSpeakerId:$effectiveVoiceKey:$effectiveReferenceAudio"
+                    val voiceMsPerSyllable = calibratedRateByVoice[voiceRateKey] ?: AnchorTimeAligner.MS_PER_SYLLABLE_NORMAL
+
+                    state.updateProgress(
+                        projectId,
+                        PipelineProgress(
+                            phase = PipelinePhase.TTS_SYNTHESIS,
+                            completedItems = activeIdx,
+                            totalItems = activeSegments.size,
+                            fraction = activeIdx.toFloat() / activeSegments.size.coerceAtLeast(1),
+                            backendLabel = segTtsPaths.engineKind.displayName,
+                            message = "Đang tổng hợp giọng Việt ${activeIdx + 1}/${activeSegments.size}...",
+                            currentSourceSnippet = "#${seg.index + 1} • ${seg.speakerLabel} (${seg.sourceText})",
+                            currentTargetSnippet = seg.translatedText,
+                            recentLogs = phase2Logs.toList(),
+                            startedAtEpochMs = phase2StartedAtMs,
+                        ),
+                    )
+
+                    val prelimEval = AnchorTimeAligner.evaluateSegment(
+                        segment = seg,
+                        nextActiveSegmentStartMs = nextStart,
+                        maxSpeedCap = current.audioConfig.maxSpeedCap,
+                        totalVideoDurationMs = current.durationMs,
+                        msPerSyllable = voiceMsPerSyllable,
+                    )
+                    val normalizedTtsText = DubbingTtsPreviewManager.prepareTextForTts(
+                        seg.translatedText,
+                        segTtsPaths.engineKind,
+                        dictRules,
+                    )
+                    val tuning = current.audioConfig.voiceTuning
+                    val nativeSpeed = if (segTtsPaths.engineKind == TtsEngineKind.PIPER) {
+                        (prelimEval.recommendedSpeed * tuning.speed).coerceIn(0.5f, maxOf(current.audioConfig.maxSpeedCap, tuning.speed))
+                    } else {
+                        tuning.speed.coerceIn(0.5f, 2.0f)
+                    }
+                    val cacheKey = DubbingTtsPreviewManager.buildTtsCacheKey(
+                        text = normalizedTtsText,
+                        speakerId = effectiveSpeakerId,
+                        engineKind = segTtsPaths.engineKind,
+                        nativeSpeed = nativeSpeed,
+                        referenceAudioPath = effectiveReferenceAudio,
+                        packId = segPackId.orEmpty(),
+                        voiceKey = effectiveVoiceKey,
+                        dictHash = dictHash,
+                        tuning = tuning,
+                    )
+                    val cachedWav = File(ttsDir, "seg_cache_${cacheKey}.wav")
+                    val cachedDurationMs = if (cachedWav.exists() && cachedWav.length() > 44L) {
+                        runCatching { WavFileUtil.readHeader(cachedWav).durationMs }.getOrNull()?.takeIf { it > 0L }
+                    } else null
+
+                    val ttsResult = if (cachedDurationMs != null) {
+                        TtsSynthesisResult(
+                            wavPath = cachedWav.absolutePath,
+                            sampleRate = WavFileUtil.readHeader(cachedWav).sampleRate,
+                            durationMs = cachedDurationMs,
+                            activeBackend = "${segTtsPaths.engineKind.displayName} (Cache)",
+                        )
+                    } else {
+                        ttsEngine.synthesizeToWave(
+                            TtsSynthesizeRequest(
+                                modelPaths = segTtsPaths,
+                                text = normalizedTtsText,
+                                outputWavPath = cachedWav.absolutePath,
+                                speed = nativeSpeed,
+                                noiseScale = tuning.noiseScale,
+                                noiseScaleW = tuning.noiseScaleW,
+                                pitchSemitones = tuning.pitchSemitones,
+                                temperature = tuning.temperature,
+                                topK = tuning.topK,
+                                topP = tuning.topP,
+                                repetitionPenalty = tuning.repetitionPenalty,
+                                useRefCodes = tuning.useRefCodes,
+                                nanoSteps = tuning.nanoSteps,
+                                nanoCfg = tuning.nanoCfg,
+                                nanoSway = tuning.nanoSway,
+                                speakerId = effectiveSpeakerId,
+                                voiceKey = effectiveVoiceKey,
+                                referenceAudioPath = effectiveReferenceAudio,
+                                cloningDir = voiceDict.nanoCloningDir.absolutePath,
+                                numThreads = threads,
+                                useGpu = useGpu,
+                            )
+                        ).getOrElse { err ->
+                            return@withContext state.failOrCancel(projectId, current, err)
+                        }
+                    }
+
+                    // Calibrate actual speaking rate per TTS voice normalized to 1.0x speed.
+                    val normalizedNormalSpeedMs = (ttsResult.durationMs * nativeSpeed).toLong()
+                    val voiceSamples = calibrationSamplesByVoice.getOrPut(voiceRateKey) { ArrayList() }
+                    voiceSamples.add(normalizedTtsText to normalizedNormalSpeedMs)
+                    calibratedRateByVoice[voiceRateKey] = AnchorTimeAligner.computeCalibratedMsPerSyllable(voiceSamples)
+
+                    // Avoid double speed-up for Piper: nativeSpeed already incorporates speedOverride.
+                    val postTtsSpeedOverride = if (segTtsPaths.engineKind == TtsEngineKind.PIPER) null else seg.speedOverride
+                    val placement = AnchorTimeAligner.planFinalPlacement(
+                        segmentStartMs = seg.startMs,
+                        segmentEndMs = seg.endMs,
+                        nextActiveSegmentStartMs = nextStart,
+                        synthesizedAudioMs = ttsResult.durationMs,
+                        speedOverride = postTtsSpeedOverride,
+                        maxSpeedCap = current.audioConfig.maxSpeedCap,
+                        totalVideoDurationMs = current.durationMs,
+                        prevActiveSegmentEndMs = lastPlacedEndMs,
+                    )
+
+                    val finalClipPath = if (abs(placement.timeStretchSpeed - 1.0f) > 0.03f) {
+                        val stretchedFile = File(ttsDir, "seg_${seg.index}_${cacheKey}_aligned.wav")
+                        mediaProcessor.timeStretchWav(
+                            inputWavPath = ttsResult.wavPath,
+                            outputWavPath = stretchedFile.absolutePath,
+                            speed = placement.timeStretchSpeed,
+                        ).getOrElse { err ->
+                            return@withContext state.failOrCancel(projectId, current, err)
+                        }
+                    } else {
+                        ttsResult.wavPath
+                    }
+
+                    placements.add(
+                        AudioTimelinePlacement(
+                            wavPath = finalClipPath,
+                            startMs = placement.anchorStartMs,
+                            maxDurationMs = placement.maxOutputDurationMs,
+                            dubVolume = current.audioConfig.dubVolume,
+                        )
+                    )
+                    val effectiveClipMs = (ttsResult.durationMs / placement.timeStretchSpeed.coerceAtLeast(1.0f)).toLong()
+                        .coerceAtMost(placement.maxOutputDurationMs)
+                    lastPlacedEndMs = placement.anchorStartMs + effectiveClipMs
+
+                    val origIdx = updatedSegments.indexOfFirst { it.id == seg.id }
+                    if (origIdx >= 0) {
+                        updatedSegments[origIdx] = updatedSegments[origIdx].copy(synthesizedAudioPath = finalClipPath)
+                    }
+                    val speedTag = when {
+                        cachedDurationMs != null && abs(placement.timeStretchSpeed - 1.0f) <= 0.03f -> "Cache"
+                        abs(placement.timeStretchSpeed - 1.0f) > 0.03f -> String.format(Locale.US, "%.2fx", placement.timeStretchSpeed)
+                        else -> "1.0x"
+                    }
+                    pushPhase2Log(
+                        ProgressLogItem(
+                            title = "#${seg.index + 1} • ${seg.speakerLabel}",
+                            detail = seg.translatedText,
+                            badge = speedTag,
+                        )
+                    )
+                }
+
+                // Refresh estimated durations & fit badges with the average calibrated speaking rate
+                val calibrationSamples = calibrationSamplesByVoice.values.flatten()
+                val calibratedMsPerSyllable = AnchorTimeAligner.computeCalibratedMsPerSyllable(calibrationSamples)
+                if (calibrationSamples.size >= 3) {
+                    val calibratedList = AnchorTimeAligner.evaluateAll(
+                        segments = updatedSegments,
+                        maxSpeedCap = current.audioConfig.maxSpeedCap,
+                        totalVideoDurationMs = current.durationMs,
+                        msPerSyllable = calibratedMsPerSyllable,
+                    )
+                    updatedSegments.clear()
+                    updatedSegments.addAll(calibratedList)
+                }
+
+                // Release TTS model from RAM before mixing & remuxing
+                ttsEngine.release()
+                if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
+
+                val mixedWav = File(workDir, "dubbed_mix.wav")
+                val accompanimentFile = current.accompanimentStemPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 44L }
+                val vocalsFile = current.vocalsStemPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 44L }
+                val effectiveMixMode = when {
+                    accompanimentFile == null -> VocalMixMode.AUTO_DUCK
+                    current.audioConfig.vocalMixMode == VocalMixMode.THREE_STEM_MIX -> VocalMixMode.THREE_STEM_MIX
+                    current.audioConfig.vocalMixMode == VocalMixMode.KEEP_ACCOMPANIMENT ||
+                        current.audioConfig.enableVocalSeparation -> VocalMixMode.KEEP_ACCOMPANIMENT
+                    else -> VocalMixMode.AUTO_DUCK
+                }
+                val isStemMix = effectiveMixMode != VocalMixMode.AUTO_DUCK && accompanimentFile != null
+                val mixBaseWav = if (isStemMix) accompanimentFile else origMixWav
+                val mixOrigVol = when (effectiveMixMode) {
+                    VocalMixMode.THREE_STEM_MIX -> current.audioConfig.originalVolume
+                    VocalMixMode.KEEP_ACCOMPANIMENT -> maxOf(current.audioConfig.originalVolume, 0.85f)
+                    VocalMixMode.AUTO_DUCK -> current.audioConfig.originalVolume
+                }
+                val mixVocalsPath = if (effectiveMixMode == VocalMixMode.THREE_STEM_MIX) vocalsFile?.absolutePath else null
+                val mixVocalsVol = if (effectiveMixMode == VocalMixMode.THREE_STEM_MIX) current.audioConfig.originalVocalsVolume else 0f
+                state.updateProgress(
+                    projectId,
+                    PipelineProgress(
+                        phase = PipelinePhase.AUDIO_MIX_REMUX,
+                        completedItems = 0,
+                        totalItems = 2,
+                        fraction = 0.25f,
+                        backendLabel = "AudioMixer",
+                        message = when (effectiveMixMode) {
+                            VocalMixMode.THREE_STEM_MIX -> "Đang trộn 3 kênh (Giọng Việt · Giọng gốc · Nhạc nền)..."
+                            VocalMixMode.KEEP_ACCOMPANIMENT -> "Đang trộn giọng lồng lên nhạc nền đã tách..."
+                            VocalMixMode.AUTO_DUCK -> "Đang trộn âm thanh & auto-ducking..."
+                        },
+                        currentSourceSnippet = "Ghép ${placements.size} đoạn lồng tiếng",
+                        currentTargetSnippet = "Cân bằng âm lượng & mượt đoạn nối...",
+                        recentLogs = phase2Logs.toList(),
+                        startedAtEpochMs = phase2StartedAtMs,
+                    ),
+                )
+                mediaProcessor.mixDubbedTrack(
+                    originalWavPath = mixBaseWav.absolutePath,
+                    placements = placements,
+                    originalVolume = mixOrigVol,
+                    autoDucking = current.audioConfig.autoDucking && !isStemMix,
+                    outputWavPath = mixedWav.absolutePath,
+                    isAccompanimentStem = isStemMix,
+                    vocalsStemWavPath = mixVocalsPath,
+                    vocalsStemVolume = mixVocalsVol,
+                ) { mixFrac ->
+                    state.updateProgress(
+                        projectId,
+                        PipelineProgress(
+                            phase = PipelinePhase.AUDIO_MIX_REMUX,
+                            completedItems = 0,
+                            totalItems = 2,
+                            fraction = mixFrac * 0.5f,
+                            backendLabel = "AudioMixer",
+                            message = "Đang trộn âm thanh...",
+                            currentSourceSnippet = "Mix ${placements.size} câu lồng tiếng",
+                            currentTargetSnippet = "Đang xử lý âm thanh (${(mixFrac * 100f).toInt()}%)...",
+                            recentLogs = phase2Logs.toList(),
+                            startedAtEpochMs = phase2StartedAtMs,
+                        ),
+                    )
+                }.getOrElse { err ->
+                    return@withContext state.failOrCancel(projectId, current, err)
+                }
+
+                pushPhase2Log(ProgressLogItem("Trộn âm thanh", "Hoàn tất mix ${placements.size} câu lồng tiếng", "OK"))
+                val outputMp4 = File(workDir, "NexoTransV_${current.id}.mp4")
+                state.updateProgress(
+                    projectId,
+                    PipelineProgress(
+                        phase = PipelinePhase.AUDIO_MIX_REMUX,
+                        completedItems = 1,
+                        totalItems = 2,
+                        fraction = 0.65f,
+                        backendLabel = "Fast Remux",
+                        message = "Đang đóng gói video (giữ nguyên video track)...",
+                        currentSourceSnippet = current.title,
+                        currentTargetSnippet = "Đang ghép luồng video + âm thanh mới vào MP4...",
+                        recentLogs = phase2Logs.toList(),
+                        startedAtEpochMs = phase2StartedAtMs,
+                    ),
+                )
+                val hasEdits = EditPlanBuilder.hasAnyEdits(current)
+                val editGateway = videoEditGateway
+                if (hasEdits && editGateway != null) {
+                    val rawPlan = EditPlanBuilder.build(
+                        project = current,
+                        outputMp4Path = outputMp4.absolutePath,
+                        audioWavOverridePath = mixedWav.absolutePath,
+                    )
+                    val editPlan = OverlayBitmapRasterizer.materializePlanOverlays(
+                        plan = rawPlan,
+                        overlaysDir = File(workDir, "overlays"),
+                        revision = current.editRevision,
+                    )
+                    editGateway.renderVideo(editPlan) { renderFrac, stageLabel ->
+                        state.updateProgress(
+                            projectId,
+                            PipelineProgress(
+                                phase = PipelinePhase.AUDIO_MIX_REMUX,
+                                completedItems = 1,
+                                totalItems = 2,
+                                fraction = 0.5f + renderFrac.coerceIn(0f, 1f) * 0.5f,
+                                backendLabel = "VideoEdit",
+                                message = "Đang xuất video đã dựng...",
+                                currentSourceSnippet = current.title,
+                                currentTargetSnippet = stageLabel.ifBlank { "Kết xuất MP4 (${(renderFrac * 100f).toInt()}%)..." },
+                                recentLogs = phase2Logs.toList(),
+                                startedAtEpochMs = phase2StartedAtMs,
+                            ),
+                        )
+                    }.getOrElse { err ->
+                        return@withContext state.failOrCancel(projectId, current, err)
+                    }
+                } else {
+                    mediaProcessor.remuxVideoWithAudio(
+                        videoUriString = current.resolveSourceUri() ?: current.sourceUriString,
+                        mixedAudioWavPath = mixedWav.absolutePath,
+                        outputMp4Path = outputMp4.absolutePath,
+                    ) { remuxFrac ->
+                        state.updateProgress(
+                            projectId,
+                            PipelineProgress(
+                                phase = PipelinePhase.AUDIO_MIX_REMUX,
+                                completedItems = 1,
+                                totalItems = 2,
+                                fraction = 0.5f + remuxFrac * 0.5f,
+                                backendLabel = "Fast Remux",
+                                message = "Đang xuất video...",
+                                currentSourceSnippet = current.title,
+                                currentTargetSnippet = "Đóng gói MP4 (${(remuxFrac * 100f).toInt()}%)...",
+                                recentLogs = phase2Logs.toList(),
+                                startedAtEpochMs = phase2StartedAtMs,
+                            ),
+                        )
+                    }.getOrElse { err ->
+                        return@withContext state.failOrCancel(projectId, current, err)
+                    }
+                }
+
+                val srtPath = if (current.audioConfig.exportSrt) {
+                    val srtFile = File(workDir, "NexoTransV_${current.id}.srt")
+                    srtFile.writeText(
+                        SrtExporter.toSrt(
+                            segments = updatedSegments,
+                            includeSourceBilingual = current.audioConfig.exportSrtBilingual,
+                        ),
+                        Charsets.UTF_8,
+                    )
+                    srtFile.absolutePath
+                } else null
+
+                current = current.copy(
+                    stage = ProjectStage.COMPLETED,
+                    segments = updatedSegments,
+                    outputVideoPath = outputMp4.absolutePath,
+                    outputSrtPath = srtPath,
+                    lastError = null,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                )
+                state.upsertProject(current)
+                state.clearProgress(projectId)
+                pipelineNotifier.onPipelineSucceeded(
+                    projectId = projectId,
+                    title = current.title,
+                    summary = "Xuất video lồng tiếng Tiếng Việt thành công!",
+                )
+                Result.success(current)
+            } catch (ce: CancellationException) {
+                state.markCancelled(projectId, current)
+                throw ce
+            } catch (t: Throwable) {
+                return@withContext state.failOrCancel(projectId, current, t)
+            }
+        }
+}

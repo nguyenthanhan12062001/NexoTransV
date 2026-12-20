@@ -1,0 +1,461 @@
+package com.nexo.transvideo.feature.dubbing.impl.studio
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nexo.transvideo.core.model.AudioOverlayTrack
+import com.nexo.transvideo.core.model.ClipFilter
+import com.nexo.transvideo.core.model.ClipTransition
+import com.nexo.transvideo.core.model.FilterPreset
+import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.TransitionKind
+import com.nexo.transvideo.core.model.VideoClip
+import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
+import com.nexo.transvideo.core.ui.components.NexoTonalButton
+import com.nexo.transvideo.core.ui.theme.NexoShapes
+import com.nexo.transvideo.feature.dubbing.impl.R
+import java.util.Locale
+
+private val TEXT_SWATCH_COLORS = listOf(
+    "white" to 0xFFFFFFFF.toInt(),
+    "yellow" to 0xFFFFE066.toInt(),
+    "cyan" to 0xFF5CE1E6.toInt(),
+    "black" to 0xFF141418.toInt(),
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TextOverlayPanelContent(
+    overlays: List<OverlayItem>,
+    selectedOverlayId: String?,
+    totalDurationMs: Long,
+    enabled: Boolean,
+    onSelectOverlay: (String?) -> Unit,
+    onAddTextOverlay: () -> Unit,
+    onUpdateOverlay: (OverlayItem) -> Unit,
+    onDeleteOverlay: (String) -> Unit,
+) {
+    val active = overlays.firstOrNull { it.id == selectedOverlayId } ?: overlays.firstOrNull()
+    val maxDurMs = totalDurationMs.coerceAtLeast(1_000L)
+
+    NexoPrimaryFillButton(
+        onClick = onAddTextOverlay,
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("clip_tool_text_add"),
+    ) {
+        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+        Text(stringResource(R.string.dubbing_edit_text_add), maxLines = 1)
+    }
+
+    if (overlays.isEmpty()) {
+        Text(
+            text = stringResource(R.string.dubbing_edit_text_empty),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        overlays.forEach { item ->
+            val label = item.text.trim().ifBlank { "#" }.take(12)
+            FilterChip(
+                selected = item.id == active?.id,
+                enabled = enabled,
+                onClick = { onSelectOverlay(item.id) },
+                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                shape = NexoShapes.Control,
+                modifier = Modifier.testTag("clip_tool_text_chip_${item.id}"),
+            )
+        }
+    }
+
+    if (active != null) {
+        OutlinedTextField(
+            value = active.text,
+            onValueChange = { text -> onUpdateOverlay(active.copy(text = text)) },
+            enabled = enabled,
+            singleLine = true,
+            placeholder = { Text(stringResource(R.string.dubbing_edit_text_hint)) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("clip_tool_text_input"),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TEXT_SWATCH_COLORS.forEach { (key, argb) ->
+                val selected = active.colorArgb == argb
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(argb))
+                        .border(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            shape = CircleShape,
+                        )
+                        .clickable(enabled = enabled) {
+                            onUpdateOverlay(active.copy(colorArgb = argb))
+                        }
+                        .testTag("clip_tool_text_color_$key"),
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            IconButton(
+                onClick = { onDeleteOverlay(active.id) },
+                enabled = enabled,
+                modifier = Modifier.testTag("clip_tool_text_delete"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = stringResource(R.string.dubbing_edit_text_delete),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+
+        val currentSpanSec = ((active.endMs - active.startMs).coerceIn(500L, maxDurMs)) / 1000f
+        Text(
+            text = String.format(Locale.US, stringResource(R.string.dubbing_edit_text_duration), currentSpanSec),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = currentSpanSec,
+            onValueChange = { sec ->
+                val nextEnd = (active.startMs + (sec * 1000f).toLong()).coerceAtMost(maxDurMs)
+                onUpdateOverlay(active.copy(endMs = maxOf(active.startMs + 500L, nextEnd)))
+            },
+            valueRange = 0.5f..(maxDurMs / 1000f).coerceAtLeast(1f),
+            enabled = enabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("clip_tool_text_duration_slider"),
+        )
+    }
+}
+
+@Composable
+internal fun MusicPanelContent(
+    musicTracks: List<AudioOverlayTrack>,
+    selectedTrackId: String?,
+    enabled: Boolean,
+    onSelectTrack: (String?) -> Unit,
+    onAddMusicClick: () -> Unit,
+    onUpdateTrack: (AudioOverlayTrack) -> Unit,
+    onDeleteTrack: (String) -> Unit,
+) {
+    val active = musicTracks.firstOrNull { it.id == selectedTrackId } ?: musicTracks.firstOrNull()
+
+    NexoTonalButton(
+        onClick = onAddMusicClick,
+        enabled = enabled,
+        shape = NexoShapes.Control,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("clip_tool_music_add"),
+    ) {
+        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+        Text(stringResource(R.string.dubbing_edit_music_add), maxLines = 1)
+    }
+
+    if (musicTracks.isEmpty()) {
+        Text(
+            text = stringResource(R.string.dubbing_edit_music_empty),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        musicTracks.forEachIndexed { index, track ->
+            val selected = track.id == active?.id
+            Surface(
+                onClick = { onSelectTrack(track.id) },
+                shape = NexoShapes.Control,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("clip_tool_music_item_${track.id}"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = track.displayName.ifBlank {
+                            stringResource(R.string.dubbing_edit_music_default, index + 1)
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = { onDeleteTrack(track.id) },
+                        enabled = enabled,
+                        modifier = Modifier.testTag("clip_tool_music_delete"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.dubbing_edit_music_delete),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (active != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.dubbing_edit_music_volume),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "${(active.volume.coerceIn(0f, 1.5f) * 100f).toInt()}%",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = active.volume.coerceIn(0f, 1.5f),
+            onValueChange = { v -> onUpdateTrack(active.copy(volume = v)) },
+            valueRange = 0f..1.5f,
+            enabled = enabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("clip_tool_music_volume_slider"),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FilterPanelContent(
+    clip: VideoClip,
+    enabled: Boolean,
+    onPreviewFilter: (ClipFilter) -> Unit,
+    onSetFilter: (ClipFilter) -> Unit,
+    onCommit: () -> Unit,
+) {
+    val presets = listOf(
+        FilterPreset.NONE to stringResource(R.string.dubbing_edit_filter_none),
+        FilterPreset.WARM to stringResource(R.string.dubbing_edit_filter_warm),
+        FilterPreset.COOL to stringResource(R.string.dubbing_edit_filter_cool),
+        FilterPreset.BW to stringResource(R.string.dubbing_edit_filter_bw),
+        FilterPreset.VIVID to stringResource(R.string.dubbing_edit_filter_vivid),
+        FilterPreset.CINEMA to stringResource(R.string.dubbing_edit_filter_cinema),
+        FilterPreset.VINTAGE to stringResource(R.string.dubbing_edit_filter_vintage),
+    )
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        presets.forEach { (preset, label) ->
+            FilterChip(
+                selected = clip.filter.preset == preset,
+                enabled = enabled,
+                onClick = { onSetFilter(clip.filter.copy(preset = preset)) },
+                label = { Text(label, maxLines = 1) },
+                shape = NexoShapes.Control,
+                modifier = Modifier.testTag("clip_tool_filter_preset_${preset.name}"),
+            )
+        }
+    }
+
+    FilterSliderRow(
+        label = stringResource(R.string.dubbing_edit_filter_brightness),
+        valueText = String.format(Locale.US, "%+.2f", clip.filter.brightness),
+        value = clip.filter.brightness.coerceIn(-0.5f, 0.5f),
+        range = -0.5f..0.5f,
+        enabled = enabled,
+        testTag = "clip_tool_filter_brightness",
+        onValueChange = { b -> onPreviewFilter(clip.filter.copy(brightness = b)) },
+        onValueChangeFinished = onCommit,
+    )
+    FilterSliderRow(
+        label = stringResource(R.string.dubbing_edit_filter_contrast),
+        valueText = String.format(Locale.US, "%.2fx", clip.filter.contrast),
+        value = clip.filter.contrast.coerceIn(0.5f, 1.5f),
+        range = 0.5f..1.5f,
+        enabled = enabled,
+        testTag = "clip_tool_filter_contrast",
+        onValueChange = { c -> onPreviewFilter(clip.filter.copy(contrast = c)) },
+        onValueChangeFinished = onCommit,
+    )
+    FilterSliderRow(
+        label = stringResource(R.string.dubbing_edit_filter_saturation),
+        valueText = String.format(Locale.US, "%.2fx", clip.filter.saturation),
+        value = clip.filter.saturation.coerceIn(0f, 2f),
+        range = 0f..2f,
+        enabled = enabled,
+        testTag = "clip_tool_filter_saturation",
+        onValueChange = { s -> onPreviewFilter(clip.filter.copy(saturation = s)) },
+        onValueChangeFinished = onCommit,
+    )
+
+    if (!clip.filter.isIdentity()) {
+        TextButton(
+            onClick = { onSetFilter(ClipFilter()) },
+            enabled = enabled,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("clip_tool_filter_reset"),
+        ) {
+            Text(stringResource(R.string.dubbing_edit_filter_reset))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TransitionPanelContent(
+    clip: VideoClip,
+    enabled: Boolean,
+    onSetTransition: (ClipTransition) -> Unit,
+) {
+    val options = listOf(
+        TransitionKind.NONE to stringResource(R.string.dubbing_edit_transition_none),
+        TransitionKind.CROSSFADE to stringResource(R.string.dubbing_edit_transition_crossfade),
+        TransitionKind.SLIDE_LEFT to stringResource(R.string.dubbing_edit_transition_slide),
+        TransitionKind.WIPE_LEFT to stringResource(R.string.dubbing_edit_transition_wipe),
+    )
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEach { (kind, label) ->
+            FilterChip(
+                selected = clip.transitionIn.kind == kind,
+                enabled = enabled,
+                onClick = { onSetTransition(clip.transitionIn.copy(kind = kind)) },
+                label = { Text(label, maxLines = 1) },
+                shape = NexoShapes.Control,
+                modifier = Modifier.testTag("clip_tool_transition_${kind.name}"),
+            )
+        }
+    }
+
+    if (clip.transitionIn.kind != TransitionKind.NONE) {
+        val durSec = (clip.transitionIn.durationMs.coerceIn(100L, 2_000L)) / 1000f
+        Text(
+            text = String.format(Locale.US, stringResource(R.string.dubbing_edit_transition_duration), durSec),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = durSec,
+            onValueChange = { s ->
+                onSetTransition(clip.transitionIn.copy(durationMs = (s * 1000f).toLong()))
+            },
+            valueRange = 0.1f..2.0f,
+            enabled = enabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("clip_tool_transition_duration"),
+        )
+    }
+}
+
+@Composable
+private fun FilterSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    testTag: String,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        valueRange = range,
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag),
+    )
+}

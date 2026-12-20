@@ -44,6 +44,8 @@ interface MediaProcessor {
         autoDucking: Boolean,
         outputWavPath: String,
         isAccompanimentStem: Boolean = false,
+        vocalsStemWavPath: String? = null,
+        vocalsStemVolume: Float = 0f,
         onProgress: (Float) -> Unit = {},
     ): Result<String>
 

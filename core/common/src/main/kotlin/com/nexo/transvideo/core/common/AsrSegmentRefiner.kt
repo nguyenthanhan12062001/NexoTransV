@@ -1,5 +1,7 @@
 package com.nexo.transvideo.core.common
 
+import com.nexo.transvideo.core.model.SourceLanguage
+
 /**
  * Refines raw VAD/ASR segments before translation (P2):
  * - Merges consecutive short cues when silence gap is tiny and previous cue lacks terminal punctuation.
@@ -17,8 +19,15 @@ object AsrSegmentRefiner {
         maxMergedDurationMs: Long = 9_000L,
         splitDurationThresholdMs: Long = 10_000L,
         splitCharThreshold: Int = 42,
+        sourceLanguage: SourceLanguage = SourceLanguage.CHINESE,
     ): List<TimedSpeechCue> {
         if (cues.isEmpty()) return emptyList()
+        val effectiveSplitChars = when {
+            splitCharThreshold != 42 -> splitCharThreshold
+            sourceLanguage.isCompactScript -> 42
+            sourceLanguage == SourceLanguage.KOREAN || sourceLanguage == SourceLanguage.THAI -> 64
+            else -> 96
+        }
         val sorted = cues
             .filter { it.text.isNotBlank() && it.endMs > it.startMs }
             .sortedBy { it.startMs }
@@ -57,8 +66,8 @@ object AsrSegmentRefiner {
         val output = ArrayList<TimedSpeechCue>(merged.size)
         for (cue in merged) {
             val duration = cue.endMs - cue.startMs
-            if (duration > splitDurationThresholdMs || cue.text.length > splitCharThreshold) {
-                output.addAll(splitByPunctuation(cue, splitCharThreshold))
+            if (duration > splitDurationThresholdMs || cue.text.length > effectiveSplitChars) {
+                output.addAll(splitByPunctuation(cue, effectiveSplitChars))
             } else {
                 output.add(cue)
             }
@@ -107,9 +116,10 @@ object AsrSegmentRefiner {
     }
 
     private fun isCjkBoundary(left: String, right: String): Boolean {
-        val a = left.lastOrNull() ?: return false
-        val b = right.firstOrNull() ?: return false
-        return TranslationQualityGuard.containsCjk(a.toString()) &&
-            TranslationQualityGuard.containsCjk(b.toString())
+        val a = left.lastOrNull()?.toString() ?: return false
+        val b = right.firstOrNull()?.toString() ?: return false
+        val aCompact = TranslationQualityGuard.containsCjk(a) || TranslationQualityGuard.containsJapaneseKana(a)
+        val bCompact = TranslationQualityGuard.containsCjk(b) || TranslationQualityGuard.containsJapaneseKana(b)
+        return aCompact && bCompact
     }
 }

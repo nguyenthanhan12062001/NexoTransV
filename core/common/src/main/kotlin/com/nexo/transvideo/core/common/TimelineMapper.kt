@@ -1,0 +1,127 @@
+package com.nexo.transvideo.core.common
+
+import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
+import com.nexo.transvideo.core.model.VideoClip
+import kotlin.math.abs
+
+/**
+ * Pure-Kotlin coordinate mapper between per-clip source time and the magnetic edit timeline.
+ * Empty [clips] represents the untouched original video (identity mapping).
+ */
+object TimelineMapper {
+
+    data class SourcePosition(
+        val clipIndex: Int,
+        val clipId: String,
+        val sourceId: String,
+        val srcMs: Long,
+    )
+
+    fun clipStartOffsetsMs(clips: List<VideoClip>): LongArray {
+        val offsets = LongArray(clips.size)
+        var cursor = 0L
+        for (i in clips.indices) {
+            offsets[i] = cursor
+            cursor += clips[i].timelineDurationMs
+        }
+        return offsets
+    }
+
+    fun clipStartMs(clips: List<VideoClip>, clipIndex: Int): Long {
+        if (clipIndex <= 0 || clips.isEmpty()) return 0L
+        var cursor = 0L
+        val limit = clipIndex.coerceAtMost(clips.size)
+        for (i in 0 until limit) {
+            cursor += clips[i].timelineDurationMs
+        }
+        return cursor
+    }
+
+    fun totalDurationMs(clips: List<VideoClip>, fallbackDurationMs: Long = 0L): Long {
+        if (clips.isEmpty()) return fallbackDurationMs.coerceAtLeast(0L)
+        var sum = 0L
+        for (clip in clips) sum += clip.timelineDurationMs
+        return sum
+    }
+
+    /**
+     * Maps a source timestamp (optionally scoped to [sourceId]) onto the first matching clip
+     * on the magnetic timeline. Returns null if the source range was cut out completely.
+     */
+    fun sourceToTimeline(
+        clips: List<VideoClip>,
+        srcMs: Long,
+        sourceId: String = MAIN_SOURCE_ID,
+    ): Long? {
+        if (clips.isEmpty()) return srcMs.coerceAtLeast(0L)
+        var cursor = 0L
+        for (clip in clips) {
+            val dur = clip.timelineDurationMs
+            if (clip.sourceId == sourceId && srcMs in clip.srcStartMs..clip.srcEndMs) {
+                val offset = ((srcMs - clip.srcStartMs) / clip.safeSpeed.toDouble()).toLong()
+                return cursor + offset.coerceIn(0L, dur)
+            }
+            cursor += dur
+        }
+        return null
+    }
+
+    /**
+     * Maps a timeline timestamp to its owning clip index and source timestamp.
+     * When [clips] is empty, returns identity on [MAIN_SOURCE_ID].
+     */
+    fun timelineToSource(
+        clips: List<VideoClip>,
+        timelineMs: Long,
+    ): SourcePosition {
+        if (clips.isEmpty()) {
+            return SourcePosition(
+                clipIndex = 0,
+                clipId = "",
+                sourceId = MAIN_SOURCE_ID,
+                srcMs = timelineMs.coerceAtLeast(0L),
+            )
+        }
+        val clamped = timelineMs.coerceAtLeast(0L)
+        var cursor = 0L
+        for (i in clips.indices) {
+            val clip = clips[i]
+            val dur = clip.timelineDurationMs
+            val isLast = i == clips.lastIndex
+            if (clamped < cursor + dur || isLast) {
+                val localTl = (clamped - cursor).coerceIn(0L, dur)
+                val srcOffset = (localTl * clip.safeSpeed.toDouble()).toLong()
+                val srcPos = (clip.srcStartMs + srcOffset).coerceIn(clip.srcStartMs, clip.srcEndMs)
+                return SourcePosition(
+                    clipIndex = i,
+                    clipId = clip.id,
+                    sourceId = clip.sourceId,
+                    srcMs = srcPos,
+                )
+            }
+            cursor += dur
+        }
+        val last = clips.last()
+        return SourcePosition(clips.lastIndex, last.id, last.sourceId, last.srcEndMs)
+    }
+
+    /**
+     * Returns true when [clips] differs from a single untouched full-length clip on `"main"`.
+     */
+    fun hasVideoEdits(clips: List<VideoClip>, mainSourceDurationMs: Long): Boolean {
+        if (clips.isEmpty()) return false
+        if (clips.size != 1) return true
+        val c = clips[0]
+        if (c.sourceId != MAIN_SOURCE_ID) return true
+        if (c.srcStartMs != 0L) return true
+        if (mainSourceDurationMs > 0L && abs(c.srcEndMs - mainSourceDurationMs) > 50L) return true
+        if (abs(c.speed - 1f) > 0.001f) return true
+        if (abs(c.volume - 1f) > 0.001f) return true
+        if (c.fadeInMs > 0L || c.fadeOutMs > 0L) return true
+        if (c.rotationDegrees % 360 != 0) return true
+        if (c.flipH || c.flipV) return true
+        if (c.crop != null) return true
+        if (c.freezeFrame) return true
+        return false
+    }
+}

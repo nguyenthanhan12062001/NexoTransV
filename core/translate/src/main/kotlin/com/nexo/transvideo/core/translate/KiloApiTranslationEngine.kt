@@ -202,26 +202,25 @@ class KiloApiTranslationEngine(
             contextBefore = contextBefore,
             contextAfter = contextAfter,
         )
-        val missing = indices.filter { idx -> firstMap[idx].isNullOrBlank() }
-        if (missing.isEmpty() || cancelled.get()) {
+        val retryIndices = GeminiApiTranslationEngine.findRetryIndices(indices, request, firstMap)
+        if (retryIndices.isEmpty() || cancelled.get()) {
             return firstMap to effectiveModelId
         }
-        val merged = HashMap(firstMap)
         val retryPair = runCatching {
             callKiloChunk(
                 initialModelId = effectiveModelId,
                 systemInstruction = systemInstruction,
                 request = request,
-                indices = missing,
+                indices = retryIndices,
                 contextBefore = contextBefore,
                 contextAfter = contextAfter,
             )
         }.getOrNull()
         if (retryPair != null) {
-            merged.putAll(retryPair.first)
+            val merged = GeminiApiTranslationEngine.mergeRetryResults(indices, request, firstMap, retryPair.first)
             return merged to retryPair.second
         }
-        return merged to effectiveModelId
+        return firstMap to effectiveModelId
     }
 
     private suspend fun callKiloChunk(
@@ -232,7 +231,7 @@ class KiloApiTranslationEngine(
         contextBefore: List<String>,
         contextAfter: List<String>,
     ): Pair<Map<Int, String>, String> {
-        val userPayloadJson = buildUserPayloadJson(request, indices, contextBefore, contextAfter)
+        val userPayloadJson = GeminiApiTranslationEngine.buildUserPayloadJson(request, indices, contextBefore, contextAfter)
         val normalizedBase = baseUrl.trimEnd('/')
         val url = "$normalizedBase/chat/completions"
 
@@ -405,67 +404,6 @@ class KiloApiTranslationEngine(
                 activeCall.compareAndSet(call, null)
             }
         }
-    }
-
-    private fun buildUserPayloadJson(
-        request: TranslationBatchRequest,
-        indices: List<Int>,
-        contextBefore: List<String>,
-        contextAfter: List<String>,
-    ): String {
-        val glossaryPairs = request.lineContexts
-            ?.flatMap { it?.glossary.orEmpty() }
-            ?.distinct()
-            .orEmpty()
-
-        return buildJsonObject {
-            put("source_language", request.sourceLanguage.promptLanguageName)
-            put("target_language", request.targetLanguage.displayNameVi)
-            put("concise_mode", request.conciseMode)
-            if (glossaryPairs.isNotEmpty()) {
-                put(
-                    "glossary",
-                    buildJsonArray {
-                        glossaryPairs.forEach { (src, tgt) ->
-                            add(
-                                buildJsonObject {
-                                    put("source", src)
-                                    put("target", tgt)
-                                }
-                            )
-                        }
-                    }
-                )
-            }
-            if (contextBefore.isNotEmpty()) {
-                put("context_before", buildJsonArray { contextBefore.forEach { add(JsonPrimitive(it)) } })
-            }
-            if (contextAfter.isNotEmpty()) {
-                put("context_after", buildJsonArray { contextAfter.forEach { add(JsonPrimitive(it)) } })
-            }
-            put(
-                "items",
-                buildJsonArray {
-                    indices.forEach { idx ->
-                        val ctx = request.lineContexts?.getOrNull(idx)
-                        add(
-                            buildJsonObject {
-                                put("id", idx)
-                                put("text", request.sourceTexts[idx])
-                                val maxSyl = ctx?.maxSyllables
-                                if (maxSyl != null && maxSyl > 0) {
-                                    put("max_syllables", maxSyl)
-                                }
-                                val pronouns = ctx?.speakerPronouns
-                                if (!pronouns.isNullOrBlank()) {
-                                    put("pronouns", pronouns)
-                                }
-                            }
-                        )
-                    }
-                }
-            )
-        }.toString()
     }
 
     private fun parseOpenAiTranslations(

@@ -3,25 +3,68 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.8",
-    "versionCode": 20,
+    "versionName": "2.0.10",
+    "versionCode": 24,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "v2.0.8",
+    "tag": "v2.0.10",
     "commitSha": "",
-    "releaseNotes": "v2.0.8: added VieNeu-TTS v3 Nano-only offline voice cloning (enroll, rename, delete), Online Gemini API (BYOK) subtitle translation with encrypted key storage, dynamic free model dropdown, translation style customization, grouped Offline/Online Models settings with disabled Firebase AI Logic Beta scaffold, and long-press multi-select selective re-translation."
+    "releaseNotes": "v2.0.10: multi-language source support (yue/en/ja/ko), Direct-ORT Spleeter vocal/accompaniment separation (3-mode mix), and CapCut-style video editor E0 foundation (EditModels, TimelineMapper/EditOps/RemapSegments, libnexo_edit C++ foundation, Media3 fallback, IPC 9-12)."
   },
   "beta": {
-    "versionName": "2.1.0-beta.9",
-    "versionCode": 21,
-    "baseStableVersionCode": 20,
+    "versionName": "2.1.0-beta.11",
+    "versionCode": 25,
+    "baseStableVersionCode": 24,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "beta-v2.1.0-beta.9",
+    "tag": "beta-v2.1.0-beta.11",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.9 aligned with v2.0.8 VieNeu Nano voice cloning, Online Gemini BYOK translation with style presets, grouped Offline/Online Settings (incl. disabled Firebase AI Logic Beta scaffold), and long-press selective subtitle re-translation."
+    "releaseNotes": "Beta v2.1.0-beta.11 aligned with v2.0.10 multi-language ASR/translation, Spleeter vocal separation, and video editor E0 foundation."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.10",
+      "versionCode": 24,
+      "date": "2026-12-19",
+      "tag": "v2.0.10",
+      "notes": [
+        "Batch 1: expanded source language support (Cantonese yue, English en, Japanese ja, Korean ko) across SourceLanguage, ASR segment refiner, translation quality guard, Settings UI, and studio workflow.",
+        "Batch 2: added Direct-ORT Spleeter 2-stem vocal/accompaniment separation via IPC MSG_SEPARATE_STEMS (8) with 3-mode audio mix support and stem caching.",
+        "E0 Foundation: added pure-Kotlin EditModels and DubbingProject.resolveSourceUri(), TimelineMapper, RemapSegments, and EditOps; created gated native libnexo_edit.so C++ foundation (plan/ + dsp/ + host tests, 16KB alignment, ABI stub); added EditContracts, NativeEditBridge, Media3VideoEditEngine fallback, RoutingVideoEditGateway, IPC 9-12 (RemoteVideoEditGateway + NativeWorkerService dispatch), and AppContainer.videoEdit wiring."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.11",
+      "versionCode": 25,
+      "date": "2026-12-19",
+      "tag": "beta-v2.1.0-beta.11",
+      "notes": [
+        "Aligned beta channel with v2.0.10 multi-language source support, Direct-ORT Spleeter vocal separation, and video editor E0 foundation."
+      ]
+    },
+    {
+      "channel": "stable",
+      "versionName": "2.0.9",
+      "versionCode": 22,
+      "date": "2026-12-19",
+      "tag": "v2.0.9",
+      "notes": [
+        "Refactored DefaultDubbingRepository.kt into a thin facade (~300 lines) delegating across 11 focused internal components under feature/dubbing/impl/repository/ (DubbingStateCoordinator, DubbingProjectManager, DubbingSubtitleExportManager, DubbingVoiceDictManager, DubbingTranslationSupport, DubbingTtsPreviewManager, Phase1ExtractTranscribeRunner, Phase1AnalyzeTranslateRunner, Phase2OverflowRewriter, Phase2DubRemuxRunner, SelectiveRetranslateRunner).",
+        "Preserved exact constructor contract, reflection-accessed storage field, and companion PCM/checkpoint helpers with no dependency or behavior changes."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.10",
+      "versionCode": 23,
+      "date": "2026-12-19",
+      "tag": "beta-v2.1.0-beta.10",
+      "notes": [
+        "Aligned beta channel with v2.0.9 DefaultDubbingRepository modular facade refactor."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.8",

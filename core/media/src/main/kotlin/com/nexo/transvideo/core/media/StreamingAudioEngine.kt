@@ -436,6 +436,8 @@ object StreamingAudioEngine {
         autoDucking: Boolean,
         outputWav: File,
         isAccompanimentStem: Boolean = false,
+        vocalsStemWav: File? = null,
+        vocalsStemVolume: Float = 0f,
         isCancelled: () -> Boolean = { false },
         onProgress: (Float) -> Unit = {},
         normalizeDubClips: Boolean = false,
@@ -541,82 +543,163 @@ object StreamingAudioEngine {
         outputWav.parentFile?.mkdirs()
         var writtenBytes = 0L
 
-        RandomAccessFile(originalWav, "r").use { origRaf ->
-            origRaf.seek(origInfo.dataOffsetBytes)
-            BufferedOutputStream(FileOutputStream(outputWav)).use { bos ->
-                bos.write(ByteArray(44))
-                val bytesPerOrigFrame = origInfo.channels * 2
-                val origChunkBytes = ByteArray(chunkSizeFrames * bytesPerOrigFrame)
-                val outChunkBytes = ByteArray(chunkSizeFrames * 4)
-                var globalFrame = 0L
+        val validVocalsFile = vocalsStemWav
+            ?.takeIf { vocalsStemVolume > 0.001f && it.exists() && it.length() > 44L }
+        val vocalsInfo = validVocalsFile?.let { runCatching { WavFileUtil.readHeader(it) }.getOrNull() }
+        val vocalsRaf = if (validVocalsFile != null && vocalsInfo != null) {
+            RandomAccessFile(validVocalsFile, "r").apply { seek(vocalsInfo.dataOffsetBytes) }
+        } else {
+            null
+        }
+        val bytesPerVocalFrame = (vocalsInfo?.channels ?: 1).coerceIn(1, 2) * 2
+        val vocalsChunkBytes = ByteArray(chunkSizeFrames * bytesPerVocalFrame)
 
-                while (globalFrame < totalFrames) {
-                    if (isCancelled()) {
-                        throw IllegalStateException("Audio mixing cancelled.")
-                    }
-                    val framesThisChunk = minOf(chunkSizeFrames.toLong(), totalFrames - globalFrame).toInt()
-                    val bytesToRead = framesThisChunk * bytesPerOrigFrame
-                    val actuallyRead = origRaf.read(origChunkBytes, 0, bytesToRead)
-                    if (actuallyRead <= 0) break
-                    val actualFrames = actuallyRead / bytesPerOrigFrame
+        try {
+            RandomAccessFile(originalWav, "r").use { origRaf ->
+                origRaf.seek(origInfo.dataOffsetBytes)
+                BufferedOutputStream(FileOutputStream(outputWav)).use { bos ->
+                    bos.write(ByteArray(44))
+                    val bytesPerOrigFrame = origInfo.channels * 2
+                    val origChunkBytes = ByteArray(chunkSizeFrames * bytesPerOrigFrame)
+                    val outChunkBytes = ByteArray(chunkSizeFrames * 4)
+                    var globalFrame = 0L
 
-                    val inBb = ByteBuffer.wrap(origChunkBytes, 0, actuallyRead).order(ByteOrder.LITTLE_ENDIAN)
-                    val outBb = ByteBuffer.wrap(outChunkBytes, 0, actualFrames * 4).order(ByteOrder.LITTLE_ENDIAN)
-                    val activeReaders = readers.filter {
-                        it.clip.endFrame > globalFrame && it.clip.startFrame < globalFrame + actualFrames
-                    }
+                    while (globalFrame < totalFrames) {
+                        if (isCancelled()) {
+                            throw IllegalStateException("Audio mixing cancelled.")
+                        }
+                        val framesThisChunk = minOf(chunkSizeFrames.toLong(), totalFrames - globalFrame).toInt()
+                        val bytesToRead = framesThisChunk * bytesPerOrigFrame
+                        val actuallyRead = origRaf.read(origChunkBytes, 0, bytesToRead)
+                        if (actuallyRead <= 0) break
+                        val actualFrames = actuallyRead / bytesPerOrigFrame
 
-                    for (f in 0 until actualFrames) {
-                        val absFrame = globalFrame + f
-                        val origL: Float
-                        val origR: Float
-                        if (origInfo.channels == 1) {
-                            val mono = inBb.short.toFloat() / 32768f
-                            origL = mono
-                            origR = mono
-                        } else {
-                            origL = inBb.short.toFloat() / 32768f
-                            origR = inBb.short.toFloat() / 32768f
-                            for (c in 2 until origInfo.channels) inBb.short
+                        val vocalsBb = if (vocalsRaf != null && vocalsInfo != null) {
+                            val vRead = vocalsRaf.read(vocalsChunkBytes, 0, actualFrames * bytesPerVocalFrame)
+                            if (vRead > 0) ByteBuffer.wrap(vocalsChunkBytes, 0, vRead).order(ByteOrder.LITTLE_ENDIAN) else null
+                        } else null
+
+                        val inBb = ByteBuffer.wrap(origChunkBytes, 0, actuallyRead).order(ByteOrder.LITTLE_ENDIAN)
+                        val outBb = ByteBuffer.wrap(outChunkBytes, 0, actualFrames * 4).order(ByteOrder.LITTLE_ENDIAN)
+                        val activeReaders = readers.filter {
+                            it.clip.endFrame > globalFrame && it.clip.startFrame < globalFrame + actualFrames
                         }
 
-                        var dubL = 0f
-                        var dubR = 0f
-                        var duckFactor = 1.0f
-                        for (r in activeReaders) {
-                            if (absFrame in r.clip.startFrame until r.clip.endFrame) {
-                                val (dl, dr) = r.samplePairAtGlobalFrame(absFrame)
-                                dubL += dl
-                                dubR += dr
-                                if (effectiveDucking) {
-                                    val edgeDist = minOf(absFrame - r.clip.startFrame, r.clip.endFrame - absFrame)
-                                    val ramp = if (duckFadeFrames > 0L) {
-                                        (edgeDist.toFloat() / duckFadeFrames.toFloat()).coerceIn(0f, 1f)
-                                    } else 1f
-                                    duckFactor = minOf(duckFactor, 1.0f - (0.75f * ramp))
+                        for (f in 0 until actualFrames) {
+                            val absFrame = globalFrame + f
+                            val origL: Float
+                            val origR: Float
+                            if (origInfo.channels == 1) {
+                                val mono = inBb.short.toFloat() / 32768f
+                                origL = mono
+                                origR = mono
+                            } else {
+                                origL = inBb.short.toFloat() / 32768f
+                                origR = inBb.short.toFloat() / 32768f
+                                for (c in 2 until origInfo.channels) inBb.short
+                            }
+
+                            var vocL = 0f
+                            var vocR = 0f
+                            if (vocalsBb != null && vocalsInfo != null && vocalsBb.remaining() >= bytesPerVocalFrame) {
+                                if (vocalsInfo.channels == 1) {
+                                    val m = (vocalsBb.short.toFloat() / 32768f) * vocalsStemVolume
+                                    vocL = m
+                                    vocR = m
+                                } else {
+                                    vocL = (vocalsBb.short.toFloat() / 32768f) * vocalsStemVolume
+                                    vocR = (vocalsBb.short.toFloat() / 32768f) * vocalsStemVolume
                                 }
                             }
+
+                            var dubL = 0f
+                            var dubR = 0f
+                            var duckFactor = 1.0f
+                            for (r in activeReaders) {
+                                if (absFrame in r.clip.startFrame until r.clip.endFrame) {
+                                    val (dl, dr) = r.samplePairAtGlobalFrame(absFrame)
+                                    dubL += dl
+                                    dubR += dr
+                                    if (effectiveDucking) {
+                                        val edgeDist = minOf(absFrame - r.clip.startFrame, r.clip.endFrame - absFrame)
+                                        val ramp = if (duckFadeFrames > 0L) {
+                                            (edgeDist.toFloat() / duckFadeFrames.toFloat()).coerceIn(0f, 1f)
+                                        } else 1f
+                                        duckFactor = minOf(duckFactor, 1.0f - (0.75f * ramp))
+                                    }
+                                }
+                            }
+
+                            val mixedL = (origL * originalVolume * duckFactor + vocL + dubL).coerceIn(-1f, 1f)
+                            val mixedR = (origR * originalVolume * duckFactor + vocR + dubR).coerceIn(-1f, 1f)
+                            outBb.putShort((mixedL * 32767f).roundToInt().toShort())
+                            outBb.putShort((mixedR * 32767f).roundToInt().toShort())
                         }
 
-                        val mixedL = (origL * originalVolume * duckFactor + dubL).coerceIn(-1f, 1f)
-                        val mixedR = (origR * originalVolume * duckFactor + dubR).coerceIn(-1f, 1f)
-                        outBb.putShort((mixedL * 32767f).roundToInt().toShort())
-                        outBb.putShort((mixedR * 32767f).roundToInt().toShort())
-                    }
+                        bos.write(outChunkBytes, 0, actualFrames * 4)
+                        writtenBytes += actualFrames * 4L
+                        globalFrame += actualFrames
+                        readers.forEach { it.releaseIfPast(globalFrame) }
 
-                    bos.write(outChunkBytes, 0, actualFrames * 4)
-                    writtenBytes += actualFrames * 4L
-                    globalFrame += actualFrames
-                    readers.forEach { it.releaseIfPast(globalFrame) }
-
-                    if (totalFrames > 0L) {
-                        onProgress((globalFrame.toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f))
+                        if (totalFrames > 0L) {
+                            onProgress((globalFrame.toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f))
+                        }
                     }
                 }
             }
+        } finally {
+            runCatching { vocalsRaf?.close() }
         }
 
         WavFileUtil.patchStereoWavHeader(outputWav, targetRate, writtenBytes)
         return outputWav
+    }
+
+    /**
+     * Streams a 16-bit PCM WAV file (mono or stereo, any sample rate) into a 16 kHz mono PCM file
+     * suitable for Silero VAD + SenseVoice ASR. Used to feed isolated vocal stems into ASR.
+     */
+    fun resampleWavToPcm16kMono(inputWav: File, outputPcm: File): Long {
+        val info = WavFileUtil.readHeader(inputWav)
+        require(info.bitsPerSample == 16) { "Only 16-bit PCM WAV supported for ASR resampling." }
+        val ch = info.channels.coerceAtLeast(1)
+        val bytesPerFrame = ch * 2
+        val resampler = PcmAudioResampler.MonoResampler(PcmAudioResampler.TARGET_ASR_SAMPLE_RATE)
+        var totalSamples = 0L
+
+        outputPcm.parentFile?.mkdirs()
+        RandomAccessFile(inputWav, "r").use { raf ->
+            raf.seek(info.dataOffsetBytes)
+            BufferedOutputStream(FileOutputStream(outputPcm)).use { bos ->
+                val chunkBytes = ByteArray(4096 * bytesPerFrame)
+                val outScratch = ByteBuffer.allocate(8192).order(ByteOrder.LITTLE_ENDIAN)
+                var remaining = info.dataBytes
+                while (remaining > 0L) {
+                    val toRead = minOf(remaining, chunkBytes.size.toLong()).toInt()
+                    val read = raf.read(chunkBytes, 0, toRead)
+                    if (read <= 0) break
+                    remaining -= read
+                    val frames = read / bytesPerFrame
+                    val bb = ByteBuffer.wrap(chunkBytes, 0, frames * bytesPerFrame).order(ByteOrder.LITTLE_ENDIAN)
+                    for (f in 0 until frames) {
+                        var sum = 0f
+                        for (c in 0 until ch) sum += bb.short.toFloat() / 32768f
+                        val mono = sum / ch.toFloat()
+                        resampler.pushSample(info.sampleRate, mono) { s16 ->
+                            if (outScratch.remaining() < 2) {
+                                bos.write(outScratch.array(), 0, outScratch.position())
+                                outScratch.clear()
+                            }
+                            outScratch.putShort(s16)
+                            totalSamples++
+                        }
+                    }
+                }
+                if (outScratch.position() > 0) {
+                    bos.write(outScratch.array(), 0, outScratch.position())
+                }
+            }
+        }
+        return totalSamples
     }
 }

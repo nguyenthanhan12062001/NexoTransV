@@ -112,6 +112,13 @@ data class DubSegment(
 }
 
 @Serializable
+enum class VocalMixMode {
+    AUTO_DUCK,
+    KEEP_ACCOMPANIMENT,
+    THREE_STEM_MIX,
+}
+
+@Serializable
 data class DubbingAudioConfig(
     val ttsEngineKind: TtsEngineKind = TtsEngineKind.PIPER,
     val ttsPackId: String? = null,
@@ -119,6 +126,8 @@ data class DubbingAudioConfig(
     val voiceKey: String? = null,
     val dubVolume: Float = 1.0f,
     val originalVolume: Float = 0.15f,
+    val originalVocalsVolume: Float = 0.0f,
+    val vocalMixMode: VocalMixMode = VocalMixMode.AUTO_DUCK,
     val autoDucking: Boolean = true,
     val maxSpeedCap: Float = 1.35f,
     val exportSrt: Boolean = true,
@@ -129,7 +138,10 @@ data class DubbingAudioConfig(
     val enableHardcodedSubtitleOcr: Boolean = false,
     val autoTranslateAfterExtract: Boolean = true,
     val voiceTuning: VoiceTuningParams = VoiceTuningParams(),
-)
+) {
+    val wantsVocalSeparation: Boolean
+        get() = enableVocalSeparation || vocalMixMode != VocalMixMode.AUTO_DUCK
+}
 
 @Serializable
 enum class SubtitleLane {
@@ -205,4 +217,18 @@ data class DubbingProject(
     val speakerProfiles: List<SpeakerVoiceProfile> = emptyList(),
     val glossary: List<DubbingGlossaryEntry> = emptyList(),
     val coverImagePath: String? = null,
-)
+    val videoClips: List<VideoClip> = emptyList(),
+    val mediaSources: List<MediaSource> = emptyList(),
+    val canvas: CanvasSpec = CanvasSpec(),
+    val exportConfig: VideoExportConfig = VideoExportConfig(),
+    val overlays: List<OverlayItem> = emptyList(),
+    val musicTracks: List<AudioOverlayTrack> = emptyList(),
+    val editRevision: Int = 0,
+) {
+    fun resolveSourceUri(sourceId: String = MAIN_SOURCE_ID): String? =
+        if (sourceId == MAIN_SOURCE_ID || sourceId.isBlank()) {
+            sourceUriString.takeIf { it.isNotBlank() }
+        } else {
+            mediaSources.firstOrNull { it.id == sourceId }?.uriString?.takeIf { it.isNotBlank() }
+        }
+}

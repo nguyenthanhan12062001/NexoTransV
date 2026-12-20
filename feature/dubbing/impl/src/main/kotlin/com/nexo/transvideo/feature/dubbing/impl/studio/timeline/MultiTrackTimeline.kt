@@ -26,8 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,15 +72,18 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexo.transvideo.core.model.AudioOverlayTrack
 import com.nexo.transvideo.core.model.DubSegment
+import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
+import com.nexo.transvideo.core.model.OverlayItem
 import com.nexo.transvideo.core.model.SubtitleLane
+import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.core.ui.theme.NexoTheme
 import com.nexo.transvideo.core.ui.theme.resolveSegmentVisualStyle
 import com.nexo.transvideo.feature.dubbing.impl.R
 import com.nexo.transvideo.feature.dubbing.impl.decodeBitmapFile
 import com.nexo.transvideo.feature.dubbing.impl.formatTimeCompact
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private val TrackHeaderWidth = 84.dp
@@ -106,6 +111,26 @@ internal fun MultiTrackTimeline(
     onClearSubtitleLane: ((SubtitleLane) -> Unit)? = null,
     selectedSegmentIds: Set<String> = emptySet(),
     onLongPressSegment: ((DubSegment) -> Unit)? = null,
+    videoClips: List<VideoClip> = emptyList(),
+    selectedClipId: String? = null,
+    isEditMode: Boolean = false,
+    isReorderMode: Boolean = false,
+    sourceThumbnails: Map<String, String> = emptyMap(),
+    onRequestSourceThumbnail: (sourceId: String, bucketMs: Long) -> Unit = { _, _ -> },
+    onSelectClip: (String) -> Unit = {},
+    onEnterReorderMode: () -> Unit = {},
+    onExitReorderMode: () -> Unit = {},
+    onMoveClip: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
+    onPreviewTrimStart: (clipId: String, newSrcStartMs: Long) -> Unit = { _, _ -> },
+    onPreviewTrimEnd: (clipId: String, newSrcEndMs: Long) -> Unit = { _, _ -> },
+    onCommitTrim: () -> Unit = {},
+    onAddClipClick: (() -> Unit)? = null,
+    overlays: List<OverlayItem> = emptyList(),
+    selectedOverlayId: String? = null,
+    musicTracks: List<AudioOverlayTrack> = emptyList(),
+    selectedMusicTrackId: String? = null,
+    onSelectOverlay: (String) -> Unit = {},
+    onSelectMusicTrack: (String) -> Unit = {},
 ) {
     val safeDurationMs = durationMs.coerceAtLeast(1_000L)
     val palette = NexoTheme.colors
@@ -114,7 +139,7 @@ internal fun MultiTrackTimeline(
     val textMeasurer: TextMeasurer = rememberTextMeasurer()
 
     val rulerHeight = 20.dp
-    val mediaLaneHeight = maxOf(laneHeight, 36.dp)
+    val mediaLaneHeight = maxOf(laneHeight, if (isEditMode) 44.dp else 36.dp)
     val dubLaneHeight = maxOf(laneHeight, 38.dp)
     val subLaneHeight = maxOf(laneHeight, 48.dp)
     val showImportedRow = showSubtitleLane && (showImportedSubtitleLane || importedSegments.isNotEmpty())
@@ -122,18 +147,24 @@ internal fun MultiTrackTimeline(
     val bgColor = MaterialTheme.colorScheme.surfaceContainerLow
     val dividerColor = MaterialTheme.colorScheme.outline.copy(alpha = if (palette.isDark) 0.42f else 0.50f)
     val tickTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val videoAccent = if (palette.isDark) Color(0xFF8EA0C8) else Color(0xFF475B8A)
+    val videoAccent = palette.videoClipFill
     val origAccent = palette.waveOriginal.copy(alpha = 1f)
     val dubAccent = MaterialTheme.colorScheme.primary
+    val textAccent = MaterialTheme.colorScheme.secondary
+    val musicAccent = MaterialTheme.colorScheme.tertiary
     val subAccent = palette.tight
     val importedAccent = palette.fits
     val videoLaneBg = videoAccent.copy(alpha = if (palette.isDark) 0.08f else 0.07f)
     val origLaneBg = origAccent.copy(alpha = if (palette.isDark) 0.07f else 0.07f)
     val dubLaneBg = dubAccent.copy(alpha = if (palette.isDark) 0.09f else 0.08f)
+    val textLaneBg = textAccent.copy(alpha = if (palette.isDark) 0.08f else 0.08f)
+    val musicLaneBg = musicAccent.copy(alpha = if (palette.isDark) 0.08f else 0.08f)
     val subLaneBg = subAccent.copy(alpha = if (palette.isDark) 0.08f else 0.09f)
     val importedLaneBg = importedAccent.copy(alpha = if (palette.isDark) 0.09f else 0.10f)
     val subClipColor = subAccent.copy(alpha = if (palette.isDark) 0.24f else 0.28f)
     val importedClipColor = importedAccent.copy(alpha = if (palette.isDark) 0.26f else 0.30f)
+    val textBlockColor = textAccent.copy(alpha = if (palette.isDark) 0.28f else 0.26f)
+    val musicBlockColor = musicAccent.copy(alpha = if (palette.isDark) 0.28f else 0.26f)
     val subTextColor = MaterialTheme.colorScheme.onSurface
     val waveColor = palette.waveOriginal
     val playheadColor = palette.playhead
@@ -368,61 +399,89 @@ internal fun MultiTrackTimeline(
                     .verticalScroll(scrollState)
                     .testTag("timeline_vertical_scroll"),
             ) {
-                // Track 1: Video Filmstrip
+                // Track 0: Text & Sticker Overlays
+                if (overlays.isNotEmpty() || isEditMode) {
+                    TimelineTrackRow(
+                        icon = Icons.Default.Title,
+                        label = stringResource(R.string.dubbing_timeline_track_text),
+                        accentColor = textAccent,
+                        laneBg = textLaneBg,
+                        dividerColor = dividerColor,
+                        highlighted = selectedOverlayId != null,
+                        height = laneHeight,
+                    ) {
+                        TextOverlayLaneCanvas(
+                            overlays = overlays,
+                            selectedOverlayId = selectedOverlayId,
+                            playheadMs = playheadMs,
+                            pxPerSec = pxPerSec,
+                            safeDurationMs = safeDurationMs,
+                            textMeasurer = textMeasurer,
+                            blockColor = textBlockColor,
+                            selectionStrokeColor = textAccent,
+                            textColor = subTextColor,
+                            horizontalScrubModifier = horizontalScrubModifier,
+                            onSelectOverlay = onSelectOverlay,
+                            onScrubTo = onScrubTo,
+                        )
+                    }
+                }
+
+                // Track 1: Video Filmstrip / Interactive Clip Lane
+                val effectiveClips = remember(videoClips, safeDurationMs) {
+                    videoClips.ifEmpty {
+                        listOf(
+                            VideoClip(
+                                id = "main_1",
+                                originId = "orig_main_1",
+                                sourceId = MAIN_SOURCE_ID,
+                                srcStartMs = 0L,
+                                srcEndMs = safeDurationMs,
+                            ),
+                        )
+                    }
+                }
                 TimelineTrackRow(
                     icon = Icons.Default.Movie,
                     label = stringResource(R.string.dubbing_timeline_track_video),
                     accentColor = videoAccent,
                     laneBg = videoLaneBg,
                     dividerColor = dividerColor,
-                    highlighted = false,
+                    highlighted = isEditMode || selectedClipId != null,
                     height = mediaLaneHeight,
-                    canvasModifier = Modifier
-                        .then(horizontalScrubModifier)
-                        .tapForPlayheadOrSegment(allowSegmentHit = false),
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        viewportWidthPx = size.width
-                        val centerX = size.width * 0.5f
-                        fun msToX(ms: Long): Float =
-                            centerX + ((ms - playheadMs).toFloat() / 1000f) * pxPerSec
-
-                        val visLeft = (playheadMs - (centerX / pxPerSec * 1000f)).toLong().coerceAtLeast(0L)
-                        val visRight = (playheadMs + ((size.width - centerX) / pxPerSec * 1000f)).toLong()
-                            .coerceAtMost(safeDurationMs)
-                        val tileH = (size.height - clipPadPx * 2f).coerceAtLeast(10f)
-                        val startTileMs = (visLeft / 2_000L) * 2_000L
-                        val tileEndMs = ((visRight / 2_000L) + 1L) * 2_000L
-                        val tilePlaceholderA = if (palette.isDark) Color(0xFF282D42) else Color(0xFFC8CFD9)
-                        val tilePlaceholderB = if (palette.isDark) Color(0xFF332D48) else Color(0xFFBAC3D1)
-                        var tMs = startTileMs
-                        while (tMs < tileEndMs && tMs < safeDurationMs) {
-                            val x0 = msToX(tMs)
-                            val x1 = msToX((tMs + 2_000L).coerceAtMost(safeDurationMs))
-                            val w = (x1 - x0).coerceAtLeast(2f)
-                            if (x1 >= 0f && x0 <= size.width) {
-                                val bmp = decodedThumbs[tMs]
-                                if (bmp != null) {
-                                    drawImage(
-                                        image = bmp,
-                                        dstOffset = IntOffset(x0.roundToInt(), clipPadPx.roundToInt()),
-                                        dstSize = IntSize(
-                                            w.roundToInt().coerceAtLeast(1),
-                                            tileH.roundToInt().coerceAtLeast(1),
-                                        ),
-                                    )
-                                } else {
-                                    val tileIdx = (tMs / 2_000L).toInt()
-                                    drawRect(
-                                        color = if (tileIdx % 2 == 0) tilePlaceholderA else tilePlaceholderB,
-                                        topLeft = Offset(x0, clipPadPx),
-                                        size = Size(w, tileH),
-                                    )
-                                }
-                            }
-                            tMs += 2_000L
+                    pinnedEndAction = if (isEditMode && onAddClipClick != null && !isReorderMode) {
+                        {
+                            PinnedAddClipButton(
+                                dividerColor = dividerColor,
+                                onClick = onAddClipClick,
+                            )
                         }
-                    }
+                    } else null,
+                ) {
+                    VideoClipLaneContent(
+                        clips = effectiveClips,
+                        selectedClipId = selectedClipId,
+                        isEditMode = isEditMode,
+                        isReorderMode = isReorderMode,
+                        playheadMs = playheadMs,
+                        safeDurationMs = safeDurationMs,
+                        pxPerSec = pxPerSec,
+                        viewportWidthPx = viewportWidthPx,
+                        segments = segments,
+                        decodedMainThumbs = decodedThumbs,
+                        sourceThumbnails = sourceThumbnails,
+                        onRequestSourceThumbnail = onRequestSourceThumbnail,
+                        onViewportMeasured = { viewportWidthPx = it },
+                        onSelectClip = onSelectClip,
+                        onEnterReorderMode = onEnterReorderMode,
+                        onExitReorderMode = onExitReorderMode,
+                        onMoveClip = onMoveClip,
+                        onPreviewTrimStart = onPreviewTrimStart,
+                        onPreviewTrimEnd = onPreviewTrimEnd,
+                        onCommitTrim = onCommitTrim,
+                        onScrubTo = onScrubTo,
+                        horizontalScrubModifier = horizontalScrubModifier,
+                    )
                 }
 
                 // Track 2: Original Audio Waveform
@@ -543,6 +602,34 @@ internal fun MultiTrackTimeline(
                                 )
                             }
                         }
+                    }
+                }
+
+                // Track 3b: Background Music Overlays
+                if (musicTracks.isNotEmpty() || isEditMode) {
+                    TimelineTrackRow(
+                        icon = Icons.Default.MusicNote,
+                        label = stringResource(R.string.dubbing_timeline_track_music),
+                        accentColor = musicAccent,
+                        laneBg = musicLaneBg,
+                        dividerColor = dividerColor,
+                        highlighted = selectedMusicTrackId != null,
+                        height = laneHeight,
+                    ) {
+                        MusicLaneCanvas(
+                            musicTracks = musicTracks,
+                            selectedTrackId = selectedMusicTrackId,
+                            playheadMs = playheadMs,
+                            pxPerSec = pxPerSec,
+                            safeDurationMs = safeDurationMs,
+                            textMeasurer = textMeasurer,
+                            blockColor = musicBlockColor,
+                            selectionStrokeColor = musicAccent,
+                            textColor = subTextColor,
+                            horizontalScrubModifier = horizontalScrubModifier,
+                            onSelectTrack = onSelectMusicTrack,
+                            onScrubTo = onScrubTo,
+                        )
                     }
                 }
 

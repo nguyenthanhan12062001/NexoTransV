@@ -163,4 +163,72 @@ class StreamingAudioEngineTest {
         val midSample = abs(samples[450 * 16].toInt())
         assertTrue("Expected boosted RMS loudness (>4000), got $midSample", midSample > 4_000)
     }
+
+    @Test
+    fun `mixStereoTracksStreaming blends optional vocals stem at requested volume`() {
+        val totalFrames = 16_000
+        val accomp = tempFolder.newFile("accomp_3stem.wav")
+        val vocals = tempFolder.newFile("vocals_3stem.wav")
+        BufferedOutputStream(FileOutputStream(accomp)).use { bos ->
+            WavFileUtil.writeStereoWavHeader(bos, 16_000, totalFrames * 4L)
+            val bb = ByteBuffer.allocate(totalFrames * 4).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(totalFrames) {
+                bb.putShort(4_000)
+                bb.putShort(4_000)
+            }
+            bos.write(bb.array())
+        }
+        BufferedOutputStream(FileOutputStream(vocals)).use { bos ->
+            WavFileUtil.writeStereoWavHeader(bos, 16_000, totalFrames * 4L)
+            val bb = ByteBuffer.allocate(totalFrames * 4).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(totalFrames) {
+                bb.putShort(10_000)
+                bb.putShort(10_000)
+            }
+            bos.write(bb.array())
+        }
+        val dub = createConstantMonoWav(tempFolder.newFile("dub_3stem.wav"), 16_000, 400L, 6_000)
+        val out = File(tempFolder.root, "mixed_3stem.wav")
+
+        StreamingAudioEngine.mixStereoTracksStreaming(
+            originalWav = accomp,
+            placements = listOf(AudioTimelinePlacement(dub.absolutePath, startMs = 200L, maxDurationMs = 400L, dubVolume = 1.0f)),
+            originalVolume = 0.5f,
+            autoDucking = false,
+            outputWav = out,
+            isAccompanimentStem = true,
+            vocalsStemWav = vocals,
+            vocalsStemVolume = 0.3f,
+        )
+
+        val bytes = out.readBytes()
+        val bb = ByteBuffer.wrap(bytes, 44, bytes.size - 44).order(ByteOrder.LITTLE_ENDIAN)
+        // Frame 400ms (6400): accomp 0.5*4000=2000 + vocals 0.3*10000=3000 + dub 6000 = 11000
+        bb.position(400 * 16 * 4)
+        val l = bb.short.toInt()
+        val r = bb.short.toInt()
+        assertTrue("Expected 3-stem L~11000, got $l", abs(l - 11_000) < 500)
+        assertTrue("Expected 3-stem R~11000, got $r", abs(r - 11_000) < 500)
+    }
+
+    @Test
+    fun `resampleWavToPcm16kMono converts stereo 44kHz wav to 16kHz mono pcm`() {
+        val srcRate = 44_100
+        val totalFrames = srcRate // 1.0s
+        val wav = tempFolder.newFile("vocals_44k.wav")
+        BufferedOutputStream(FileOutputStream(wav)).use { bos ->
+            WavFileUtil.writeStereoWavHeader(bos, srcRate, totalFrames * 4L)
+            val bb = ByteBuffer.allocate(totalFrames * 4).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(totalFrames) {
+                bb.putShort(5_000)
+                bb.putShort(5_000)
+            }
+            bos.write(bb.array())
+        }
+        val pcmOut = File(tempFolder.root, "vocals_16k.pcm")
+        val samplesWritten = StreamingAudioEngine.resampleWavToPcm16kMono(wav, pcmOut)
+
+        assertTrue("Expected ~16000 samples for 1s 16kHz mono PCM, got $samplesWritten", samplesWritten in 15_000L..17_000L)
+        assertEquals(samplesWritten * 2L, pcmOut.length())
+    }
 }

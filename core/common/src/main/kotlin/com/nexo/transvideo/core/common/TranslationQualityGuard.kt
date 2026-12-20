@@ -44,6 +44,18 @@ object TranslationQualityGuard {
             issues.add("Còn ký tự Hán")
             score -= 0.45f
         }
+        if (targetLanguage == TargetLanguage.VIETNAMESE && sourceLanguage == SourceLanguage.JAPANESE && containsJapaneseKana(dst)) {
+            issues.add("Còn ký tự tiếng Nhật")
+            score -= 0.45f
+        }
+        if (targetLanguage == TargetLanguage.VIETNAMESE && sourceLanguage == SourceLanguage.KOREAN && containsHangul(dst)) {
+            issues.add("Còn ký tự tiếng Hàn")
+            score -= 0.45f
+        }
+        if (targetLanguage == TargetLanguage.VIETNAMESE && sourceLanguage == SourceLanguage.THAI && containsThai(dst)) {
+            issues.add("Còn ký tự tiếng Thái")
+            score -= 0.45f
+        }
         if (targetLanguage == TargetLanguage.VIETNAMESE && looksLikeUntranslatedEnglish(src, dst, sourceLanguage)) {
             issues.add("Nghi còn tiếng Anh chưa dịch")
             score -= 0.5f
@@ -55,6 +67,7 @@ object TranslationQualityGuard {
         if (src.isNotEmpty() && src.length >= 2) {
             val ratioLimit = when (sourceLanguage) {
                 SourceLanguage.CHINESE, SourceLanguage.CANTONESE, SourceLanguage.JAPANESE -> maxOf(70, src.length * 10)
+                SourceLanguage.KOREAN, SourceLanguage.THAI -> maxOf(75, src.length * 6)
                 else -> maxOf(80, src.length * 4)
             }
             if (dst.length > ratioLimit) {
@@ -84,6 +97,26 @@ object TranslationQualityGuard {
                 code in 0x3400..0x4DBF ||
                 code in 0xF900..0xFAFF
         }
+    }
+
+    fun containsJapaneseKana(text: String): Boolean {
+        return text.any { ch ->
+            val code = ch.code
+            code in 0x3040..0x309F || code in 0x30A0..0x30FF
+        }
+    }
+
+    fun containsHangul(text: String): Boolean {
+        return text.any { ch ->
+            val code = ch.code
+            code in 0xAC00..0xD7AF ||
+                code in 0x1100..0x11FF ||
+                code in 0x3130..0x318F
+        }
+    }
+
+    fun containsThai(text: String): Boolean {
+        return text.any { ch -> ch.code in 0x0E00..0x0E7F }
     }
 
     fun hasVietnameseDiacritics(text: String): Boolean {
