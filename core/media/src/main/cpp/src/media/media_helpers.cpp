@@ -1,6 +1,7 @@
 #include "media/media_helpers.h"
 
 #include <fcntl.h>
+#include <media/NdkMediaCodec.h>
 #include <media/NdkMediaExtractor.h>
 #include <media/NdkMediaFormat.h>
 #include <media/NdkMediaMuxer.h>
@@ -397,7 +398,7 @@ Status passthroughRemuxSingleSource(
         info.size = static_cast<int32_t>(sampleSize);
         info.presentationTimeUs = std::max<int64_t>(0, sampleTime - basePtsUs);
         const uint32_t exFlags = AMediaExtractor_getSampleFlags(extractor.ptr);
-        info.flags = (exFlags & AMEDIAEXTRACTOR_SAMPLE_FLAG_SYNC) ? AMEDIACODEC_BUFFER_FLAG_SYNC_FRAME : 0;
+        info.flags = (exFlags & AMEDIAEXTRACTOR_SAMPLE_FLAG_SYNC) ? AMEDIACODEC_BUFFER_FLAG_KEY_FRAME : 0;
 
         const size_t dstTrack = (trackIdx == videoTrack)
             ? static_cast<size_t>(muxVideoTrack)
