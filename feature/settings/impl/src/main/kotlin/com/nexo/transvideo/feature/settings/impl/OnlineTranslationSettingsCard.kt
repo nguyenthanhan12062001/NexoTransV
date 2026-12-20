@@ -637,6 +637,9 @@ internal fun OnlineModelsSectionContent(
                         text = stringResource(R.string.settings_firebase_ai_title),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
                     )
                     Switch(
                         checked = false,

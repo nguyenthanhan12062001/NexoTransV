@@ -220,13 +220,9 @@ private fun OverlayHeaderRow(
     animatedFraction: Float,
 ) {
     val palette = NexoTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val titleRow: @Composable (Modifier) -> Unit = { titleModifier ->
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = titleModifier,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -240,7 +236,10 @@ private fun OverlayHeaderRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+    val badgesRow: @Composable (Modifier) -> Unit = { badgeModifier ->
         Row(
+            modifier = badgeModifier,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -265,7 +264,30 @@ private fun OverlayHeaderRow(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
             )
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (maxWidth < 460.dp) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                titleRow(Modifier.fillMaxWidth())
+                badgesRow(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                titleRow(Modifier.weight(1f))
+                badgesRow(Modifier)
+            }
         }
     }
 }
@@ -696,20 +718,21 @@ fun CompletionSummaryBanner(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 8.dp,
     ) {
-        Row(
-            modifier = Modifier
-                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            val hasWarning = summary is StudioCompletionSummary.Phase1Summary && summary.reviewCount > 0
+        val hasWarning = summary is StudioCompletionSummary.Phase1Summary && summary.reviewCount > 0
+        val hasPrimaryAction = when (summary) {
+            is StudioCompletionSummary.Phase1Summary -> summary.firstReviewSegmentId != null
+            is StudioCompletionSummary.Phase2Summary -> true
+        }
+        val infoIcon: @Composable () -> Unit = {
             Icon(
                 imageVector = if (hasWarning) Icons.Default.Warning else Icons.Default.CheckCircle,
                 contentDescription = null,
                 tint = if (hasWarning) palette.tightChip.content else palette.fits,
                 modifier = Modifier.size(20.dp),
             )
-            Column(modifier = Modifier.weight(1f, fill = false)) {
+        }
+        val infoColumn: @Composable (Modifier) -> Unit = { colModifier ->
+            Column(modifier = colModifier) {
                 Text(
                     text = stringResource(
                         when (summary) {
@@ -740,70 +763,117 @@ fun CompletionSummaryBanner(
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                when (summary) {
-                    is StudioCompletionSummary.Phase1Summary -> {
-                        if (summary.firstReviewSegmentId != null) {
-                            NexoTonalButton(
-                                onClick = onJumpToReview,
-                                shape = NexoShapes.Control,
-                                containerColor = palette.tightChip.container,
-                                contentColor = palette.tightChip.content,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("summary_jump_review_button"),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.dubbing_summary_jump_review),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                    is StudioCompletionSummary.Phase2Summary -> {
-                        NexoPrimaryFillButton(
-                            onClick = onPreviewNow,
+        }
+        val primaryActions: @Composable () -> Unit = {
+            when (summary) {
+                is StudioCompletionSummary.Phase1Summary -> {
+                    if (summary.firstReviewSegmentId != null) {
+                        NexoTonalButton(
+                            onClick = onJumpToReview,
+                            shape = NexoShapes.Control,
+                            containerColor = palette.tightChip.container,
+                            contentColor = palette.tightChip.content,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("summary_preview_now_button"),
+                            modifier = Modifier.testTag("summary_jump_review_button"),
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
-                                text = stringResource(R.string.dubbing_summary_preview_now),
+                                text = stringResource(R.string.dubbing_summary_jump_review),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                            )
-                        }
-                        IconButton(
-                            onClick = onSaveGallery,
-                            modifier = Modifier.testTag("summary_save_gallery_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SaveAlt,
-                                contentDescription = stringResource(R.string.dubbing_summary_save_gallery),
-                                modifier = Modifier.size(18.dp),
+                                softWrap = false,
                             )
                         }
                     }
                 }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("summary_dismiss_button"),
+                is StudioCompletionSummary.Phase2Summary -> {
+                    NexoPrimaryFillButton(
+                        onClick = onPreviewNow,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("summary_preview_now_button"),
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = stringResource(R.string.dubbing_summary_preview_now),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    IconButton(
+                        onClick = onSaveGallery,
+                        modifier = Modifier.testTag("summary_save_gallery_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SaveAlt,
+                            contentDescription = stringResource(R.string.dubbing_summary_save_gallery),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+        val dismissButton: @Composable () -> Unit = {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("summary_dismiss_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.dubbing_summary_dismiss_cd),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        BoxWithConstraints {
+            if (maxWidth < 460.dp && hasPrimaryAction) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.dubbing_summary_dismiss_cd),
-                        modifier = Modifier.size(18.dp),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        infoIcon()
+                        infoColumn(Modifier.weight(1f))
+                        dismissButton()
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    ) {
+                        primaryActions()
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    infoIcon()
+                    infoColumn(Modifier.weight(1f, fill = false))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        primaryActions()
+                        dismissButton()
+                    }
                 }
             }
         }
@@ -828,20 +898,17 @@ fun QuotaExhaustedBanner(
         border = BorderStroke(1.dp, palette.overflowChip.content.copy(alpha = 0.45f)),
         shadowElevation = 8.dp,
     ) {
-        Row(
-            modifier = Modifier
-                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        val warningIcon: @Composable () -> Unit = {
             Icon(
                 imageVector = Icons.Default.Warning,
                 contentDescription = null,
                 tint = palette.overflowChip.content,
                 modifier = Modifier.size(22.dp),
             )
+        }
+        val textColumn: @Composable (Modifier) -> Unit = { colModifier ->
             Column(
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = colModifier,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
@@ -871,48 +938,96 @@ fun QuotaExhaustedBanner(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        }
+        val actionButtons: @Composable () -> Unit = {
+            NexoPrimaryFillButton(
+                onClick = onSwitchProvider,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("quota_banner_switch_provider_button"),
             ) {
-                NexoPrimaryFillButton(
-                    onClick = onSwitchProvider,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("quota_banner_switch_provider_button"),
+                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(
+                    text = stringResource(R.string.dubbing_quota_banner_switch_cta),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            NexoTonalButton(
+                onClick = onRetry,
+                shape = NexoShapes.Control,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("quota_banner_retry_button"),
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                Text(
+                    text = stringResource(R.string.dubbing_quota_banner_retry_cta),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        val dismissButton: @Composable () -> Unit = {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("quota_banner_dismiss_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.dubbing_summary_dismiss_cd),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        BoxWithConstraints {
+            if (maxWidth < 520.dp) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = stringResource(R.string.dubbing_quota_banner_switch_cta),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        warningIcon()
+                        textColumn(Modifier.weight(1f))
+                        dismissButton()
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    ) {
+                        actionButtons()
+                    }
                 }
-                NexoTonalButton(
-                    onClick = onRetry,
-                    shape = NexoShapes.Control,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("quota_banner_retry_button"),
+            } else {
+                Row(
+                    modifier = Modifier
+                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Text(
-                        text = stringResource(R.string.dubbing_quota_banner_retry_cta),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("quota_banner_dismiss_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.dubbing_summary_dismiss_cd),
-                        modifier = Modifier.size(18.dp),
-                    )
+                    warningIcon()
+                    textColumn(Modifier.weight(1f, fill = false))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        actionButtons()
+                        dismissButton()
+                    }
                 }
             }
         }
