@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -87,6 +88,11 @@ internal fun VideoPreviewPane(
     onCommitCrop: () -> Unit = {},
     playheadMs: Long = 0L,
     overlays: List<OverlayItem> = emptyList(),
+    selectedOverlayId: String? = null,
+    onSelectOverlay: (String?) -> Unit = {},
+    onUpdateOverlay: (OverlayItem) -> Unit = {},
+    onDeleteOverlay: (String) -> Unit = {},
+    useGlPreviewEffects: Boolean = false,
 ) {
     val palette = NexoTheme.colors
     val sourceAspect = remember(project.width, project.height) {
@@ -133,6 +139,9 @@ internal fun VideoPreviewPane(
                 .aspectRatio(canvasAspect, matchHeightConstraintsFirst = true)
                 .clip(NexoShapes.Preview)
                 .background(canvasBgColor)
+                .pointerInput(selectedOverlayId) {
+                    detectTapGestures(onTap = { onSelectOverlay(null) })
+                }
                 .testTag("preview_canvas_frame"),
             contentAlignment = Alignment.Center,
         ) {
@@ -162,17 +171,23 @@ internal fun VideoPreviewPane(
                     },
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            rotationZ = clipRot
-                            scaleX = flipH
-                            scaleY = flipV
-                        },
+                        .then(
+                            if (!useGlPreviewEffects) {
+                                Modifier.graphicsLayer {
+                                    rotationZ = clipRot
+                                    scaleX = flipH
+                                    scaleY = flipV
+                                }
+                            } else {
+                                Modifier
+                            }
+                        ),
                 )
             }
 
-            // Preview filter tint overlay (non-Surface-blocking approximation for live preview)
+            // Fallback filter tint overlay when Media3 GL effects are unavailable (e.g., Robolectric/legacy)
             val activeFilter = activeClip?.filter
-            if (activeFilter != null && !activeFilter.isIdentity()) {
+            if (!useGlPreviewEffects && activeFilter != null && !activeFilter.isIdentity()) {
                 val tintColor = previewFilterTintColor(activeFilter)
                 if (tintColor != Color.Transparent) {
                     Box(
@@ -183,7 +198,7 @@ internal fun VideoPreviewPane(
                 }
             }
 
-            // Text / Sticker overlays active at current playhead
+            // Interactive Text / Sticker overlays active at current playhead
             val visibleOverlays = remember(overlays, playheadMs) {
                 overlays.filter { ov ->
                     ov.kind != OverlayKind.SUBTITLE &&
@@ -192,46 +207,15 @@ internal fun VideoPreviewPane(
                 }
             }
             if (visibleOverlays.isNotEmpty()) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val density = LocalDensity.current
-                    val wPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-                    val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-                    visibleOverlays.forEach { ov ->
-                        Box(
-                            modifier = Modifier
-                                .offset {
-                                    IntOffset(
-                                        ((ov.x.coerceIn(0.05f, 0.95f) * wPx) - (wPx * 0.25f)).roundToInt()
-                                            .coerceIn(0, (wPx * 0.5f).roundToInt()),
-                                        ((ov.y.coerceIn(0.05f, 0.95f) * hPx) - 24).roundToInt()
-                                            .coerceIn(0, (hPx - 32f).coerceAtLeast(0f).roundToInt()),
-                                    )
-                                }
-                                .graphicsLayer {
-                                    scaleX = ov.scale.coerceIn(0.5f, 3f)
-                                    scaleY = ov.scale.coerceIn(0.5f, 3f)
-                                    rotationZ = ov.rotationDegrees
-                                    alpha = ov.opacity.coerceIn(0f, 1f)
-                                }
-                                .clip(NexoShapes.Control)
-                                .background(Color(ov.bgColorArgb))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                .testTag("preview_overlay_item_${ov.id}"),
-                        ) {
-                            Text(
-                                text = ov.text,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = ov.fontSizeSp.coerceIn(10f, 34f).sp,
-                                ),
-                                color = Color(ov.colorArgb),
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+                InteractivePreviewOverlayLayer(
+                    visibleOverlays = visibleOverlays,
+                    playheadMs = playheadMs,
+                    selectedOverlayId = selectedOverlayId,
+                    onSelectOverlay = onSelectOverlay,
+                    onUpdateOverlay = onUpdateOverlay,
+                    onDeleteOverlay = onDeleteOverlay,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
 
             // Interactive crop overlay drawn directly over the preview when Crop tool is open

@@ -117,6 +117,8 @@ internal fun ClipToolPanel(
     onToggleMainTrackMagnet: (Boolean) -> Unit = {},
     onSplitAllAtPlayhead: () -> Unit = {},
     onToggleKeyframeAtPlayhead: (OverlayItem) -> Unit = {},
+    isDetectingBeats: Boolean = false,
+    onDetectBeats: (String) -> Unit = {},
 ) {
     val titleRes = when (tool) {
         ClipTool.SPEED -> R.string.dubbing_edit_speed
@@ -197,6 +199,8 @@ internal fun ClipToolPanel(
                 onUpdateOverlay = onUpdateOverlay,
                 onDeleteOverlay = onDeleteOverlay,
                 onAddSticker = onAddSticker,
+                playheadMs = playheadMs,
+                onToggleKeyframeAtPlayhead = onToggleKeyframeAtPlayhead,
             )
             ClipTool.MUSIC -> MusicPanelContent(
                 musicTracks = musicTracks,
@@ -206,6 +210,8 @@ internal fun ClipToolPanel(
                 onAddMusicClick = onAddMusicClick,
                 onUpdateTrack = onUpdateMusicTrack,
                 onDeleteTrack = onDeleteMusicTrack,
+                isDetectingBeats = isDetectingBeats,
+                onDetectBeats = onDetectBeats,
             )
             ClipTool.FILTER -> {
                 val clip = selectedClip ?: fallbackClip ?: return@StudioDockedPanel

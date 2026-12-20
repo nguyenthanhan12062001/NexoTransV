@@ -620,4 +620,11 @@
     <string name="dubbing_edit_transition_apply_all">Apply to all</string>
     <string name="dubbing_edit_filter_intensity">Filter intensity</string>
     <string name="dubbing_edit_preset_export_title">Quick export presets</string>
+    <string name="dubbing_preview_overlay_delete">Delete overlay</string>
+    <string name="dubbing_edit_music_detect_beats">Detect beats (Auto-Beat)</string>
+    <string name="dubbing_edit_music_detecting_beats">Analyzing beats...</string>
+    <string name="dubbing_edit_music_fade_in">Fade in: %.1fs</string>
+    <string name="dubbing_edit_music_fade_out">Fade out: %.1fs</string>
+    <string name="dubbing_edit_music_beats_found">Added %1$d beat markers to the timeline.</string>
+    <string name="dubbing_edit_music_beats_none">No distinct beats detected in this music track.</string>
 </resources>

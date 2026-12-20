@@ -146,6 +146,8 @@ fun DubbingStudioScreen(
         if (isPlayingDubbedOutput) emptyList() else project?.videoClips.orEmpty()
     }
 
+    var glPreviewEffectsActive by remember { mutableStateOf(false) }
+
     val exoPlayer = rememberSyncedStudioPlayer(
         context = context,
         viewModel = viewModel,
@@ -156,6 +158,7 @@ fun DubbingStudioScreen(
         snackbarHostState = snackbarHostState,
         haptic = haptic,
         onOpenModelsManager = onOpenModelsManager,
+        onGlPreviewEffectsActiveChanged = { glPreviewEffectsActive = it },
     )
 
     Scaffold(
@@ -233,6 +236,7 @@ fun DubbingStudioScreen(
                                 },
                                 onLaunchWithNotificationPrompt = pickers.launchWithNotificationPrompt,
                                 onToggleOrientation = toggleOrientation,
+                                useGlPreviewEffects = glPreviewEffectsActive,
                                 onEvent = viewModel::onEvent,
                             )
                         }
@@ -259,6 +263,7 @@ fun DubbingStudioScreen(
                                 onRequestRetranslateSelected = { showRetranslateDialog = true },
                                 onClearRetranslateDialog = { showRetranslateDialog = false },
                                 onToggleOrientation = toggleOrientation,
+                                useGlPreviewEffects = glPreviewEffectsActive,
                                 onEvent = viewModel::onEvent,
                             )
                         }
@@ -353,6 +358,11 @@ fun DubbingStudioScreen(
                                                 onCommitCrop = {},
                                                 playheadMs = state.playheadMs,
                                                 overlays = project.overlays,
+                                                selectedOverlayId = state.selectedOverlayId,
+                                                onSelectOverlay = { viewModel.onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
+                                                onUpdateOverlay = { viewModel.onEvent(DubbingStudioUiEvent.UpdateOverlay(it)) },
+                                                onDeleteOverlay = { viewModel.onEvent(DubbingStudioUiEvent.DeleteOverlay(it)) },
+                                                useGlPreviewEffects = glPreviewEffectsActive,
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .fillMaxHeight(),
@@ -466,6 +476,8 @@ fun DubbingStudioScreen(
                                             selectedMusicTrackId = state.selectedMusicTrackId,
                                             onSelectOverlay = { viewModel.onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
                                             onSelectMusicTrack = { viewModel.onEvent(DubbingStudioUiEvent.SelectMusicTrack(it)) },
+                                            markers = project.markers,
+                                            mainTrackMagnet = project.mainTrackMagnet,
                                         )
                                     }
                                 }

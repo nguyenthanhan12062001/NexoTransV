@@ -656,4 +656,11 @@
     <string name="dubbing_edit_transition_apply_all">Áp dụng tất cả</string>
     <string name="dubbing_edit_filter_intensity">Cường độ bộ lọc</string>
     <string name="dubbing_edit_preset_export_title">Mẫu xuất nhanh</string>
+    <string name="dubbing_preview_overlay_delete">Xóa lớp phủ</string>
+    <string name="dubbing_edit_music_detect_beats">Tách nhịp (Auto-Beat)</string>
+    <string name="dubbing_edit_music_detecting_beats">Đang phân tích nhịp...</string>
+    <string name="dubbing_edit_music_fade_in">Nhỏ dần vào: %.1fs</string>
+    <string name="dubbing_edit_music_fade_out">Nhỏ dần ra: %.1fs</string>
+    <string name="dubbing_edit_music_beats_found">Đã đánh dấu %1$d nhịp nhạc trên timeline.</string>
+    <string name="dubbing_edit_music_beats_none">Không phát hiện nhịp rõ ràng trong bản nhạc này.</string>
 </resources>

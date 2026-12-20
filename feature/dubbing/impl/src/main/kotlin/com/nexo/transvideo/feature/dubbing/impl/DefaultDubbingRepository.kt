@@ -426,6 +426,12 @@ class DefaultDubbingRepository(
     override suspend fun exportEditedVideoOnly(projectId: String): Result<DubbingProject> =
         projectManager.exportEditedVideoOnly(projectId)
 
+    override suspend fun detectMusicBeatMarkers(
+        projectId: String,
+        trackId: String,
+    ): Result<DubbingProject> =
+        projectManager.detectMusicBeatMarkers(projectId, trackId)
+
     override suspend fun deleteProject(projectId: String): Result<Unit> =
         state.deleteProject(projectId)
 

@@ -168,6 +168,7 @@ internal class DubbingStudioEditHandler(
             is DubbingStudioUiEvent.AddStickerOverlay -> handleAddStickerOverlay(event.glyph)
             is DubbingStudioUiEvent.ApplyExportPlatformPreset -> handleApplyExportPlatformPreset(event.preset)
             is DubbingStudioUiEvent.UpdateExportConfig -> handleUpdateExportConfig(event.config)
+            is DubbingStudioUiEvent.DetectMusicBeats -> handleDetectMusicBeats(event.trackId)
             else -> return false
         }
         return true
@@ -766,12 +767,22 @@ internal class DubbingStudioEditHandler(
     private fun handleToggleOverlayKeyframeAtPlayhead(overlay: OverlayItem) {
         val relMs = (localState.value.playheadMs - overlay.startMs).coerceAtLeast(0L)
         val exists = overlay.keyframesScale.any { kotlin.math.abs(it.tMs - relMs) <= 50L }
-        val nextKfs = if (exists) {
-            EditOps.deleteFloatKeyframe(overlay.keyframesScale, relMs, toleranceMs = 50L)
+        val updated = if (exists) {
+            overlay.copy(
+                keyframesX = EditOps.deleteFloatKeyframe(overlay.keyframesX, relMs, toleranceMs = 50L),
+                keyframesY = EditOps.deleteFloatKeyframe(overlay.keyframesY, relMs, toleranceMs = 50L),
+                keyframesScale = EditOps.deleteFloatKeyframe(overlay.keyframesScale, relMs, toleranceMs = 50L),
+                keyframesRotation = EditOps.deleteFloatKeyframe(overlay.keyframesRotation, relMs, toleranceMs = 50L),
+            )
         } else {
-            EditOps.addOrUpdateFloatKeyframe(overlay.keyframesScale, FloatKeyframe(tMs = relMs, value = overlay.scale), toleranceMs = 50L)
+            overlay.copy(
+                keyframesX = EditOps.addOrUpdateFloatKeyframe(overlay.keyframesX, FloatKeyframe(tMs = relMs, value = overlay.x), toleranceMs = 50L),
+                keyframesY = EditOps.addOrUpdateFloatKeyframe(overlay.keyframesY, FloatKeyframe(tMs = relMs, value = overlay.y), toleranceMs = 50L),
+                keyframesScale = EditOps.addOrUpdateFloatKeyframe(overlay.keyframesScale, FloatKeyframe(tMs = relMs, value = overlay.scale), toleranceMs = 50L),
+                keyframesRotation = EditOps.addOrUpdateFloatKeyframe(overlay.keyframesRotation, FloatKeyframe(tMs = relMs, value = overlay.rotationDegrees), toleranceMs = 50L),
+            )
         }
-        handleUpdateOverlay(overlay.copy(keyframesScale = nextKfs))
+        handleUpdateOverlay(updated)
     }
 
     private fun handleAddStickerOverlay(glyph: String) {
@@ -814,5 +825,59 @@ internal class DubbingStudioEditHandler(
             nextCanvas = nextCanvas,
             nextExportConfig = nextExport,
         )
+    }
+
+    private fun handleDetectMusicBeats(trackId: String) {
+        if (localState.value.isDetectingBeats) return
+        val proj = currentState().project ?: return
+        val before = currentSnapshot(proj)
+        val beatPrefix = "beat_${trackId.take(4)}_"
+        undoStack.pushBeforeEdit(before)
+        localState.update {
+            it.copy(
+                isDetectingBeats = true,
+                canUndo = undoStack.canUndo,
+                canRedo = undoStack.canRedo,
+            )
+        }
+        scope.launch {
+            try {
+                dubbingRepository.detectMusicBeatMarkers(projectId, trackId)
+                    .onSuccess { updated ->
+                        val addedCount = updated.markers.count { it.id.startsWith(beatPrefix) }
+                        if (addedCount > 0) {
+                            sendEffect(DubbingStudioEffect.TriggerHaptic)
+                            sendEffect(
+                                DubbingStudioEffect.ShowMessage(
+                                    DubbingUiText.Resource(R.string.dubbing_edit_music_beats_found, listOf(addedCount))
+                                )
+                            )
+                        } else {
+                            undoStack.popUndo(before)
+                            sendEffect(
+                                DubbingStudioEffect.ShowMessage(
+                                    DubbingUiText.Resource(R.string.dubbing_edit_music_beats_none)
+                                )
+                            )
+                        }
+                    }
+                    .onFailure { err ->
+                        undoStack.popUndo(before)
+                        sendEffect(
+                            DubbingStudioEffect.ShowMessage(
+                                err.toDubbingUiText(R.string.dubbing_edit_music_beats_none)
+                            )
+                        )
+                    }
+            } finally {
+                localState.update {
+                    it.copy(
+                        isDetectingBeats = false,
+                        canUndo = undoStack.canUndo,
+                        canRedo = undoStack.canRedo,
+                    )
+                }
+            }
+        }
     }
 }

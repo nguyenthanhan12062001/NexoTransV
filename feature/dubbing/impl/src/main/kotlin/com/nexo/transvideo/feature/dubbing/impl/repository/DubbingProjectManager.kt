@@ -1,6 +1,7 @@
 package com.nexo.transvideo.feature.dubbing.impl.repository
 
 import com.nexo.transvideo.core.common.AnchorTimeAligner
+import com.nexo.transvideo.core.common.BeatDetector
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.common.EditOps
 import com.nexo.transvideo.core.common.TimelineMapper
@@ -22,8 +23,10 @@ import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.model.SourceLanguage
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
+import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.core.model.VideoExportConfig
+import kotlin.math.abs
 import com.nexo.transvideo.feature.dubbing.api.ProjectEditSnapshot
 import com.nexo.transvideo.feature.dubbing.impl.JsonProjectStorage
 import com.nexo.transvideo.feature.settings.api.SettingsRepository
@@ -382,7 +385,58 @@ internal class DubbingProjectManager(
         overlays = snapshot.overlays,
         musicTracks = snapshot.musicTracks,
         exportConfig = snapshot.exportConfig,
+        markers = snapshot.markers,
+        effectClips = snapshot.effectClips,
+        mainTrackMagnet = snapshot.mainTrackMagnet,
     )
+
+    suspend fun detectMusicBeatMarkers(
+        projectId: String,
+        trackId: String,
+    ): Result<DubbingProject> = withContext(dispatchers.io) {
+        val proj = state.findProject(projectId)
+            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+        val track = proj.musicTracks.firstOrNull { it.id == trackId }
+            ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy track nhạc."))
+        val analyzeMaxMs = (if (track.durationMs > 0L) track.durationMs else proj.durationMs)
+            .coerceIn(1_000L, 180_000L)
+        val samples = mediaProcessor.decodeAudioTo16kMonoSamples(
+            audioUriString = track.uriString,
+            maxDurationMs = analyzeMaxMs,
+        ).getOrElse { return@withContext Result.failure(it) }
+
+        val detectedLocalMs = BeatDetector.detectBeatMarkersMs(samples).take(120)
+        if (detectedLocalMs.isEmpty()) {
+            return@withContext Result.success(proj)
+        }
+        val beatPrefix = "beat_${track.id.take(4)}_"
+        state.mutateProjectLocked(projectId) { latest ->
+            val projectLimitMs = latest.durationMs.coerceAtLeast(analyzeMaxMs)
+            var mergedMarkers = latest.markers.filterNot { it.id.startsWith(beatPrefix) }
+            detectedLocalMs.forEachIndexed { idx, localMs ->
+                val timelineMs = track.startMs + localMs
+                if (timelineMs in 0L..projectLimitMs &&
+                    mergedMarkers.none { abs(it.tMs - timelineMs) < 50L }
+                ) {
+                    mergedMarkers = EditOps.addMarker(
+                        markers = mergedMarkers,
+                        marker = TimelineMarker(
+                            id = "$beatPrefix$idx",
+                            tMs = timelineMs,
+                            label = "♪",
+                            colorArgb = 0xFF4DD0E1.toInt(),
+                        ),
+                    )
+                }
+            }
+            Result.success(
+                latest.copy(
+                    markers = mergedMarkers,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
 
     suspend fun addMediaSourceAndClip(
         projectId: String,

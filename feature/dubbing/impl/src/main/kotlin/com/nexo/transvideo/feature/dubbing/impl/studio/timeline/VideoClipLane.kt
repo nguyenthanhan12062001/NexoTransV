@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
+import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.core.ui.theme.NexoTheme
 import com.nexo.transvideo.feature.dubbing.impl.R
@@ -107,6 +108,8 @@ internal fun VideoClipLaneContent(
     onCommitTrim: () -> Unit,
     onScrubTo: (Long) -> Unit,
     horizontalScrubModifier: Modifier,
+    markers: List<TimelineMarker> = emptyList(),
+    mainTrackMagnet: Boolean = true,
 ) {
     val palette = NexoTheme.colors
     val density = LocalDensity.current
@@ -114,6 +117,8 @@ internal fun VideoClipLaneContent(
     val latestPlayheadMs by rememberUpdatedState(playheadMs)
     val latestClips by rememberUpdatedState(clips)
     val latestSegments by rememberUpdatedState(segments)
+    val latestMarkers by rememberUpdatedState(markers)
+    val latestMagnet by rememberUpdatedState(mainTrackMagnet)
     val latestOnRequestSourceThumb by rememberUpdatedState(onRequestSourceThumbnail)
     val latestOnSelectClip by rememberUpdatedState(onSelectClip)
     val latestOnEnterReorder by rememberUpdatedState(onEnterReorderMode)
@@ -190,6 +195,7 @@ internal fun VideoClipLaneContent(
     val tilePlaceholderB = if (palette.isDark) Color(0xFF332D48) else Color(0xFFBAC3D1)
 
     fun computeSnap(candidateMs: Long, excludeClipId: String): Long? {
+        if (!latestMagnet) return null
         val targets = buildList {
             add(latestPlayheadMs)
             add(0L)
@@ -203,6 +209,9 @@ internal fun VideoClipLaneContent(
             latestSegments.forEach { seg ->
                 add(seg.startMs)
                 add(seg.endMs)
+            }
+            latestMarkers.forEach { mk ->
+                add(mk.tMs)
             }
         }
         return targets

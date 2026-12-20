@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -104,6 +105,32 @@ internal fun TextOverlayLaneCanvas(
                     ),
                 )
             }
+            // Keyframe diamond indicators along the overlay block
+            val rawKfTimes = (ov.keyframesX + ov.keyframesY + ov.keyframesScale + ov.keyframesRotation + ov.keyframesOpacity)
+                .map { it.tMs }
+                .sorted()
+            val distinctKfTimes = mutableListOf<Long>()
+            for (t in rawKfTimes) {
+                if (distinctKfTimes.isEmpty() || t - distinctKfTimes.last() >= 40L) {
+                    distinctKfTimes.add(t)
+                }
+            }
+            val diamondR = 4.5f
+            val midY = padPx + blockH - 6.5f
+            val diamondColor = Color(0xFFFFD54F)
+            for (relMs in distinctKfTimes) {
+                val kx = msToX(ov.startMs + relMs)
+                if (kx in x0..x1) {
+                    val path = Path().apply {
+                        moveTo(kx, midY - diamondR)
+                        lineTo(kx + diamondR, midY)
+                        lineTo(kx, midY + diamondR)
+                        lineTo(kx - diamondR, midY)
+                        close()
+                    }
+                    drawPath(path = path, color = diamondColor)
+                }
+            }
         }
     }
 }
@@ -192,6 +219,32 @@ internal fun MusicLaneCanvas(
                         fontWeight = FontWeight.SemiBold,
                     ),
                 )
+            }
+            // Fade-in & Fade-out envelope shading on music block
+            val fadeShade = selectionStrokeColor.copy(alpha = 0.28f)
+            if (tr.fadeInMs > 0L) {
+                val fiW = ((tr.fadeInMs.toFloat() / 1000f) * pxPerSec).coerceAtMost(blockW * 0.45f)
+                if (fiW > 2f) {
+                    val fiPath = Path().apply {
+                        moveTo(x0, padPx)
+                        lineTo(x0 + fiW, padPx)
+                        lineTo(x0, padPx + blockH)
+                        close()
+                    }
+                    drawPath(path = fiPath, color = fadeShade)
+                }
+            }
+            if (tr.fadeOutMs > 0L) {
+                val foW = ((tr.fadeOutMs.toFloat() / 1000f) * pxPerSec).coerceAtMost(blockW * 0.45f)
+                if (foW > 2f) {
+                    val foPath = Path().apply {
+                        moveTo(x0 + blockW - foW, padPx)
+                        lineTo(x0 + blockW, padPx)
+                        lineTo(x0 + blockW, padPx + blockH)
+                        close()
+                    }
+                    drawPath(path = foPath, color = fadeShade)
+                }
             }
         }
     }

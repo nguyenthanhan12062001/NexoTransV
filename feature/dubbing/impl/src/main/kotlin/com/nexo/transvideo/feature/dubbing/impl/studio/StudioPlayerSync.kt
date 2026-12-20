@@ -13,6 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -24,6 +27,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.media.LiveDubOverlayAudioProcessor
 import com.nexo.transvideo.core.media.LiveDubOverlayClip
+import com.nexo.transvideo.core.media.edit.Media3EffectFactory
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioEffect
@@ -50,8 +54,10 @@ internal fun rememberSyncedStudioPlayer(
     snackbarHostState: SnackbarHostState,
     haptic: HapticFeedback,
     onOpenModelsManager: () -> Unit,
+    onGlPreviewEffectsActiveChanged: (Boolean) -> Unit = {},
 ): ExoPlayer? {
     val latestClips by rememberUpdatedState(activeClipsForPlayer)
+    val latestGlCallback by rememberUpdatedState(onGlPreviewEffectsActiveChanged)
 
     // Thread-safe playhead mirror for the real-time ExoPlayer audio processor thread.
     val playbackPosMsRef = remember { AtomicLong(0L) }
@@ -117,6 +123,43 @@ internal fun rememberSyncedStudioPlayer(
         }
         liveOverlayProcessor.updateClips(clips)
         liveOverlayProcessor.enabled = clips.isNotEmpty()
+    }
+
+    val activeClipAtPlayhead = remember(activeClipsForPlayer, state.playheadMs) {
+        if (activeClipsForPlayer.isEmpty()) {
+            null
+        } else {
+            val mapped = TimelineMapper.timelineToSource(activeClipsForPlayer, state.playheadMs)
+            activeClipsForPlayer.getOrNull(mapped.clipIndex)
+        }
+    }
+
+    LaunchedEffect(
+        exoPlayer,
+        activeClipAtPlayhead?.id,
+        activeClipAtPlayhead?.crop,
+        activeClipAtPlayhead?.rotationDegrees,
+        activeClipAtPlayhead?.flipH,
+        activeClipAtPlayhead?.flipV,
+        activeClipAtPlayhead?.filter,
+        activeClipAtPlayhead?.adjustments,
+        project?.canvas,
+    ) {
+        val player = exoPlayer ?: return@LaunchedEffect
+        val canvas = project?.canvas ?: return@LaunchedEffect
+        delay(50L)
+        val effects = Media3EffectFactory.buildPreviewEffects(
+            clip = activeClipAtPlayhead,
+            canvas = canvas,
+        )
+        val applied = runCatching {
+            player.setVideoEffects(effects)
+            effects.isNotEmpty()
+        }.getOrElse {
+            latestGlCallback(false)
+            return@LaunchedEffect
+        }
+        latestGlCallback(applied)
     }
 
     LaunchedEffect(activeVideoUri, activeClipsForPlayer, project?.mediaSources, exoPlayer) {

@@ -3,25 +3,68 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.14",
-    "versionCode": 32,
+    "versionName": "2.1.0",
+    "versionCode": 36,
     "status": "draft",
     "releasedAt": "2026-12-20",
-    "tag": "v2.0.14",
+    "tag": "v2.1.0",
     "commitSha": "",
-    "releaseNotes": "v2.0.14: Added C++ native status indicator dot (green/gray) in Settings About card, fixed Media3 fallback export stalling at 52% with progress polling and stall watchdog, added Phase 2 step-by-step checkpointing to preserve synthesized audio on cancel, fixed missing Phase 2 EXTRACT_AUDIO progress bar and delayed live feed, and resolved remaining portrait narrow-width issues."
+    "releaseNotes": "v2.1.0: Live ExoPlayer GL preview parity, upgraded Media3 export effects & multi-track BGM mixing, direct-on-canvas overlay drag/pinch/rotate with snap guides, music auto-beat detection, fade ramps, keyframe diamonds, and ruler beat markers."
   },
   "beta": {
-    "versionName": "2.1.0-beta.15",
-    "versionCode": 33,
-    "baseStableVersionCode": 32,
+    "versionName": "2.1.0-beta.17",
+    "versionCode": 37,
+    "baseStableVersionCode": 36,
     "status": "draft",
     "releasedAt": "2026-12-20",
-    "tag": "beta-v2.1.0-beta.15",
+    "tag": "beta-v2.1.0-beta.17",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.15 aligned with v2.0.14 About C++ native status indicator, Media3 export progress/stall fix, Phase 2 step checkpointing, and live feed fixes."
+    "releaseNotes": "Beta v2.1.0-beta.17 aligned with v2.1.0 live GL preview, upgraded Media3 fallback effects/BGM mixing, direct canvas overlay gestures, and beat detection."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.1.0",
+      "versionCode": 36,
+      "date": "2026-12-20",
+      "tag": "v2.1.0",
+      "notes": [
+        "Added live GPU video preview effects on ExoPlayer via Media3EffectFactory (17 filter presets, ColorAdjustments, crop, rotate, flip, and canvas framing) plus live animated text/sticker overlays via AnimationEval.",
+        "Upgraded Media3VideoEditEngine fallback with per-clip crop, rotation/flip, 17 color filters + ColorAdjustments, speed/pitch control, clip fades, time-gated animated BitmapOverlay rendering, background musicTrack mixing (start/duration/volume/fadeIn/fadeOut), and configured video bitrate/HEVC export.",
+        "Added direct-on-canvas overlay gestures in VideoPreviewPane (tap-to-select, tap empty canvas to deselect, 1-finger drag, 2-finger pinch-scale & twist-rotate, cyan snap-to-center guides with haptics, and 48dp delete badge).",
+        "Added music auto-beat detection (MediaProcessor.decodeAudioTo16kMonoSamples + BeatDetector -> TimelineMarker pins), music fade-in/out sliders & lane envelope ramps, quick keyframe toggles & timeline diamonds, marker ruler rendering, and marker-snap trimming."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.17",
+      "versionCode": 37,
+      "date": "2026-12-20",
+      "tag": "beta-v2.1.0-beta.17",
+      "notes": [
+        "Aligned beta channel with v2.1.0 live GL preview, upgraded Media3 fallback effects/BGM mixing, direct canvas overlay gestures, and beat detection."
+      ]
+    },
+    {
+      "channel": "stable",
+      "versionName": "2.0.15",
+      "versionCode": 34,
+      "date": "2026-12-20",
+      "tag": "v2.0.15",
+      "notes": [
+        "Fixed Phase2DubRemuxRunner emitting PipelinePhase.EXTRACT_AUDIO (which caused ProcessingOverlay to show Phase 1 Step 1/3) when original_mix.wav is absent after importing SRT and skipping Phase 1; now emits PipelinePhase.TTS_SYNTHESIS step-0 Preparation progress (fraction 0f..0.045f)."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.16",
+      "versionCode": 35,
+      "date": "2026-12-20",
+      "tag": "beta-v2.1.0-beta.16",
+      "notes": [
+        "Aligned beta channel with v2.0.15 Phase 2 preparation progress fix when skipping Phase 1."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.14",

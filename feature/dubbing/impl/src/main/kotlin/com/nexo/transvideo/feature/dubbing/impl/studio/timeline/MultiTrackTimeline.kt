@@ -51,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,6 +78,7 @@ import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.OverlayItem
 import com.nexo.transvideo.core.model.SubtitleLane
+import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.core.ui.theme.NexoTheme
 import com.nexo.transvideo.core.ui.theme.resolveSegmentVisualStyle
@@ -131,6 +133,8 @@ internal fun MultiTrackTimeline(
     selectedMusicTrackId: String? = null,
     onSelectOverlay: (String) -> Unit = {},
     onSelectMusicTrack: (String) -> Unit = {},
+    markers: List<TimelineMarker> = emptyList(),
+    mainTrackMagnet: Boolean = true,
 ) {
     val safeDurationMs = durationMs.coerceAtLeast(1_000L)
     val palette = NexoTheme.colors
@@ -372,6 +376,26 @@ internal fun MultiTrackTimeline(
                         tickMs += stepMs
                     }
 
+                    // Beat & manual timeline markers along ruler
+                    markers.forEach { mk ->
+                        val mx = msToX(mk.tMs)
+                        if (mx in -12f..(size.width + 12f)) {
+                            val mkColor = Color(mk.colorArgb)
+                            val tipY = size.height - 1f
+                            val topY = size.height * 0.45f
+                            val midY = (topY + tipY) * 0.5f
+                            val halfW = 4.5f
+                            val diamond = Path().apply {
+                                moveTo(mx, topY)
+                                lineTo(mx + halfW, midY)
+                                lineTo(mx, tipY)
+                                lineTo(mx - halfW, midY)
+                                close()
+                            }
+                            drawPath(path = diamond, color = mkColor)
+                        }
+                    }
+
                     // Top playhead handle
                     drawLine(
                         color = playheadColor,
@@ -481,6 +505,8 @@ internal fun MultiTrackTimeline(
                         onCommitTrim = onCommitTrim,
                         onScrubTo = onScrubTo,
                         horizontalScrubModifier = horizontalScrubModifier,
+                        markers = markers,
+                        mainTrackMagnet = mainTrackMagnet,
                     )
                 }
 

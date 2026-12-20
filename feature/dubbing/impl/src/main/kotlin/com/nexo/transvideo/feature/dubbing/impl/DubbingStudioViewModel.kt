@@ -125,6 +125,7 @@ class DubbingStudioViewModel(
             lastExportedEditRevision = local.lastExportedEditRevision ?: (base.project?.editRevision ?: 0),
             dismissedReexportRevision = local.dismissedReexportRevision,
             isExportingEditedVideo = local.isExportingEditedVideo,
+            isDetectingBeats = local.isDetectingBeats,
         )
     }.stateIn(
         scope = viewModelScope,

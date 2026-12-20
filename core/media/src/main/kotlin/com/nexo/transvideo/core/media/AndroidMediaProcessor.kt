@@ -976,6 +976,19 @@ class AndroidMediaProcessor(
         }
     }
 
+    override suspend fun decodeAudioTo16kMonoSamples(
+        audioUriString: String,
+        maxDurationMs: Long,
+    ): Result<FloatArray> = withContext(dispatchers.io) {
+        runCatching {
+            MediaPcmDecoder.decodeTo16kMonoSamples(
+                context = context,
+                uriString = audioUriString,
+                maxDurationMs = maxDurationMs,
+            )
+        }
+    }
+
     override fun cancel() {
         cancelled.set(true)
         activeTransformer?.cancel()

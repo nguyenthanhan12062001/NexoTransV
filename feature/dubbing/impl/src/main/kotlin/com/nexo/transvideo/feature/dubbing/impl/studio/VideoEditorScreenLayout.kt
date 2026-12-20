@@ -52,6 +52,7 @@ internal fun VideoEditorScreenLayout(
     onToggleOrientation: () -> Unit,
     onEvent: (DubbingStudioUiEvent) -> Unit,
     modifier: Modifier = Modifier,
+    useGlPreviewEffects: Boolean = false,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isPortrait = maxHeight > maxWidth
@@ -122,6 +123,11 @@ internal fun VideoEditorScreenLayout(
                     onCommitCrop = { onEvent(DubbingStudioUiEvent.CommitClipPropertyEdit) },
                     playheadMs = state.playheadMs,
                     overlays = project.overlays,
+                    selectedOverlayId = state.selectedOverlayId,
+                    onSelectOverlay = { onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
+                    onUpdateOverlay = { onEvent(DubbingStudioUiEvent.UpdateOverlay(it)) },
+                    onDeleteOverlay = { onEvent(DubbingStudioUiEvent.DeleteOverlay(it)) },
+                    useGlPreviewEffects = useGlPreviewEffects,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -219,6 +225,8 @@ internal fun VideoEditorScreenLayout(
                     onToggleMainTrackMagnet = { onEvent(DubbingStudioUiEvent.ToggleMainTrackMagnet(it)) },
                     onSplitAllAtPlayhead = { onEvent(DubbingStudioUiEvent.SplitAllOverlaysAtPlayhead) },
                     onToggleKeyframeAtPlayhead = { onEvent(DubbingStudioUiEvent.ToggleOverlayKeyframeAtPlayhead(it)) },
+                    isDetectingBeats = state.isDetectingBeats,
+                    onDetectBeats = { onEvent(DubbingStudioUiEvent.DetectMusicBeats(it)) },
                 )
             } else {
                 MultiTrackTimeline(
@@ -261,6 +269,8 @@ internal fun VideoEditorScreenLayout(
                     selectedMusicTrackId = state.selectedMusicTrackId,
                     onSelectOverlay = { onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
                     onSelectMusicTrack = { onEvent(DubbingStudioUiEvent.SelectMusicTrack(it)) },
+                    markers = project.markers,
+                    mainTrackMagnet = project.mainTrackMagnet,
                 )
             }
 

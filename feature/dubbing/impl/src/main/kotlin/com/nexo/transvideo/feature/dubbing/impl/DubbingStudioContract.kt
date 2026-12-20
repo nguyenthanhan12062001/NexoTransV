@@ -142,6 +142,7 @@ data class DubbingStudioUiState(
     val lastExportedEditRevision: Int = 0,
     val dismissedReexportRevision: Int? = null,
     val isExportingEditedVideo: Boolean = false,
+    val isDetectingBeats: Boolean = false,
 ) {
     val isMultiSelectMode: Boolean get() = selectedSegmentIdsForRetranslate.isNotEmpty()
     val isAudioSettingsOpen: Boolean get() = activeSheet == StudioSheetTab.AUDIO_AI
@@ -361,6 +362,7 @@ sealed interface DubbingStudioUiEvent {
     data class AddStickerOverlay(val glyph: String) : DubbingStudioUiEvent
     data class ApplyExportPlatformPreset(val preset: ExportPlatformPreset) : DubbingStudioUiEvent
     data class UpdateExportConfig(val config: VideoExportConfig) : DubbingStudioUiEvent
+    data class DetectMusicBeats(val trackId: String) : DubbingStudioUiEvent
 }
 
 sealed interface DubbingStudioEffect {
@@ -407,4 +409,5 @@ internal data class LocalStudioState(
     val lastExportedEditRevision: Int? = null,
     val dismissedReexportRevision: Int? = null,
     val isExportingEditedVideo: Boolean = false,
+    val isDetectingBeats: Boolean = false,
 )

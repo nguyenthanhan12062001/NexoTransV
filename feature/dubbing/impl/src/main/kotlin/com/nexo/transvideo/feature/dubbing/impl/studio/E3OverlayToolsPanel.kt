@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +72,8 @@ internal fun TextOverlayPanelContent(
     onUpdateOverlay: (OverlayItem) -> Unit,
     onDeleteOverlay: (String) -> Unit,
     onAddSticker: (String) -> Unit = {},
+    playheadMs: Long = 0L,
+    onToggleKeyframeAtPlayhead: (OverlayItem) -> Unit = {},
 ) {
     val active = overlays.firstOrNull { it.id == selectedOverlayId } ?: overlays.firstOrNull()
     val maxDurMs = totalDurationMs.coerceAtLeast(1_000L)
@@ -182,6 +185,25 @@ internal fun TextOverlayPanelContent(
                 .testTag("clip_tool_text_duration_slider"),
         )
 
+        val relPlayheadMs = (playheadMs - active.startMs).coerceAtLeast(0L)
+        val hasKfAtPlayhead = active.keyframesScale.any { kotlin.math.abs(it.tMs - relPlayheadMs) <= 50L }
+        NexoTonalButton(
+            onClick = { onToggleKeyframeAtPlayhead(active) },
+            enabled = enabled,
+            shape = NexoShapes.Control,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("text_toggle_keyframe_button"),
+        ) {
+            Text(
+                text = stringResource(
+                    if (hasKfAtPlayhead) R.string.dubbing_edit_kf_remove else R.string.dubbing_edit_kf_add,
+                    active.keyframesScale.size,
+                ),
+                maxLines = 1,
+            )
+        }
+
         TextStyleTemplatesSection(
             active = active,
             enabled = enabled,
@@ -200,6 +222,8 @@ internal fun MusicPanelContent(
     onAddMusicClick: () -> Unit,
     onUpdateTrack: (AudioOverlayTrack) -> Unit,
     onDeleteTrack: (String) -> Unit,
+    isDetectingBeats: Boolean = false,
+    onDetectBeats: (String) -> Unit = {},
 ) {
     val active = musicTracks.firstOrNull { it.id == selectedTrackId } ?: musicTracks.firstOrNull()
 
@@ -298,6 +322,63 @@ internal fun MusicPanelContent(
                 .fillMaxWidth()
                 .testTag("clip_tool_music_volume_slider"),
         )
+
+        val fadeInSec = (active.fadeInMs.coerceIn(0L, 5_000L)) / 1000f
+        Text(
+            text = String.format(Locale.US, stringResource(R.string.dubbing_edit_music_fade_in), fadeInSec),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = fadeInSec,
+            onValueChange = { sec ->
+                onUpdateTrack(active.copy(fadeInMs = (sec * 1000f).toLong().coerceIn(0L, 5_000L)))
+            },
+            valueRange = 0f..5f,
+            enabled = enabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("music_fade_in_slider"),
+        )
+
+        val fadeOutSec = (active.fadeOutMs.coerceIn(0L, 5_000L)) / 1000f
+        Text(
+            text = String.format(Locale.US, stringResource(R.string.dubbing_edit_music_fade_out), fadeOutSec),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = fadeOutSec,
+            onValueChange = { sec ->
+                onUpdateTrack(active.copy(fadeOutMs = (sec * 1000f).toLong().coerceIn(0L, 5_000L)))
+            },
+            valueRange = 0f..5f,
+            enabled = enabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("music_fade_out_slider"),
+        )
+
+        NexoTonalButton(
+            onClick = { onDetectBeats(active.id) },
+            enabled = enabled && !isDetectingBeats,
+            shape = NexoShapes.Control,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("music_detect_beats_button"),
+        ) {
+            Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text(
+                text = stringResource(
+                    if (isDetectingBeats) {
+                        R.string.dubbing_edit_music_detecting_beats
+                    } else {
+                        R.string.dubbing_edit_music_detect_beats
+                    }
+                ),
+                maxLines = 1,
+            )
+        }
     }
 }
 

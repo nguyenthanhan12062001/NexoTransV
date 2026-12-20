@@ -48,6 +48,7 @@ internal fun DubbingPortraitLayout(
     onToggleOrientation: () -> Unit,
     onEvent: (DubbingStudioUiEvent) -> Unit,
     modifier: Modifier = Modifier,
+    useGlPreviewEffects: Boolean = false,
 ) {
     var showDialogueDrawer by remember { mutableStateOf(false) }
 
@@ -112,6 +113,11 @@ internal fun DubbingPortraitLayout(
                     onCommitCrop = {},
                     playheadMs = state.playheadMs,
                     overlays = project.overlays,
+                    selectedOverlayId = state.selectedOverlayId,
+                    onSelectOverlay = { onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
+                    onUpdateOverlay = { onEvent(DubbingStudioUiEvent.UpdateOverlay(it)) },
+                    onDeleteOverlay = { onEvent(DubbingStudioUiEvent.DeleteOverlay(it)) },
+                    useGlPreviewEffects = useGlPreviewEffects,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -230,6 +236,8 @@ internal fun DubbingPortraitLayout(
                     selectedMusicTrackId = state.selectedMusicTrackId,
                     onSelectOverlay = { onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
                     onSelectMusicTrack = { onEvent(DubbingStudioUiEvent.SelectMusicTrack(it)) },
+                    markers = project.markers,
+                    mainTrackMagnet = project.mainTrackMagnet,
                 )
             }
 

@@ -1,18 +1,22 @@
 package com.nexo.transvideo.core.media.edit
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import com.nexo.transvideo.core.common.DefaultDispatcherProvider
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.media.WavFileUtil
@@ -28,9 +32,10 @@ import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 
 /**
- * Fallback video edit engine backed by Media3 Transformer multi-item composition.
- * Handles basic clip trimming/concatenation and optional audio WAV override without requiring
- * `libnexo_edit.so` (used on older APIs, HDR sources, unsupported ABIs, or E0–E1 phases).
+ * Fallback video edit engine backed by Media3 Transformer & `media3-effect`.
+ * Applies clip trimming, speed/pitch, volume & fades, crop, rotate/flip, all color presets and
+ * adjustments, canvas aspect/fit, time-gated animated overlays/subtitles, background music tracks,
+ * and encoder bitrate/codec settings cleanly without requiring `libnexo_edit.so`.
  */
 class Media3VideoEditEngine(
     private val context: Context,
@@ -69,6 +74,10 @@ class Media3VideoEditEngine(
                 VideoEditException(EditStatus.INVALID_PLAN, "Thiếu đường dẫn xuất MP4.")
             )
         }
+        val outFile = File(outPath)
+        outFile.parentFile?.mkdirs()
+        if (outFile.exists()) outFile.delete()
+
         val sourceMap = plan.sources.associateBy { it.id }
         val videoItems = try {
             plan.clips.map { clip ->
@@ -89,22 +98,66 @@ class Media3VideoEditEngine(
                             .build()
                     )
                     .build()
-                EditedMediaItem.Builder(mediaItem)
-                    .setRemoveAudio(plan.video.audioWavOverridePath != null || clip.muted)
-                    .build()
+                val removeClipAudio = plan.video.audioWavOverridePath != null || clip.muted
+                val clipVideoEffects = Media3EffectFactory.buildClipVideoEffects(clip)
+                val clipAudioProcessors = if (removeClipAudio) {
+                    emptyList()
+                } else {
+                    Media3EffectFactory.buildClipAudioProcessors(clip)
+                }
+                val builder = EditedMediaItem.Builder(mediaItem)
+                    .setRemoveAudio(removeClipAudio)
+                if (clipVideoEffects.isNotEmpty() || clipAudioProcessors.isNotEmpty()) {
+                    builder.setEffects(Effects(clipAudioProcessors, clipVideoEffects))
+                }
+                builder.build()
             }
         } catch (t: Throwable) {
             return@withContext Result.failure(t)
         }
 
-        val outFile = File(outPath)
-        outFile.parentFile?.mkdirs()
-        if (outFile.exists()) outFile.delete()
+        val expectedVideoUs = if (plan.expectedDurationUs > 0L) {
+            plan.expectedDurationUs
+        } else {
+            plan.clips.sumOf { clip ->
+                val srcDur = (clip.srcEndUs - clip.srcStartUs).coerceAtLeast(1_000L)
+                (srcDur / clip.speed.coerceIn(0.1f, 10f).toDouble()).toLong().coerceAtLeast(1_000L)
+            }
+        }
+        val expectedVideoMs = (expectedVideoUs / 1_000L).coerceAtLeast(0L)
 
-        val videoSeq = EditedMediaItemSequence.withVideoFrom(videoItems)
+        var tempMusicWavFile: File? = null
+        val createdBitmaps = mutableListOf<Bitmap>()
+
+        fun cleanupTempResources() {
+            createdBitmaps.forEach { bmp ->
+                runCatching { if (!bmp.isRecycled) bmp.recycle() }
+            }
+            createdBitmaps.clear()
+            tempMusicWavFile?.let { f -> runCatching { if (f.exists()) f.delete() } }
+            tempMusicWavFile = null
+        }
+
+        onProgress(0.03f, "Đang chuẩn bị hiệu ứng & nhạc nền (Media3)...")
+
+        if (plan.musicTracks.isNotEmpty()) {
+            val mixedMusic = withContext(dispatchers.io) {
+                val tmpMusic = File(outFile.parentFile ?: context.cacheDir, "media3_music_${System.nanoTime()}.wav")
+                Media3MusicTrackMixer.renderMusicTracksToWav(
+                    context = context,
+                    tracks = plan.musicTracks,
+                    totalDurationUs = expectedVideoUs,
+                    outWavFile = tmpMusic,
+                )
+            }
+            tempMusicWavFile = mixedMusic
+        }
+
+        val sequences = mutableListOf<EditedMediaItemSequence>()
+        sequences += EditedMediaItemSequence.withVideoFrom(videoItems)
+
         val audioOverride = plan.video.audioWavOverridePath?.takeIf { it.isNotBlank() }?.let { File(it) }
-        val expectedVideoMs = (plan.expectedDurationUs / 1_000L).coerceAtLeast(0L)
-        val composition = if (audioOverride != null && audioOverride.exists() && audioOverride.length() > 44L) {
+        if (audioOverride != null && audioOverride.exists() && audioOverride.length() > 44L) {
             val wavDurationMs = runCatching { WavFileUtil.readHeader(audioOverride).durationMs }.getOrDefault(0L)
             val audioMediaItemBuilder = MediaItem.Builder().setUri(Uri.fromFile(audioOverride))
             if (expectedVideoMs > 0L && wavDurationMs > expectedVideoMs + 200L) {
@@ -116,25 +169,57 @@ class Media3VideoEditEngine(
                 )
             }
             val audioItem = EditedMediaItem.Builder(audioMediaItemBuilder.build()).build()
-            val audioSeq = EditedMediaItemSequence.withAudioFrom(listOf(audioItem))
-            Composition.Builder(videoSeq, audioSeq).build()
+            sequences += EditedMediaItemSequence.withAudioFrom(listOf(audioItem))
+        }
+
+        tempMusicWavFile?.takeIf { it.exists() && it.length() > 44L }?.let { musicWav ->
+            val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(musicWav))).build()
+            sequences += EditedMediaItemSequence.withAudioFrom(listOf(musicItem))
+        }
+
+        val compVideoEffects = try {
+            Media3EffectFactory.buildCompositionVideoEffects(plan, createdBitmaps)
+        } catch (t: Throwable) {
+            cleanupTempResources()
+            return@withContext Result.failure(t)
+        }
+
+        val compBuilder = Composition.Builder(sequences)
+        if (compVideoEffects.isNotEmpty()) {
+            compBuilder.setEffects(Effects(emptyList(), compVideoEffects))
+        }
+        val composition = compBuilder.build()
+
+        val targetVideoMime = if (plan.video.codec.equals("HEVC", ignoreCase = true)) {
+            MimeTypes.VIDEO_H265
         } else {
-            Composition.Builder(videoSeq).build()
+            MimeTypes.VIDEO_H264
+        }
+
+        val encoderFactoryBuilder = DefaultEncoderFactory.Builder(context)
+        if (plan.video.bitrateBps > 0) {
+            encoderFactoryBuilder.setRequestedVideoEncoderSettings(
+                VideoEncoderSettings.Builder()
+                    .setBitrate(plan.video.bitrateBps.coerceIn(500_000, 60_000_000))
+                    .build()
+            )
         }
 
         onProgress(0.05f, "Đang khởi tạo bộ xuất Media3...")
         val parentContext = coroutineContext
-        runCatching {
+        return@withContext runCatching {
             suspendCancellableCoroutine<String> { cont ->
-                var progressJob: kotlinx.coroutines.Job? = null
+                var progressJob: Job? = null
                 val transformer = Transformer.Builder(context)
-                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setVideoMimeType(targetVideoMime)
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .setEncoderFactory(encoderFactoryBuilder.build())
                     .addListener(
                         object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                                 progressJob?.cancel()
                                 activeTransformer = null
+                                cleanupTempResources()
                                 onProgress(1f, "Hoàn tất xuất video.")
                                 if (cont.isActive) cont.resume(outFile.absolutePath)
                             }
@@ -146,6 +231,7 @@ class Media3VideoEditEngine(
                             ) {
                                 progressJob?.cancel()
                                 activeTransformer = null
+                                cleanupTempResources()
                                 if (cont.isActive) {
                                     cont.resumeWith(
                                         Result.failure(
@@ -167,11 +253,12 @@ class Media3VideoEditEngine(
                     progressJob?.cancel()
                     runCatching { transformer.cancel() }
                     activeTransformer = null
+                    cleanupTempResources()
                 }
                 transformer.start(composition, outFile.absolutePath)
 
                 val progressHolder = ProgressHolder()
-                progressJob = kotlinx.coroutines.CoroutineScope(parentContext).launch {
+                progressJob = CoroutineScope(parentContext).launch {
                     var lastPct = -1
                     var lastFrac = 0.05f
                     var lastChangeAtMs = System.currentTimeMillis()
@@ -199,6 +286,7 @@ class Media3VideoEditEngine(
                         if (now - lastChangeAtMs > STALL_TIMEOUT_MS) {
                             runCatching { transformer.cancel() }
                             activeTransformer = null
+                            cleanupTempResources()
                             if (cont.isActive) {
                                 cont.resumeWith(
                                     Result.failure(
@@ -214,10 +302,12 @@ class Media3VideoEditEngine(
                     }
                 }
             }
+        }.also {
+            if (it.isFailure) cleanupTempResources()
         }.map { path ->
             TimelineVideoResult(
                 outputMp4Path = path,
-                durationMs = plan.expectedDurationUs / 1_000L,
+                durationMs = expectedVideoUs / 1_000L,
                 backendLabel = "media3_fallback",
             )
         }

@@ -74,20 +74,21 @@ internal class Phase2DubRemuxRunner(
                     phase2Logs.addFirst(item)
                     while (phase2Logs.size > 12) phase2Logs.removeLast()
                 }
+                val initialActiveCount = current.segments.count { !it.isMuted && it.translatedText.isNotBlank() }.coerceAtLeast(1)
                 val origMixWav = File(workDir, "audio/original_mix.wav")
                 if (!origMixWav.exists()) {
                     val audioDir = File(workDir, "audio").apply { mkdirs() }
                     state.updateProgress(
                         projectId,
                         PipelineProgress(
-                            phase = PipelinePhase.EXTRACT_AUDIO,
+                            phase = PipelinePhase.TTS_SYNTHESIS,
                             completedItems = 0,
-                            totalItems = 1,
+                            totalItems = initialActiveCount,
                             fraction = 0f,
                             backendLabel = "MediaCodec",
-                            message = "Đang tách âm thanh gốc...",
+                            message = "Đang chuẩn bị âm thanh gốc (bỏ qua nhận dạng & dịch)...",
                             currentSourceSnippet = current.title,
-                            currentTargetSnippet = "Giải mã luồng âm thanh gốc & dựng sóng âm...",
+                            currentTargetSnippet = "Giải mã luồng âm thanh gốc để trộn nhạc nền & dựng sóng âm...",
                             recentLogs = phase2Logs.toList(),
                             startedAtEpochMs = phase2StartedAtMs,
                         ),
@@ -96,17 +97,18 @@ internal class Phase2DubRemuxRunner(
                         current.resolveSourceUri() ?: current.sourceUriString,
                         audioDir.absolutePath,
                     ) { frac ->
+                        val clamped = frac.coerceIn(0f, 1f)
                         state.updateProgress(
                             projectId,
                             PipelineProgress(
-                                phase = PipelinePhase.EXTRACT_AUDIO,
+                                phase = PipelinePhase.TTS_SYNTHESIS,
                                 completedItems = 0,
-                                totalItems = 1,
-                                fraction = frac.coerceIn(0f, 1f),
+                                totalItems = initialActiveCount,
+                                fraction = (clamped * 0.045f).coerceIn(0f, 0.045f),
                                 backendLabel = "MediaCodec",
-                                message = "Đang tách âm thanh gốc...",
+                                message = "Đang chuẩn bị âm thanh gốc (bỏ qua nhận dạng & dịch)...",
                                 currentSourceSnippet = current.title,
-                                currentTargetSnippet = "Đang đọc mẫu âm thanh (${(frac * 100f).toInt()}%)...",
+                                currentTargetSnippet = "Đang tách âm thanh gốc (${(clamped * 100f).toInt()}%)...",
                                 recentLogs = phase2Logs.toList(),
                                 startedAtEpochMs = phase2StartedAtMs,
                             ),
@@ -114,7 +116,13 @@ internal class Phase2DubRemuxRunner(
                     }.getOrElse { return@withContext state.failOrCancel(projectId, current, it) }
                     storage.saveWaveform(projectId, extracted.waveformPeaks)
                     state.setWaveform(projectId, extracted.waveformPeaks)
-                    pushPhase2Log(ProgressLogItem("Tách âm thanh", "Đã dựng ${extracted.waveformPeaks.size} mốc sóng âm", "OK"))
+                    pushPhase2Log(
+                        ProgressLogItem(
+                            "Chuẩn bị âm thanh",
+                            "Đã tách âm thanh gốc (${extracted.waveformPeaks.size} mốc sóng âm)",
+                            "OK",
+                        )
+                    )
                 }
 
                 val ttsDir = File(workDir, "tts").apply { mkdirs() }
@@ -128,7 +136,6 @@ internal class Phase2DubRemuxRunner(
                         state.upsertProject(current)
                     }
                 }
-                val initialActiveCount = updatedSegments.count { !it.isMuted && it.translatedText.isNotBlank() }.coerceAtLeast(1)
                 state.updateProgress(
                     projectId,
                     PipelineProgress(

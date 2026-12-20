@@ -241,6 +241,11 @@ interface DubbingRepository {
         projectId: String,
     ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
 
+    suspend fun detectMusicBeatMarkers(
+        projectId: String,
+        trackId: String,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
     suspend fun deleteProject(projectId: String): Result<Unit>
 
     fun cancelActivePipeline(projectId: String)

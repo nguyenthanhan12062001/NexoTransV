@@ -73,6 +73,11 @@ interface MediaProcessor {
         targetHeightPx: Int = 160,
     ): Result<String> = Result.failure(UnsupportedOperationException("Thumbnail extraction not implemented"))
 
+    suspend fun decodeAudioTo16kMonoSamples(
+        audioUriString: String,
+        maxDurationMs: Long = 300_000L,
+    ): Result<FloatArray> = Result.failure(UnsupportedOperationException("Audio decode not implemented"))
+
     fun cancel()
 }
 
