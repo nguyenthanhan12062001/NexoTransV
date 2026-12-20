@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Home -->
-    <string name="dubbing_home_subtitle">Offline video translation &amp; dubbing studio (&lt; 30 min)</string>
+    <string name="dubbing_home_subtitle">Offline video translation &amp; dubbing studio</string>
     <string name="dubbing_home_settings_cd">App settings</string>
     <string name="dubbing_home_create_cd">Create new project</string>
     <string name="dubbing_home_create">New Project</string>
@@ -29,7 +29,7 @@
     <string name="dubbing_home_tap_to_open">Tap to open Timeline Studio</string>
     <string name="dubbing_home_empty_cd">No projects</string>
     <string name="dubbing_home_empty_title">No video projects yet</string>
-    <string name="dubbing_home_empty_desc">Tap \"New Project\" on the left to pick a video (up to 30 min).</string>
+    <string name="dubbing_home_empty_desc">Tap \"New Project\" on the left to pick a video.</string>
     <string name="dubbing_home_delete_cd">Delete project</string>
     <string name="dubbing_home_segment_count_cd">Segment count</string>
     <string name="dubbing_home_segment_count">%1$d lines</string>
@@ -174,7 +174,7 @@
 
     <!-- AppErrorCode translations (core errors translated at UI layer) -->
     <string name="dubbing_err_model_missing">Required offline model is missing. Please download it in the Model Hub.</string>
-    <string name="dubbing_err_unsupported_duration">Video duration is not supported (max 30 minutes).</string>
+    <string name="dubbing_err_unsupported_duration">Video duration is invalid or unreadable.</string>
     <string name="dubbing_err_audio_extract">Failed to extract audio from source video.</string>
     <string name="dubbing_err_native_engine">Native AI engine error during processing.</string>
     <string name="dubbing_err_native_crash">The isolated AI process crashed and restarted automatically. Please try again.</string>

@@ -233,7 +233,7 @@ data class VideoClip(
         const val MIN_SPEED = 0.1f
         const val MAX_SPEED = 10.0f
         const val MIN_CLIP_DURATION_MS = 100L
-        const val MAX_TIMELINE_DURATION_MS = 30L * 60L * 1000L
+        const val MAX_TIMELINE_DURATION_MS = Long.MAX_VALUE
     }
 }
 

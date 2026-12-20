@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Home -->
-    <string name="dubbing_home_subtitle">Studio dịch &amp; lồng tiếng video Offline (&lt; 30 phút)</string>
+    <string name="dubbing_home_subtitle">Studio dịch &amp; lồng tiếng video Offline</string>
     <string name="dubbing_home_settings_cd">Cài đặt ứng dụng</string>
     <string name="dubbing_home_create_cd">Tạo dự án mới</string>
     <string name="dubbing_home_create">Tạo dự án mới</string>
@@ -29,7 +29,7 @@
     <string name="dubbing_home_tap_to_open">Chạm để mở Timeline Studio</string>
     <string name="dubbing_home_empty_cd">Chưa có dự án</string>
     <string name="dubbing_home_empty_title">Chưa có dự án video nào</string>
-    <string name="dubbing_home_empty_desc">Nhấn \"Tạo dự án mới\" bên trái để chọn video (tối đa 30 phút).</string>
+    <string name="dubbing_home_empty_desc">Nhấn \"Tạo dự án mới\" bên trái để chọn video.</string>
     <string name="dubbing_home_delete_cd">Xóa dự án</string>
     <string name="dubbing_home_segment_count_cd">Số câu thoại</string>
     <string name="dubbing_home_segment_count">%1$d câu</string>
@@ -174,7 +174,7 @@
 
     <!-- AppErrorCode translations (core errors translated at UI layer) -->
     <string name="dubbing_err_model_missing">Thiếu model offline cần thiết. Vui lòng tải thêm trong Kho Model.</string>
-    <string name="dubbing_err_unsupported_duration">Thời lượng video không được hỗ trợ (tối đa 30 phút).</string>
+    <string name="dubbing_err_unsupported_duration">Thời lượng video không hợp lệ.</string>
     <string name="dubbing_err_audio_extract">Không thể tách âm thanh từ video gốc.</string>
     <string name="dubbing_err_native_engine">Lỗi bộ máy AI native khi xử lý.</string>
     <string name="dubbing_err_native_crash">Tiến trình AI native gặp sự cố và đã tự khởi động lại. Vui lòng thử lại.</string>

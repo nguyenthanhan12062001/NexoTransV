@@ -3,25 +3,48 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.11",
-    "versionCode": 26,
+    "versionName": "2.0.12",
+    "versionCode": 28,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "v2.0.11",
+    "tag": "v2.0.12",
     "commitSha": "",
-    "releaseNotes": "v2.0.11: CapCut-style editor upgrade Phases 0-6 (layer/keyframe/speed-curve/mask/chroma-key/color-grade/effect/marker models, pure-Kotlin AnimationEval/SpeedCurveMapper/KaraokeTimingEstimator/LutParser/BeatDetector engines, EditPlan v2 & libnexo_edit GLES3 shaders, SenseVoice word-level timestamps, 7 bundled Vietnamese fonts + upgraded OverlayBitmapRasterizer, modular Studio panels for templates/stickers/effects/markers/masks/color grading/LUT import/1-tap export presets). Deferred notes consolidated in chuyphathanh.md (beta.md removed)."
+    "releaseNotes": "v2.0.12: Removed the 30-minute input video and timeline duration cap, and shipped end-to-end TTS acceleration (quantized/ORT model variants, C++ ARM NEON SIMD & direct-to-WAV output, isolated TTS/translator caching, parallel Backbone-MOSS streaming decode, VoicePrefixCache, single-pass pitch+polish, thermal throttling, and pack-grouped Phase 2 synthesis)."
   },
   "beta": {
-    "versionName": "2.1.0-beta.12",
-    "versionCode": 27,
-    "baseStableVersionCode": 26,
+    "versionName": "2.1.0-beta.13",
+    "versionCode": 29,
+    "baseStableVersionCode": 28,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "beta-v2.1.0-beta.12",
+    "tag": "beta-v2.1.0-beta.13",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.12 aligned with v2.0.11 CapCut-style editor upgrade Phases 0-6, bundled Vietnamese fonts, EditPlan v2 GLES3 shaders, SenseVoice word timestamps, and modular Studio editing panels."
+    "releaseNotes": "Beta v2.1.0-beta.13 aligned with v2.0.12 unlimited input video duration and end-to-end TTS acceleration."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.12",
+      "versionCode": 28,
+      "date": "2026-12-19",
+      "tag": "v2.0.12",
+      "notes": [
+        "Removed the 30-minute video duration limit across project creation, multi-clip addition, clip duplication, Studio edit validation, UI strings, and native C++ edit_plan validation.",
+        "Added quantized/pre-optimized VieNeu & MOSS model variant selection (.ort > .int8.onnx > .fp16.onnx > .onnx) and centralized ORT 1.22.0 SessionOptions (ALL_OPT, memory pattern, conditional spinning, optional XNNPACK/NNAPI).",
+        "Added native C++17 ARM NEON SIMD helpers (native_dsp_simd.cpp), direct-to-WAV C++ synthesis (nativeSynthesizeToWav), configurable NEXO_ORT_VERSION with -O3, and isolated TTS cache clearing so switching TTS keeps the GGUF translator model loaded.",
+        "Added producer-consumer parallel Backbone-to-MOSS streaming decode, LRU VoicePrefixCache, single-pass in-memory pitch + audio polish, ThermalExecutionMonitor throttling, and pack-grouped Phase 2 TTS synthesis."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.13",
+      "versionCode": 29,
+      "date": "2026-12-19",
+      "tag": "beta-v2.1.0-beta.13",
+      "notes": [
+        "Aligned beta channel with v2.0.12 unlimited input video duration and end-to-end TTS acceleration."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.11",

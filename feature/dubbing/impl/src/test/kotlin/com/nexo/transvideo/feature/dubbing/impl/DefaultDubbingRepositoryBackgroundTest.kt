@@ -934,6 +934,35 @@ class DefaultDubbingRepositoryBackgroundTest {
         backgroundScope.cancel()
     }
 
+    @Test
+    fun `creating project and adding clips beyond 30 minutes succeeds without duration limit`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val ninetyMinutesMs = 90L * 60L * 1000L
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            videoDurationMs = ninetyMinutesMs,
+        )
+
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/long_90m",
+            title = "Long_Movie_90m",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+        assertEquals(ninetyMinutesMs, created.durationMs)
+
+        val added = repo.addMediaSourceAndClip(
+            projectId = created.id,
+            videoUriString = "content://media/video/extra_90m",
+            displayName = "Part2_90m",
+            insertAtTimelineMs = null,
+        ).getOrThrow()
+        assertEquals(2, added.videoClips.size)
+        assertEquals(ninetyMinutesMs * 2L, added.durationMs)
+        backgroundScope.cancel()
+    }
+
     private fun createRepo(
         notifier: RecordingLifecycleNotifier,
         backgroundScope: CoroutineScope,
@@ -950,6 +979,7 @@ class DefaultDubbingRepositoryBackgroundTest {
         onTtsSynthesize: ((TtsSynthesizeRequest) -> Result<TtsSynthesisResult>)? = null,
         onResolveTtsModels: ((TtsEngineKind, String?) -> TtsModelPaths)? = null,
         onMixPlacements: ((List<AudioTimelinePlacement>) -> Unit)? = null,
+        videoDurationMs: Long = 10_000L,
     ): DefaultDubbingRepository {
         val storage = JsonProjectStorage(projectsRoot)
         val dispatchers = object : DispatcherProvider {
@@ -959,7 +989,7 @@ class DefaultDubbingRepositoryBackgroundTest {
         }
         val media = object : MediaProcessor {
             override suspend fun readVideoMetadata(videoUriString: String) =
-                Result.success(VideoMetadata(durationMs = 10_000L, width = 1280, height = 720, hasAudioTrack = true))
+                Result.success(VideoMetadata(durationMs = videoDurationMs, width = 1280, height = 720, hasAudioTrack = true))
 
             override suspend fun extractAudio(
                 videoUriString: String,

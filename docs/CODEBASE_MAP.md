@@ -1,6 +1,6 @@
 # NexoTransV Codebase Map
 
-> Updated for `v2.0.11` (`versionCode = 26`) / `beta-v2.1.0-beta.12` (`versionCode = 27`) to reflect the CapCut-style editor upgrade (Phases 0–6: `EditLayerModels.kt`, `AnimationEval`/`SpeedCurveMapper`/`KaraokeTimingEstimator`/`LutParser`/`BeatDetector`, `EditPlan` v2 + `libnexo_edit.so` GLES3 shaders, SenseVoice word-level timestamps, 9 bundled Vietnamese fonts + upgraded `OverlayBitmapRasterizer`, modular Studio panels under `studio/panels/`, `ExportPlatformPreset`, and `/chuyphathanh.md` replacing `/beta.md`).
+> Updated for `v2.0.12` (`versionCode = 28`) / `beta-v2.1.0-beta.13` (`versionCode = 29`) to reflect the CapCut-style editor upgrade (Phases 0–6), end-to-end TTS optimizations, and unlimited input video & timeline duration.
 
 ---
 
@@ -20,8 +20,8 @@
   - `onnxruntime` `v1.17.1` static lib (`arm64-v8a` / `x86_64`) for Direct-ORT Silero VAD, PaddleOCR PP-OCRv4, and VieNeu-TTS v3 Turbo / MOSS 48kHz codec decoder.
   - `llama.cpp` (rev `19cce6919992fdffd92e0ac152caaf1e2b8f254e`) with optional `GGML_VULKAN` (requires host `glslc`, Vulkan-Headers `v1.4.363`, SPIRV-Headers `vulkan-sdk-1.4.341.0`) and `GGML_CPU_KLEIDIAI` on `arm64-v8a`.
 - **App Versioning (`/version.json`):**
-  - `stable`: `2.0.11` (`versionCode = 26`, tag `v2.0.11`, draft)
-  - `beta`: `2.1.0-beta.12` (`versionCode = 27`, `baseStableVersionCode = 26`, tag `beta-v2.1.0-beta.12`, draft)
+  - `stable`: `2.0.12` (`versionCode = 28`, tag `v2.0.12`, draft)
+  - `beta`: `2.1.0-beta.13` (`versionCode = 29`, `baseStableVersionCode = 28`, tag `beta-v2.1.0-beta.13`, draft)
 - **Deferred Roadmap & Release Notes (`/chuyphathanh.md`, migrated from deleted `/beta.md`):** Bundled APK asset notes, SDK ≥ 26 advanced layer note, deferred Phase 7 AI smart tools, secondary keyless fallback (`Pollinations / openai-fast`), advanced reasoning/ModelsDev metadata, SSE streaming translation, and CI/NDK verification checklist.
 - **Testing (JVM-only in container):** JUnit `4.13.2`, `kotlinx-coroutines-test` `1.10.2`, Robolectric `4.16.1` (`@Config(sdk = [36])`), Compose UI Test.
 
@@ -248,7 +248,7 @@
 ---
 
 ## 7. End-to-End Runtime Flows
-1. **Home Hub (`DubbingHomeScreen`):** Import `< 30 min` video via Photo Picker / SAF → manage recent projects → open `DubbingStudioScreen` or `SettingsScreen` (where Source Language & Models Hub live).
+1. **Home Hub (`DubbingHomeScreen`):** Import video of any duration via Photo Picker / SAF → manage recent projects → open `DubbingStudioScreen` or `SettingsScreen` (where Source Language & Models Hub live).
 2. **Phase 1 (`runPhase1AnalyzeAndTranslate`):** `extractAudio` → optional `PaddleOcrSubtitleGateway` (when `enableHardcodedSubtitleOcr` is enabled) → `VadAsrEngine.transcribe` → `AsrSegmentRefiner.refine` → batched `OfflineLlamaTranslationEngine.translateBatch` → `TranslationQualityGuard.evaluate` → `AnchorTimeAligner.evaluateAll` → `ProjectStage.REVIEW_READY`.
 3. **Review & Edit (`DubbingStudioScreen`):** Collapsible `StudioToolRail` (`Lời thoại`, `Giọng & Từ`, `Âm & AI`, `Phụ đề`), timeline scrub/zoom, inline editor with expandable speed slider & compact Audition/Merge/Mute icon actions, `VoicesAndDictSheet` (3-model voice picker, per-speaker profiles, glossary, pronunciation dict with JSON import/export), `AudioSettingsDialog` (mixing, GPU, OCR), `SubtitlesExportSheet` (lane toggle, `.SRT` mono/bilingual, export/share video or `.SRT`).
 4. **Phase 2 (`runPhase2DubAndRemux`):** Optional `OVERFLOW` concise rewrite → per-voice rate calibration → `VietnameseTtsNormalizer` (`normalize` for Piper; `applyPronunciationRulesOnly` for VieNeu so `SeaViNormalizer` handles raw numbers/units/quotes cleanly) → `TtsEngine.synthesizeToWave` (honoring `ttsPackId` & `voiceKey`) → `AnchorTimeAligner.planFinalPlacement` → `timeStretchWav` → `mixDubbedTrack` → `remuxVideoWithAudio` + optional companion `.srt` (mono/bilingual) → `ProjectStage.COMPLETED`.

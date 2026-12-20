@@ -75,7 +75,7 @@ class DefaultDubbingRepository(
 ) : DubbingRepository {
 
     companion object {
-        const val MAX_VIDEO_DURATION_MS = 30L * 60L * 1000L
+        const val MAX_VIDEO_DURATION_MS = Long.MAX_VALUE
         const val ASR_CHECKPOINT_SCHEMA_VERSION = 2
 
         /**
@@ -118,7 +118,6 @@ class DefaultDubbingRepository(
         dispatchers = dispatchers,
         settingsRepository = settingsRepository,
         state = state,
-        maxVideoDurationMs = MAX_VIDEO_DURATION_MS,
         videoEditGateway = videoEditGateway,
     )
 

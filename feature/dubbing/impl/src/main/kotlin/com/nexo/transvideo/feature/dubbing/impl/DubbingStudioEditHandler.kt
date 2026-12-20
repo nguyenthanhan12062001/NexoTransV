@@ -391,10 +391,6 @@ internal class DubbingStudioEditHandler(
             newOriginId = newOriginId,
         )
         if (result.clips == snapshot.videoClips) return
-        if (TimelineMapper.totalDurationMs(result.clips) > VideoClip.MAX_TIMELINE_DURATION_MS) {
-            sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_max_duration_err, listOf(30))))
-            return
-        }
         commitEdit(proj, result.clips, result.segments, result.importedSegments, nextSelectedClipId = newClipId)
     }
 

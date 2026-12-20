@@ -40,7 +40,6 @@ internal class DubbingProjectManager(
     private val dispatchers: DispatcherProvider,
     private val settingsRepository: SettingsRepository?,
     private val state: DubbingStateCoordinator,
-    private val maxVideoDurationMs: Long,
     private val videoEditGateway: VideoEditGateway? = null,
 ) {
     private val thumbnailSemaphore = Semaphore(2)
@@ -55,11 +54,6 @@ internal class DubbingProjectManager(
         }
         if (meta.durationMs <= 0L) {
             return@withContext Result.failure(IllegalArgumentException("Không đọc được thời lượng video."))
-        }
-        if (meta.durationMs > maxVideoDurationMs) {
-            return@withContext Result.failure(
-                IllegalArgumentException("Video dài hơn giới hạn 30 phút (${meta.durationMs / 60_000}p).")
-            )
         }
         if (!meta.hasAudioTrack) {
             return@withContext Result.failure(IllegalArgumentException("Video này không có âm thanh gốc để dịch."))
@@ -333,11 +327,6 @@ internal class DubbingProjectManager(
         subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec? = null,
     ): Result<DubbingProject> = state.mutateProjectLocked(projectId) { proj ->
         val totalMs = TimelineMapper.totalDurationMs(videoClips, proj.durationMs)
-        if (totalMs > maxVideoDurationMs) {
-            return@mutateProjectLocked Result.failure(
-                IllegalArgumentException("Tổng thời lượng vượt giới hạn ${maxVideoDurationMs / 60_000L} phút.")
-            )
-        }
         val nextSources = ensureMainSource(mediaSources ?: proj.mediaSources, proj)
         val rawSegments = segments ?: proj.segments
         val rawImported = importedSegments ?: proj.importedSegments
@@ -436,12 +425,6 @@ internal class DubbingProjectManager(
                         srcStartMs = 0L,
                         srcEndMs = proj.durationMs.coerceAtLeast(VideoClip.MIN_CLIP_DURATION_MS),
                     )
-                )
-            }
-            val currentTotal = TimelineMapper.totalDurationMs(baseClips, proj.durationMs)
-            if (currentTotal + meta.durationMs > maxVideoDurationMs) {
-                return@mutateProjectLocked Result.failure(
-                    IllegalArgumentException("Tổng thời lượng vượt giới hạn ${maxVideoDurationMs / 60_000L} phút.")
                 )
             }
             val insertIndex = if (insertAtTimelineMs != null) {

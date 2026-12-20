@@ -297,8 +297,8 @@ ValidationResult validatePlan(const EditPlanSpec& plan, int32_t targetFps) {
     }
 
     const int64_t computedTotalUs = totalTimelineDurationUs(plan.clips);
-    if (computedTotalUs <= 0 || computedTotalUs > kMaxTimelineDurationUs) {
-        return {Status::InvalidPlan, "Timeline duration out of allowed range"};
+    if (computedTotalUs <= 0) {
+        return {Status::InvalidPlan, "Timeline duration must be positive"};
     }
 
     if (plan.expectedDurationUs > 0) {
