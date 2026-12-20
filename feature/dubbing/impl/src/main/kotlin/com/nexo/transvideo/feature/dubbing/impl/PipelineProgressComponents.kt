@@ -511,9 +511,9 @@ private fun LiveFeedColumn(
 ) {
     val palette = NexoTheme.colors
     val listState = rememberLazyListState()
-    LaunchedEffect(recentLogs.size, recentLogs.lastOrNull()?.title) {
+    LaunchedEffect(recentLogs.size, recentLogs.firstOrNull()?.title, recentLogs.firstOrNull()?.badge) {
         if (recentLogs.isNotEmpty()) {
-            listState.animateScrollToItem(recentLogs.lastIndex)
+            listState.animateScrollToItem(0)
         }
     }
 

@@ -68,23 +68,73 @@ internal class Phase2DubRemuxRunner(
             pipelineNotifier.onPipelineStarted(projectId, current.title, "Đang lồng tiếng & xuất MP4")
             try {
                 val workDir = storage.projectDir(projectId)
-                val origMixWav = File(workDir, "audio/original_mix.wav")
-                if (!origMixWav.exists()) {
-                    val extracted = mediaProcessor.extractAudio(
-                        current.resolveSourceUri() ?: current.sourceUriString,
-                        File(workDir, "audio").absolutePath,
-                    ).getOrElse { return@withContext state.failOrCancel(projectId, current, it) }
-                    storage.saveWaveform(projectId, extracted.waveformPeaks)
-                }
-
-                val ttsDir = File(workDir, "tts").apply { mkdirs() }
-                val updatedSegments = current.segments.toMutableList()
                 val phase2StartedAtMs = System.currentTimeMillis()
                 val phase2Logs = ArrayDeque<ProgressLogItem>()
                 fun pushPhase2Log(item: ProgressLogItem) {
                     phase2Logs.addFirst(item)
-                    while (phase2Logs.size > 6) phase2Logs.removeLast()
+                    while (phase2Logs.size > 12) phase2Logs.removeLast()
                 }
+                val origMixWav = File(workDir, "audio/original_mix.wav")
+                if (!origMixWav.exists()) {
+                    val audioDir = File(workDir, "audio").apply { mkdirs() }
+                    state.updateProgress(
+                        projectId,
+                        PipelineProgress(
+                            phase = PipelinePhase.EXTRACT_AUDIO,
+                            completedItems = 0,
+                            totalItems = 1,
+                            fraction = 0f,
+                            backendLabel = "MediaCodec",
+                            message = "Đang tách âm thanh gốc...",
+                            currentSourceSnippet = current.title,
+                            currentTargetSnippet = "Giải mã luồng âm thanh gốc & dựng sóng âm...",
+                            recentLogs = phase2Logs.toList(),
+                            startedAtEpochMs = phase2StartedAtMs,
+                        ),
+                    )
+                    val extracted = mediaProcessor.extractAudio(
+                        current.resolveSourceUri() ?: current.sourceUriString,
+                        audioDir.absolutePath,
+                    ) { frac ->
+                        state.updateProgress(
+                            projectId,
+                            PipelineProgress(
+                                phase = PipelinePhase.EXTRACT_AUDIO,
+                                completedItems = 0,
+                                totalItems = 1,
+                                fraction = frac.coerceIn(0f, 1f),
+                                backendLabel = "MediaCodec",
+                                message = "Đang tách âm thanh gốc...",
+                                currentSourceSnippet = current.title,
+                                currentTargetSnippet = "Đang đọc mẫu âm thanh (${(frac * 100f).toInt()}%)...",
+                                recentLogs = phase2Logs.toList(),
+                                startedAtEpochMs = phase2StartedAtMs,
+                            ),
+                        )
+                    }.getOrElse { return@withContext state.failOrCancel(projectId, current, it) }
+                    storage.saveWaveform(projectId, extracted.waveformPeaks)
+                    state.setWaveform(projectId, extracted.waveformPeaks)
+                    pushPhase2Log(ProgressLogItem("Tách âm thanh", "Đã dựng ${extracted.waveformPeaks.size} mốc sóng âm", "OK"))
+                }
+
+                val ttsDir = File(workDir, "tts").apply { mkdirs() }
+                val updatedSegments = current.segments.toMutableList()
+                val initialActiveCount = updatedSegments.count { !it.isMuted && it.translatedText.isNotBlank() }.coerceAtLeast(1)
+                state.updateProgress(
+                    projectId,
+                    PipelineProgress(
+                        phase = PipelinePhase.TTS_SYNTHESIS,
+                        completedItems = 0,
+                        totalItems = initialActiveCount,
+                        fraction = 0f,
+                        backendLabel = ttsPaths.engineKind.displayName,
+                        message = "Đang chuẩn bị tạo giọng lồng tiếng...",
+                        currentSourceSnippet = current.title,
+                        currentTargetSnippet = "Đang kiểm tra $initialActiveCount câu thoại...",
+                        recentLogs = phase2Logs.toList(),
+                        startedAtEpochMs = phase2StartedAtMs,
+                    ),
+                )
 
                 // Optional concise LLM pass for OVERFLOW segments before TTS synthesis.
                 overflowRewriter.rewriteIfNeeded(
@@ -173,6 +223,11 @@ internal class Phase2DubRemuxRunner(
                     val seg = item.seg
                     val voiceMsPerSyllable = calibratedRateByVoice[item.voiceRateKey] ?: AnchorTimeAligner.MS_PER_SYLLABLE_NORMAL
 
+                    val sourceSnippet = if (seg.sourceText.isNotBlank()) {
+                        "#${seg.index + 1} • ${seg.speakerLabel} (${seg.sourceText})"
+                    } else {
+                        "#${seg.index + 1} • ${seg.speakerLabel}"
+                    }
                     state.updateProgress(
                         projectId,
                         PipelineProgress(
@@ -182,7 +237,7 @@ internal class Phase2DubRemuxRunner(
                             fraction = synthStep.toFloat() / activeSegments.size.coerceAtLeast(1),
                             backendLabel = item.segTtsPaths.engineKind.displayName,
                             message = "Đang tổng hợp giọng Việt ${synthStep + 1}/${activeSegments.size}...",
-                            currentSourceSnippet = "#${seg.index + 1} • ${seg.speakerLabel} (${seg.sourceText})",
+                            currentSourceSnippet = sourceSnippet,
                             currentTargetSnippet = seg.translatedText,
                             recentLogs = phase2Logs.toList(),
                             startedAtEpochMs = phase2StartedAtMs,
@@ -275,10 +330,38 @@ internal class Phase2DubRemuxRunner(
                         wasCacheHit = cachedHeader != null,
                         elapsedMs = elapsedMs,
                     )
+                    val synthBadge = if (cachedHeader != null) {
+                        "Cache"
+                    } else {
+                        String.format(Locale.US, "%.1fs", elapsedMs / 1000.0)
+                    }
+                    pushPhase2Log(
+                        ProgressLogItem(
+                            title = "#${seg.index + 1} • ${seg.speakerLabel}",
+                            detail = seg.translatedText,
+                            badge = synthBadge,
+                        )
+                    )
+                    val synthDone = synthStep + 1
+                    state.updateProgress(
+                        projectId,
+                        PipelineProgress(
+                            phase = PipelinePhase.TTS_SYNTHESIS,
+                            completedItems = synthDone,
+                            totalItems = activeSegments.size,
+                            fraction = synthDone.toFloat() / activeSegments.size.coerceAtLeast(1),
+                            backendLabel = item.segTtsPaths.engineKind.displayName,
+                            message = "Đã tổng hợp giọng Việt $synthDone/${activeSegments.size}...",
+                            currentSourceSnippet = sourceSnippet,
+                            currentTargetSnippet = seg.translatedText,
+                            recentLogs = phase2Logs.toList(),
+                            startedAtEpochMs = phase2StartedAtMs,
+                        ),
+                    )
                 }
 
                 // Chronological alignment & time-stretch pass preserving exact timeline ordering.
-                for (item in preparedItems) {
+                preparedItems.forEachIndexed { alignIdx, item ->
                     if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
                     val seg = item.seg
                     val res = synthResultsByIdx.getValue(item.activeIdx)
@@ -295,7 +378,8 @@ internal class Phase2DubRemuxRunner(
                         prevActiveSegmentEndMs = lastPlacedEndMs,
                     )
 
-                    val finalClipPath = if (abs(placement.timeStretchSpeed - 1.0f) > 0.03f) {
+                    val isStretched = abs(placement.timeStretchSpeed - 1.0f) > 0.03f
+                    val finalClipPath = if (isStretched) {
                         val stretchedFile = File(ttsDir, "seg_${seg.index}_${res.cacheKey}_aligned.wav")
                         mediaProcessor.timeStretchWav(
                             inputWavPath = ttsResult.wavPath,
@@ -324,17 +408,30 @@ internal class Phase2DubRemuxRunner(
                     if (origIdx >= 0) {
                         updatedSegments[origIdx] = updatedSegments[origIdx].copy(synthesizedAudioPath = finalClipPath)
                     }
-                    val speedTag = when {
-                        res.wasCacheHit && abs(placement.timeStretchSpeed - 1.0f) <= 0.03f -> "Cache"
-                        abs(placement.timeStretchSpeed - 1.0f) > 0.03f -> String.format(Locale.US, "%.2fx · %.1fs", placement.timeStretchSpeed, res.elapsedMs / 1000.0)
-                        else -> String.format(Locale.US, "1.0x · %.1fs", res.elapsedMs / 1000.0)
-                    }
-                    pushPhase2Log(
-                        ProgressLogItem(
-                            title = "#${seg.index + 1} • ${seg.speakerLabel}",
-                            detail = seg.translatedText,
-                            badge = speedTag,
+                    if (isStretched) {
+                        pushPhase2Log(
+                            ProgressLogItem(
+                                title = "Căn nhịp #${seg.index + 1} • ${seg.speakerLabel}",
+                                detail = seg.translatedText,
+                                badge = String.format(Locale.US, "%.2fx", placement.timeStretchSpeed),
+                            )
                         )
+                    }
+                    val alignDone = alignIdx + 1
+                    state.updateProgress(
+                        projectId,
+                        PipelineProgress(
+                            phase = PipelinePhase.TIME_ALIGN,
+                            completedItems = alignDone,
+                            totalItems = preparedItems.size,
+                            fraction = alignDone.toFloat() / preparedItems.size.coerceAtLeast(1),
+                            backendLabel = "AnchorAlign",
+                            message = "Đang căn nhịp $alignDone/${preparedItems.size} câu...",
+                            currentSourceSnippet = "#${seg.index + 1} • ${seg.speakerLabel}",
+                            currentTargetSnippet = seg.translatedText,
+                            recentLogs = phase2Logs.toList(),
+                            startedAtEpochMs = phase2StartedAtMs,
+                        ),
                     )
                 }
 
