@@ -3,25 +3,47 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.12",
-    "versionCode": 28,
+    "versionName": "2.0.13",
+    "versionCode": 30,
     "status": "draft",
-    "releasedAt": "2026-12-19",
-    "tag": "v2.0.12",
+    "releasedAt": "2026-12-20",
+    "tag": "v2.0.13",
     "commitSha": "",
-    "releaseNotes": "v2.0.12: Removed the 30-minute input video and timeline duration cap, and shipped end-to-end TTS acceleration (quantized/ORT model variants, C++ ARM NEON SIMD & direct-to-WAV output, isolated TTS/translator caching, parallel Backbone-MOSS streaming decode, VoicePrefixCache, single-pass pitch+polish, thermal throttling, and pack-grouped Phase 2 synthesis)."
+    "releaseNotes": "v2.0.13: Fixed dubbed audio loss on video-only export, separated the CapCut-style Video Editor from Dubbing & Translation Studio with dedicated export CTAs and compact dismissible header notice, enabled fullUser rotation, and shipped portrait-responsive layouts across Studio, Home, Workflow Setup, Models, and Settings."
   },
   "beta": {
-    "versionName": "2.1.0-beta.13",
-    "versionCode": 29,
-    "baseStableVersionCode": 28,
+    "versionName": "2.1.0-beta.14",
+    "versionCode": 31,
+    "baseStableVersionCode": 30,
     "status": "draft",
-    "releasedAt": "2026-12-19",
-    "tag": "beta-v2.1.0-beta.13",
+    "releasedAt": "2026-12-20",
+    "tag": "beta-v2.1.0-beta.14",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.13 aligned with v2.0.12 unlimited input video duration and end-to-end TTS acceleration."
+    "releaseNotes": "Beta v2.1.0-beta.14 aligned with v2.0.13 export audio fix, separated CapCut-style Video Editor, and portrait-responsive UI across all top-level screens."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.13",
+      "versionCode": 30,
+      "date": "2026-12-20",
+      "tag": "v2.0.13",
+      "notes": [
+        "Fixed video-only export dropping dubbed audio by preserving dubbed_mix.wav via audioWavOverridePath in DubbingProjectManager.exportEditedVideoOnly and removing duplicate export menu actions.",
+        "Separated CapCut-style Video Editor (VideoEditorRoute) from Dubbing & Translation Studio with dedicated export CTAs, integrated dubbing shortcuts in CapCutBottomToolbar, full-width bottom-drawer tool panels, and a compact dismissible header re-export notice.",
+        "Enabled fullUser orientation with an in-studio rotation toggle and shipped portrait-responsive layouts across DubbingStudioScreen, DubbingHomeScreen, WorkflowSetupScreen, ModelsScreen, and SettingsScreen with safeDrawing insets and non-wrapping buttons."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.14",
+      "versionCode": 31,
+      "date": "2026-12-20",
+      "tag": "beta-v2.1.0-beta.14",
+      "notes": [
+        "Aligned beta channel with v2.0.13 export audio fix, separated CapCut-style Video Editor, and portrait-responsive UI across all top-level screens."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.12",

@@ -1,6 +1,6 @@
 # NexoTransV Codebase Map
 
-> Updated for `v2.0.12` (`versionCode = 28`) / `beta-v2.1.0-beta.13` (`versionCode = 29`) to reflect the CapCut-style editor upgrade (Phases 0–6), end-to-end TTS optimizations, and unlimited input video & timeline duration.
+> Updated for `v2.0.13` (`versionCode = 30`) / `beta-v2.1.0-beta.14` (`versionCode = 31`) to reflect the export audio-loss fix, separated CapCut-style video editor, portrait-responsive layouts across all screens, unlimited duration, and TTS optimizations.
 
 ---
 
@@ -20,8 +20,8 @@
   - `onnxruntime` `v1.17.1` static lib (`arm64-v8a` / `x86_64`) for Direct-ORT Silero VAD, PaddleOCR PP-OCRv4, and VieNeu-TTS v3 Turbo / MOSS 48kHz codec decoder.
   - `llama.cpp` (rev `19cce6919992fdffd92e0ac152caaf1e2b8f254e`) with optional `GGML_VULKAN` (requires host `glslc`, Vulkan-Headers `v1.4.363`, SPIRV-Headers `vulkan-sdk-1.4.341.0`) and `GGML_CPU_KLEIDIAI` on `arm64-v8a`.
 - **App Versioning (`/version.json`):**
-  - `stable`: `2.0.12` (`versionCode = 28`, tag `v2.0.12`, draft)
-  - `beta`: `2.1.0-beta.13` (`versionCode = 29`, `baseStableVersionCode = 28`, tag `beta-v2.1.0-beta.13`, draft)
+  - `stable`: `2.0.13` (`versionCode = 30`, tag `v2.0.13`, draft)
+  - `beta`: `2.1.0-beta.14` (`versionCode = 31`, `baseStableVersionCode = 30`, tag `beta-v2.1.0-beta.14`, draft)
 - **Deferred Roadmap & Release Notes (`/chuyphathanh.md`, migrated from deleted `/beta.md`):** Bundled APK asset notes, SDK ≥ 26 advanced layer note, deferred Phase 7 AI smart tools, secondary keyless fallback (`Pollinations / openai-fast`), advanced reasoning/ModelsDev metadata, SSE streaming translation, and CI/NDK verification checklist.
 - **Testing (JVM-only in container):** JUnit `4.13.2`, `kotlinx-coroutines-test` `1.10.2`, Robolectric `4.16.1` (`@Config(sdk = [36])`), Compose UI Test.
 
