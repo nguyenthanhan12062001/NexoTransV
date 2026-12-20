@@ -1,0 +1,271 @@
+package com.nexo.transvideo.feature.dubbing.impl.studio
+
+import android.content.Context
+import android.media.MediaPlayer
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.nexo.transvideo.core.common.TimelineMapper
+import com.nexo.transvideo.core.media.LiveDubOverlayAudioProcessor
+import com.nexo.transvideo.core.media.LiveDubOverlayClip
+import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.VideoClip
+import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioEffect
+import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioUiEvent
+import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioUiState
+import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioViewModel
+import com.nexo.transvideo.feature.dubbing.impl.R
+import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(UnstableApi::class)
+@Composable
+internal fun rememberSyncedStudioPlayer(
+    context: Context,
+    viewModel: DubbingStudioViewModel,
+    state: DubbingStudioUiState,
+    project: DubbingProject?,
+    activeVideoUri: Uri?,
+    activeClipsForPlayer: List<VideoClip>,
+    snackbarHostState: SnackbarHostState,
+    haptic: HapticFeedback,
+    onOpenModelsManager: () -> Unit,
+): ExoPlayer? {
+    val latestClips by rememberUpdatedState(activeClipsForPlayer)
+
+    // Thread-safe playhead mirror for the real-time ExoPlayer audio processor thread.
+    val playbackPosMsRef = remember { AtomicLong(0L) }
+    val liveOverlayProcessor = remember {
+        LiveDubOverlayAudioProcessor(currentPlaybackMsProvider = { playbackPosMsRef.get() })
+    }
+
+    val exoPlayer = remember(context, liveOverlayProcessor) {
+        runCatching {
+            val renderersFactory = object : DefaultRenderersFactory(context) {
+                override fun buildAudioSink(
+                    context: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean,
+                ): AudioSink {
+                    return DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(arrayOf(liveOverlayProcessor))
+                        .build()
+                }
+            }
+            ExoPlayer.Builder(context, renderersFactory).build()
+        }.getOrNull()
+    }
+    val auditionPlayer = remember { mutableListOf<MediaPlayer>() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            liveOverlayProcessor.clearClips()
+            exoPlayer?.release()
+            auditionPlayer.forEach { runCatching { it.release() } }
+            auditionPlayer.clear()
+        }
+    }
+
+    // Keep real-time dub overlay processor synced with project segments and audio settings.
+    LaunchedEffect(
+        state.liveDubOverlayEnabled,
+        project?.segments,
+        project?.audioConfig?.dubVolume,
+        project?.audioConfig?.originalVolume,
+        project?.audioConfig?.autoDucking,
+    ) {
+        val cfg = project?.audioConfig
+        liveOverlayProcessor.originalVolume = cfg?.originalVolume ?: 0.25f
+        liveOverlayProcessor.autoDucking = cfg?.autoDucking ?: true
+        if (!state.liveDubOverlayEnabled || project == null) {
+            liveOverlayProcessor.enabled = false
+            return@LaunchedEffect
+        }
+        val clips = withContext(Dispatchers.IO) {
+            project.segments
+                .filter { !it.isMuted && !it.synthesizedAudioPath.isNullOrBlank() }
+                .mapNotNull { seg ->
+                    LiveDubOverlayClip.fromWavFile(
+                        wavPath = seg.synthesizedAudioPath!!,
+                        startMs = seg.startMs,
+                        maxDurationMs = seg.durationMs,
+                        volume = cfg?.dubVolume ?: 1.0f,
+                    )
+                }
+        }
+        liveOverlayProcessor.updateClips(clips)
+        liveOverlayProcessor.enabled = clips.isNotEmpty()
+    }
+
+    LaunchedEffect(activeVideoUri, activeClipsForPlayer, project?.mediaSources, exoPlayer) {
+        val player = exoPlayer ?: return@LaunchedEffect
+        val pos = state.playheadMs
+        if (activeClipsForPlayer.isNotEmpty() && project != null) {
+            val items = activeClipsForPlayer.mapNotNull { clip ->
+                val uriStr = project.resolveSourceUri(clip.sourceId) ?: return@mapNotNull null
+                MediaItem.Builder()
+                    .setUri(Uri.parse(uriStr))
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(clip.srcStartMs.coerceAtLeast(0L))
+                            .setEndPositionMs(clip.srcEndMs.coerceAtLeast(clip.srcStartMs + 1L))
+                            .build()
+                    )
+                    .build()
+            }
+            if (items.isNotEmpty()) {
+                player.setMediaItems(items)
+                player.prepare()
+                val mapped = TimelineMapper.timelineToSource(activeClipsForPlayer, pos)
+                val clip = activeClipsForPlayer.getOrNull(mapped.clipIndex)
+                if (clip != null) {
+                    val localMs = (mapped.srcMs - clip.srcStartMs).coerceAtLeast(0L)
+                    playbackPosMsRef.set(pos)
+                    player.seekTo(mapped.clipIndex.coerceAtMost(items.lastIndex), localMs)
+                }
+            }
+        } else {
+            val uri = activeVideoUri ?: return@LaunchedEffect
+            player.setMediaItem(MediaItem.fromUri(uri))
+            player.prepare()
+            if (pos > 0L) {
+                playbackPosMsRef.set(pos)
+                player.seekTo(pos)
+            }
+        }
+    }
+
+    LaunchedEffect(state.isPlaying, exoPlayer) {
+        val player = exoPlayer ?: return@LaunchedEffect
+        if (state.isPlaying) {
+            player.play()
+        } else {
+            player.pause()
+        }
+    }
+
+    LaunchedEffect(state.isPlaying, activeClipsForPlayer, exoPlayer) {
+        val player = exoPlayer ?: return@LaunchedEffect
+        while (state.isPlaying) {
+            if (player.playbackState == Player.STATE_ENDED) {
+                viewModel.onEvent(DubbingStudioUiEvent.SetPlaying(false))
+            } else {
+                val pos = if (activeClipsForPlayer.isNotEmpty()) {
+                    val idx = player.currentMediaItemIndex.coerceIn(0, activeClipsForPlayer.lastIndex)
+                    val clip = activeClipsForPlayer[idx]
+                    val targetSpeed = clip.safeSpeed
+                    if (kotlin.math.abs(player.playbackParameters.speed - targetSpeed) > 0.01f) {
+                        player.playbackParameters = PlaybackParameters(targetSpeed)
+                    }
+                    val startTl = TimelineMapper.clipStartMs(activeClipsForPlayer, idx)
+                    startTl + (player.currentPosition.coerceAtLeast(0L) / targetSpeed.toDouble()).toLong()
+                } else {
+                    if (kotlin.math.abs(player.playbackParameters.speed - 1f) > 0.01f) {
+                        player.playbackParameters = PlaybackParameters(1f)
+                    }
+                    player.currentPosition
+                }
+                playbackPosMsRef.set(pos)
+                viewModel.onEvent(DubbingStudioUiEvent.UpdatePlayheadFromPlayer(pos))
+            }
+            delay(60L)
+        }
+    }
+
+    LaunchedEffect(viewModel, context) {
+        viewModel.effects.collect { effect ->
+            when (effect) {
+                is DubbingStudioEffect.ShowMessage -> {
+                    val msg = effect.text.resolve(context)
+                    launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(msg)
+                    }
+                }
+                is DubbingStudioEffect.SeekPlayer -> {
+                    playbackPosMsRef.set(effect.positionMs)
+                    val player = exoPlayer
+                    if (player != null) {
+                        val clips = latestClips
+                        if (clips.isNotEmpty()) {
+                            val mapped = TimelineMapper.timelineToSource(clips, effect.positionMs)
+                            val clip = clips.getOrNull(mapped.clipIndex)
+                            if (clip != null) {
+                                val localMs = (mapped.srcMs - clip.srcStartMs).coerceAtLeast(0L)
+                                player.seekTo(
+                                    mapped.clipIndex.coerceAtMost((player.mediaItemCount - 1).coerceAtLeast(0)),
+                                    localMs,
+                                )
+                            }
+                        } else {
+                            player.seekTo(effect.positionMs)
+                        }
+                    }
+                }
+                is DubbingStudioEffect.PlayAuditionWav -> {
+                    auditionPlayer.forEach { runCatching { it.release() } }
+                    auditionPlayer.clear()
+                    runCatching {
+                        val mp = MediaPlayer().apply {
+                            setDataSource(effect.wavPath)
+                            prepare()
+                            start()
+                        }
+                        auditionPlayer.add(mp)
+                    }.onFailure { err ->
+                        val msg = err.message ?: context.getString(R.string.dubbing_audition_play_err)
+                        launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(msg)
+                        }
+                    }
+                }
+                is DubbingStudioEffect.ShareFile -> {
+                    shareLocalFile(context, effect.path, effect.mimeType, context.getString(effect.chooserTitleResId))
+                }
+                is DubbingStudioEffect.ShareGeneratedSrt -> {
+                    val outFile = withContext(Dispatchers.IO) {
+                        val dir = File(context.cacheDir, "shared_subtitles").apply { mkdirs() }
+                        val target = File(dir, effect.fileName)
+                        target.writeText(effect.content, Charsets.UTF_8)
+                        target
+                    }
+                    shareLocalFile(
+                        context = context,
+                        path = outFile.absolutePath,
+                        mimeType = "application/x-subrip",
+                        chooserTitle = context.getString(R.string.dubbing_msg_share_srt_title),
+                    )
+                }
+                DubbingStudioEffect.OpenModelsManager -> onOpenModelsManager()
+                DubbingStudioEffect.TriggerHaptic -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+            }
+        }
+    }
+
+    return exoPlayer
+}

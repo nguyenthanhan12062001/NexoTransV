@@ -1,0 +1,397 @@
+package com.nexo.transvideo.feature.dubbing.impl.studio
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
+import com.nexo.transvideo.core.ui.components.NexoTonalButton
+import com.nexo.transvideo.core.ui.theme.NexoShapes
+import com.nexo.transvideo.core.ui.theme.NexoTheme
+import com.nexo.transvideo.feature.dubbing.impl.AudioSettingsDialog
+import com.nexo.transvideo.feature.dubbing.impl.CompletionSummaryBanner
+import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioUiEvent
+import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioUiState
+import com.nexo.transvideo.feature.dubbing.impl.ProcessingOverlay
+import com.nexo.transvideo.feature.dubbing.impl.QuotaExhaustedBanner
+import com.nexo.transvideo.feature.dubbing.impl.QuotaRetryOrigin
+import com.nexo.transvideo.feature.dubbing.impl.R
+import com.nexo.transvideo.feature.dubbing.impl.SegmentEditDialog
+import com.nexo.transvideo.feature.dubbing.impl.studio.sheets.SubtitlesExportSheet
+import com.nexo.transvideo.feature.dubbing.impl.studio.sheets.VoicesAndDictSheet
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun BoxScope.StudioFloatingOverlaysAndDialogs(
+    state: DubbingStudioUiState,
+    project: DubbingProject,
+    context: Context,
+    uiScope: CoroutineScope,
+    snackbarHostState: SnackbarHostState,
+    showHevcOption: Boolean,
+    showRetranslateDialog: Boolean,
+    onShowRetranslateDialogChange: (Boolean) -> Unit,
+    onUserToggledSubtitleLane: () -> Unit,
+    onOpenModelsManager: () -> Unit,
+    onOpenWorkflowSetup: () -> Unit,
+    onOpenSrtPicker: () -> Unit,
+    onLaunchWithNotificationPrompt: (DubbingStudioUiEvent) -> Unit,
+    onEvent: (DubbingStudioUiEvent) -> Unit,
+) {
+    if (state.isRailCollapsed) {
+        Surface(
+            shape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 2.dp,
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 56.dp),
+        ) {
+            IconButton(
+                onClick = { onEvent(DubbingStudioUiEvent.ToggleRailCollapsed) },
+                modifier = Modifier.testTag("studio_rail_toggle_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.dubbing_rail_expand_cd),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+
+    val bannerStartPadding = if (state.isRailCollapsed) 12.dp else 66.dp
+
+    // Floating Completion Summary Banner below top bar (never shifts layout)
+    state.completionSummary?.let { summary ->
+        if (state.progress == null && state.quotaNotice == null) {
+            CompletionSummaryBanner(
+                summary = summary,
+                onJumpToReview = { onEvent(DubbingStudioUiEvent.JumpToFirstReviewSegment) },
+                onPreviewNow = { onEvent(DubbingStudioUiEvent.PreviewDubbedNow) },
+                onSaveGallery = { onEvent(DubbingStudioUiEvent.ExportToGallery) },
+                onDismiss = { onEvent(DubbingStudioUiEvent.DismissCompletionSummary) },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 52.dp, start = bannerStartPadding, end = 12.dp),
+            )
+        }
+    }
+
+    // Floating Kilo Free Quota/Rate-Limit Notice Banner with quick provider switch
+    state.quotaNotice?.let { notice ->
+        if (state.progress == null) {
+            QuotaExhaustedBanner(
+                notice = notice,
+                onSwitchProvider = {
+                    onEvent(DubbingStudioUiEvent.DismissQuotaNotice)
+                    onOpenWorkflowSetup()
+                },
+                onRetry = {
+                    when (notice.origin) {
+                        QuotaRetryOrigin.PHASE1_ANALYZE -> {
+                            onEvent(DubbingStudioUiEvent.DismissQuotaNotice)
+                            onLaunchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase1Analyze)
+                        }
+                        QuotaRetryOrigin.RETRANSLATE_SELECTED -> {
+                            onEvent(DubbingStudioUiEvent.DismissQuotaNotice)
+                            if (state.isMultiSelectMode) {
+                                onShowRetranslateDialogChange(true)
+                            } else {
+                                onEvent(DubbingStudioUiEvent.RetryAfterQuotaNotice)
+                            }
+                        }
+                    }
+                },
+                onDismiss = { onEvent(DubbingStudioUiEvent.DismissQuotaNotice) },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 52.dp, start = bannerStartPadding, end = 12.dp),
+            )
+        }
+    }
+
+    // Floating Video Edited / Needs Re-export Banner below top bar
+    if (state.needsReexportBanner &&
+        state.progress == null &&
+        state.quotaNotice == null &&
+        state.completionSummary == null
+    ) {
+        Surface(
+            shape = NexoShapes.Control,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            shadowElevation = 3.dp,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 52.dp, start = bannerStartPadding, end = 12.dp)
+                .testTag("edit_changed_banner"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.dubbing_edit_banner_changed_msg),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                NexoTonalButton(
+                    onClick = {
+                        if (project.segments.isNotEmpty()) {
+                            onLaunchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport)
+                        } else {
+                            onEvent(DubbingStudioUiEvent.ExportEditedVideo)
+                        }
+                    },
+                    shape = NexoShapes.Control,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("edit_changed_banner_cta"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.dubbing_edit_banner_reexport),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+
+    // Full Processing Overlay when active and not minimized
+    state.progress?.let { progress ->
+        if (!state.isProgressMinimized) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.58f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                ProcessingOverlay(
+                    progress = progress,
+                    onMinimize = { onEvent(DubbingStudioUiEvent.ToggleProgressMinimized) },
+                    onCancel = { onEvent(DubbingStudioUiEvent.CancelPipeline) },
+                )
+            }
+        }
+    }
+
+    state.editingSegment?.let { editing ->
+        val idx = project.segments.indexOfFirst { it.id == editing.id }
+        val knownSpeakers = (project.segments.map { it.speakerLabel } + project.speakerProfiles.map { it.speakerLabel }).distinct()
+        SegmentEditDialog(
+            segment = editing,
+            availableSpeakers = knownSpeakers,
+            canMergeWithNext = idx in 0 until (project.segments.size - 1),
+            isAuditioning = state.isAuditioning,
+            isSaving = state.isSavingSegmentEdit,
+            onDismiss = { onEvent(DubbingStudioUiEvent.DismissEditSegment) },
+            onAuditionTts = { onEvent(DubbingStudioUiEvent.AuditionSegmentTts(editing.id)) },
+            onMergeWithNext = { onEvent(DubbingStudioUiEvent.MergeSegmentWithNext(editing.id)) },
+            onSelectSpeaker = { speaker -> onEvent(DubbingStudioUiEvent.UpdateSegmentSpeaker(editing.id, speaker)) },
+            onSave = { text, muted -> onEvent(DubbingStudioUiEvent.SaveSegmentEdit(editing.id, text, muted)) },
+        )
+    }
+
+    if (state.isAudioSettingsOpen) {
+        AudioSettingsDialog(
+            initialConfig = project.audioConfig,
+            ocrModelInstalled = state.ocrModelInstalled,
+            onOpenModelsManager = onOpenModelsManager,
+            onDismiss = { onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
+            onSave = { cfg -> onEvent(DubbingStudioUiEvent.UpdateAudioConfig(cfg)) },
+        )
+    }
+
+    if (state.isSpeakerGlossaryOpen) {
+        VoicesAndDictSheet(
+            audioConfig = project.audioConfig,
+            installedTtsPackIds = state.installedTtsPackIds,
+            favoriteVoiceIds = state.favoriteVoiceIds,
+            nanoClonedVoices = state.nanoClonedVoices,
+            isCloningNanoVoice = state.isCloningNanoVoice,
+            knownSpeakerLabels = project.segments.map { it.speakerLabel }.distinct(),
+            initialProfiles = project.speakerProfiles,
+            initialPronunciationDict = state.pronunciationDict,
+            previewingKey = state.previewingKey,
+            onDismiss = { onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
+            onToggleFavoriteVoice = { onEvent(DubbingStudioUiEvent.ToggleFavoriteVoice(it)) },
+            onSelectDefaultVoice = { packId, engineKind, speakerId, voiceKey ->
+                onEvent(DubbingStudioUiEvent.SelectDefaultVoice(packId, engineKind, speakerId, voiceKey))
+            },
+            onCloneNanoVoice = { audioFilePath, name, gender, selectAsDefault ->
+                onEvent(DubbingStudioUiEvent.CloneNanoVoice(audioFilePath, name, gender, selectAsDefault))
+            },
+            onRenameNanoClonedVoice = { voiceId, newName ->
+                onEvent(DubbingStudioUiEvent.RenameNanoClonedVoice(voiceId, newName))
+            },
+            onDeleteNanoClonedVoice = { voiceId ->
+                onEvent(DubbingStudioUiEvent.DeleteNanoClonedVoice(voiceId))
+            },
+            onUpdateVoiceTuning = { onEvent(DubbingStudioUiEvent.UpdateVoiceTuning(it)) },
+            onPreviewVoice = { voice, sampleText, tuning ->
+                onEvent(DubbingStudioUiEvent.PreviewVoiceTts(voice, sampleText, tuning))
+            },
+            onPreviewPronunciation = { entry, tuning ->
+                onEvent(DubbingStudioUiEvent.PreviewPronunciationTts(entry, tuning))
+            },
+            onSaveSpeakerProfile = { onEvent(DubbingStudioUiEvent.SaveSpeakerProfile(it)) },
+            onSavePronunciationDict = { onEvent(DubbingStudioUiEvent.SavePronunciationDict(it)) },
+            onImportDictionaryJson = { rawJson, merge ->
+                onEvent(DubbingStudioUiEvent.ImportDictionaryJson(rawJson, merge))
+            },
+            onManageModels = onOpenModelsManager,
+            onShowMessage = { resId ->
+                uiScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(context.getString(resId))
+                }
+            },
+        )
+    }
+
+    if (state.isSubtitlesExportOpen) {
+        SubtitlesExportSheet(
+            audioConfig = project.audioConfig,
+            isSubtitleLaneVisible = state.isSubtitleLaneVisible,
+            hasOutputVideo = !project.outputVideoPath.isNullOrBlank() &&
+                File(project.outputVideoPath!!).exists(),
+            hasSegments = project.segments.isNotEmpty(),
+            onToggleSubtitleLane = {
+                onUserToggledSubtitleLane()
+                onEvent(DubbingStudioUiEvent.ToggleSubtitleLane)
+            },
+            onUpdateAudioConfig = { cfg ->
+                onEvent(DubbingStudioUiEvent.UpdateAudioConfig(cfg, closeSheet = false))
+            },
+            onSaveGallery = { onEvent(DubbingStudioUiEvent.ExportToGallery) },
+            onExportSrtOnly = { onEvent(DubbingStudioUiEvent.ExportSrtToDevice()) },
+            onExportSourceSrt = { onEvent(DubbingStudioUiEvent.ExportSourceSrtToDevice) },
+            onImportSrt = onOpenSrtPicker,
+            onShareVideo = { onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
+            onShareSrt = { onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
+            onDismiss = { onEvent(DubbingStudioUiEvent.OpenSheetTab(null)) },
+            exportConfig = project.exportConfig,
+            showHevcOption = showHevcOption,
+            onUpdateExportConfig = { onEvent(DubbingStudioUiEvent.UpdateExportConfig(it)) },
+            onApplyPlatformPreset = { onEvent(DubbingStudioUiEvent.ApplyExportPlatformPreset(it)) },
+        )
+    }
+
+    if (showRetranslateDialog && state.isMultiSelectMode) {
+        RetranslateSelectedDialog(
+            selectedCount = state.selectedSegmentIdsForRetranslate.size,
+            activeProvider = state.activeTranslationProvider,
+            hasGeminiApiKey = state.hasGeminiApiKey,
+            onDismiss = { onShowRetranslateDialogChange(false) },
+            onConfirm = { providerOverride, customNote ->
+                onShowRetranslateDialogChange(false)
+                onLaunchWithNotificationPrompt(
+                    DubbingStudioUiEvent.RetranslateSelectedSegments(
+                        providerOverride = providerOverride,
+                        customInstruction = customNote,
+                    )
+                )
+            },
+        )
+    }
+}
+
+@Composable
+internal fun SubtitlePauseActionStrip(
+    hasOriginal: Boolean,
+    hasImported: Boolean,
+    isBusy: Boolean,
+    onExportSourceSrt: () -> Unit,
+    onImportSrt: () -> Unit,
+    onContinue: () -> Unit,
+) {
+    val palette = NexoTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .testTag("subtitle_pause_action_strip"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = if (hasOriginal && hasImported) {
+                stringResource(R.string.dubbing_sub_priority_hint)
+            } else {
+                stringResource(R.string.dubbing_sub_pause_hint)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (hasOriginal && hasImported) palette.fits else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        NexoTonalButton(
+            onClick = onExportSourceSrt,
+            enabled = !isBusy && hasOriginal,
+            shape = NexoShapes.Control,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier
+                .height(36.dp)
+                .testTag("studio_export_source_srt_button"),
+        ) {
+            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+            Text(stringResource(R.string.dubbing_sub_export_source_short), maxLines = 1)
+        }
+        NexoTonalButton(
+            onClick = onImportSrt,
+            enabled = !isBusy,
+            shape = NexoShapes.Control,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier
+                .height(36.dp)
+                .testTag("studio_import_srt_button"),
+        ) {
+            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(14.dp))
+            Text(stringResource(R.string.dubbing_sub_import_short), maxLines = 1)
+        }
+        NexoPrimaryFillButton(
+            onClick = onContinue,
+            enabled = !isBusy && (hasOriginal || hasImported),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier
+                .height(36.dp)
+                .testTag("studio_continue_banner_button"),
+        ) {
+            Text(stringResource(R.string.dubbing_sub_continue_cta), maxLines = 1)
+        }
+    }
+}
