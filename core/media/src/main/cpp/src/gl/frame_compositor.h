@@ -25,6 +25,7 @@ struct OverlayDrawItem {
     float scale = 1.0f;
     float rotationDeg = 0.0f;
     float opacity = 1.0f;
+    std::string blendMode = "NORMAL";
 };
 
 struct FrameDrawParams {
@@ -38,6 +39,11 @@ struct FrameDrawParams {
     NormalizedRect crop{};
     CanvasSpec canvas{};
     FilterSpec filter{};
+    ColorAdjustmentsNative adjustments{};
+    MaskSpec mask{};
+    ChromaKeySpecNative chromaKey{};
+    std::string blendMode = "NORMAL";
+    float opacity = 1.0f;
     TransitionSpec transition{};
     float transitionProgress = 1.0f;  // [0..1] within transition window
     int64_t presentationTimeNs = 0;

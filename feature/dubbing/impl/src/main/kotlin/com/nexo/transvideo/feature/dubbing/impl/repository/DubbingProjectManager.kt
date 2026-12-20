@@ -325,6 +325,12 @@ internal class DubbingProjectManager(
         overlays: List<OverlayItem>? = null,
         musicTracks: List<AudioOverlayTrack>? = null,
         exportConfig: VideoExportConfig? = null,
+        tracks: List<com.nexo.transvideo.core.model.Track>? = null,
+        markers: List<com.nexo.transvideo.core.model.TimelineMarker>? = null,
+        effectClips: List<com.nexo.transvideo.core.model.EffectInstance>? = null,
+        mainTrackMagnet: Boolean? = null,
+        coverFrameMs: Long? = null,
+        subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec? = null,
     ): Result<DubbingProject> = state.mutateProjectLocked(projectId) { proj ->
         val totalMs = TimelineMapper.totalDurationMs(videoClips, proj.durationMs)
         if (totalMs > maxVideoDurationMs) {
@@ -357,6 +363,12 @@ internal class DubbingProjectManager(
                 overlays = overlays ?: proj.overlays,
                 musicTracks = musicTracks ?: proj.musicTracks,
                 exportConfig = exportConfig ?: proj.exportConfig,
+                tracks = tracks ?: proj.tracks,
+                markers = markers ?: proj.markers,
+                effectClips = effectClips ?: proj.effectClips,
+                mainTrackMagnet = mainTrackMagnet ?: proj.mainTrackMagnet,
+                coverFrameMs = coverFrameMs ?: proj.coverFrameMs,
+                subtitleTextStyle = subtitleTextStyle ?: proj.subtitleTextStyle,
                 durationMs = totalMs,
                 stage = nextStage,
                 outputVideoPath = null,

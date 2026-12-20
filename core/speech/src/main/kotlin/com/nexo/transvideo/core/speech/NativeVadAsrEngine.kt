@@ -11,6 +11,8 @@ private data class RawAsrSegmentJson(
     val startMs: Long = 0L,
     val endMs: Long = 0L,
     val text: String = "",
+    val tokens: List<String> = emptyList(),
+    val timestamps: List<Float> = emptyList(),
 )
 
 class NativeVadAsrEngine(
@@ -48,6 +50,8 @@ class NativeVadAsrEngine(
                                     startMs = it.startMs,
                                     endMs = it.endMs,
                                     text = it.text.trim(),
+                                    tokens = it.tokens,
+                                    timestampsSec = it.timestamps,
                                 )
                             }
                     }

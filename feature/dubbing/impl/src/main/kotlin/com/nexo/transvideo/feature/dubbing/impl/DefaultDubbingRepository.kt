@@ -385,6 +385,12 @@ class DefaultDubbingRepository(
         overlays: List<OverlayItem>?,
         musicTracks: List<AudioOverlayTrack>?,
         exportConfig: VideoExportConfig?,
+        tracks: List<com.nexo.transvideo.core.model.Track>?,
+        markers: List<com.nexo.transvideo.core.model.TimelineMarker>?,
+        effectClips: List<com.nexo.transvideo.core.model.EffectInstance>?,
+        mainTrackMagnet: Boolean?,
+        coverFrameMs: Long?,
+        subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec?,
     ): Result<DubbingProject> =
         projectManager.saveProjectEdit(
             projectId = projectId,
@@ -396,6 +402,12 @@ class DefaultDubbingRepository(
             overlays = overlays,
             musicTracks = musicTracks,
             exportConfig = exportConfig,
+            tracks = tracks,
+            markers = markers,
+            effectClips = effectClips,
+            mainTrackMagnet = mainTrackMagnet,
+            coverFrameMs = coverFrameMs,
+            subtitleTextStyle = subtitleTextStyle,
         )
 
     override suspend fun restoreEditSnapshot(

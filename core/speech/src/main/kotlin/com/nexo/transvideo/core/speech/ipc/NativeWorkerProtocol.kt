@@ -53,6 +53,8 @@ data class WorkerAsrSegmentDto(
     val startMs: Long,
     val endMs: Long,
     val text: String,
+    val tokens: List<String> = emptyList(),
+    val timestampsSec: List<Float> = emptyList(),
 )
 
 @Serializable

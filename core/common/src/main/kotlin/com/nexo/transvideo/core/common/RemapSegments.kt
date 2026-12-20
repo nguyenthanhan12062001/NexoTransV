@@ -79,9 +79,11 @@ object RemapSegments {
                 val ovEnd = minOf(seg.endMs, clipTlEnd)
                 if (ovEnd <= ovStart) continue
 
-                val srcStart = (clip.srcStartMs + ((ovStart - clipTlStart) * clip.safeSpeed.toDouble()).toLong())
+                val rawSrcStart = localTlToSrcOffset(clip, ovStart - clipTlStart)
+                val rawSrcEnd = localTlToSrcOffset(clip, ovEnd - clipTlStart)
+                val srcStart = (clip.srcStartMs + minOf(rawSrcStart, rawSrcEnd))
                     .coerceIn(clip.srcStartMs, clip.srcEndMs)
-                val srcEnd = (clip.srcStartMs + ((ovEnd - clipTlStart) * clip.safeSpeed.toDouble()).toLong())
+                val srcEnd = (clip.srcStartMs + maxOf(rawSrcStart, rawSrcEnd))
                     .coerceIn(srcStart, clip.srcEndMs)
                 if (srcEnd > srcStart) {
                     slices.add(SourceSlice(clip.originId, clip.sourceId, srcStart, srcEnd))
@@ -106,9 +108,11 @@ object RemapSegments {
                     val ovSrcEnd = minOf(slice.srcEndMs, clip.srcEndMs)
                     if (ovSrcEnd <= ovSrcStart) continue
 
-                    val tlStart = (newOffsets[j] + ((ovSrcStart - clip.srcStartMs) / clip.safeSpeed.toDouble()).toLong())
+                    val rawTlStart = srcToLocalTlOffset(clip, ovSrcStart - clip.srcStartMs)
+                    val rawTlEnd = srcToLocalTlOffset(clip, ovSrcEnd - clip.srcStartMs)
+                    val tlStart = (newOffsets[j] + minOf(rawTlStart, rawTlEnd))
                         .coerceIn(0L, totalNewDur)
-                    val tlEnd = (newOffsets[j] + ((ovSrcEnd - clip.srcStartMs) / clip.safeSpeed.toDouble()).toLong())
+                    val tlEnd = (newOffsets[j] + maxOf(rawTlStart, rawTlEnd))
                         .coerceIn(tlStart, totalNewDur)
                     if (tlEnd > tlStart) {
                         projected.add(TimelineSpan(tlStart, tlEnd, isDuplicatedClip = matchesDuplicate))
@@ -181,5 +185,25 @@ object RemapSegments {
         }
         merged.add(current)
         return merged
+    }
+
+    private fun localTlToSrcOffset(clip: VideoClip, localTlMs: Long): Long {
+        val raw = if (clip.speedCurve?.isActive() == true) {
+            SpeedCurveMapper.timelineOffsetToSourceOffset(localTlMs, clip.sourceDurationMs, clip.speedCurve)
+        } else {
+            (localTlMs * clip.safeSpeed.toDouble()).toLong()
+        }
+        return (if (clip.reversed) clip.sourceDurationMs - raw else raw)
+            .coerceIn(0L, clip.sourceDurationMs)
+    }
+
+    private fun srcToLocalTlOffset(clip: VideoClip, srcOffsetMs: Long): Long {
+        val effective = (if (clip.reversed) clip.sourceDurationMs - srcOffsetMs else srcOffsetMs)
+            .coerceIn(0L, clip.sourceDurationMs)
+        return if (clip.speedCurve?.isActive() == true) {
+            SpeedCurveMapper.sourceOffsetToTimelineOffset(effective, clip.sourceDurationMs, clip.speedCurve)
+        } else {
+            (effective / clip.safeSpeed.toDouble()).toLong()
+        }.coerceIn(0L, clip.timelineDurationMs)
     }
 }

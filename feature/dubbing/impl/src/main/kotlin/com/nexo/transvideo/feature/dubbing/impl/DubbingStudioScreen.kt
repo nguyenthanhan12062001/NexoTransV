@@ -72,10 +72,13 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.nexo.transvideo.core.common.LutParser
 import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.media.LiveDubOverlayAudioProcessor
 import com.nexo.transvideo.core.media.LiveDubOverlayClip
 import com.nexo.transvideo.core.media.edit.HevcEncoderSupport
+import com.nexo.transvideo.core.model.ColorAdjustments
+import com.nexo.transvideo.core.model.LutRef
 import com.nexo.transvideo.feature.dubbing.impl.studio.ClipToolPanel
 import com.nexo.transvideo.feature.dubbing.impl.studio.RetranslateSelectedDialog
 import com.nexo.transvideo.feature.dubbing.impl.studio.SegmentInspector
@@ -194,6 +197,45 @@ fun DubbingStudioScreen(
                 }.onFailure {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     snackbarHostState.showSnackbar(context.getString(R.string.dubbing_edit_music_import_err))
+                }
+            }
+        }
+    }
+
+    val lutPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            uiScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val fileName = resolveAudioDisplayName(context, uri).ifBlank { "custom.cube" }
+                        val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: error("Empty stream")
+                        val parsed = LutParser.parseByExtension(fileName, text).getOrThrow()
+                        val lutDir = File(context.filesDir, "luts").apply { mkdirs() }
+                        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        val outFile = File(lutDir, safeName)
+                        outFile.writeText(text)
+                        LutRef(
+                            path = outFile.absolutePath,
+                            name = parsed.title.ifBlank { safeName },
+                            size = parsed.size,
+                            intensity = 1f,
+                        )
+                    }
+                }
+                res.onSuccess { lutRef ->
+                    val targetClip = state.selectedClip ?: state.displayVideoClips.firstOrNull()
+                    if (targetClip != null) {
+                        val nextAdj = (targetClip.adjustments ?: ColorAdjustments()).copy(lutRef = lutRef)
+                        viewModel.onEvent(DubbingStudioUiEvent.SetClipColorAdjustments(targetClip.id, nextAdj))
+                    }
+                }.onFailure { err ->
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.dubbing_edit_lut_err, err.message ?: "invalid"),
+                    )
                 }
             }
         }
@@ -712,6 +754,61 @@ fun DubbingStudioScreen(
                                                 onSetTransition = { id, transition ->
                                                     viewModel.onEvent(DubbingStudioUiEvent.SetClipTransition(id, transition))
                                                 },
+                                                onApplyTransitionToAll = { transition ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.ApplyTransitionToAll(transition))
+                                                },
+                                                onAddSticker = { glyph ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.AddStickerOverlay(glyph))
+                                                },
+                                                effects = project.effectClips,
+                                                markers = project.markers,
+                                                mainTrackMagnet = project.mainTrackMagnet,
+                                                playheadMs = state.playheadMs,
+                                                onSetSpeedCurve = { id, curve ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipSpeedCurve(id, curve))
+                                                },
+                                                onSetReversed = { id, rev ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipReversed(id, rev))
+                                                },
+                                                onSetSmoothSlowMo = { id, smooth ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipSmoothSlowMo(id, smooth))
+                                                },
+                                                onSetBlendOpacity = { id, mode, op ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipBlendOpacity(id, mode, op))
+                                                },
+                                                onSetMask = { id, mask ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipMask(id, mask))
+                                                },
+                                                onSetChromaKey = { id, ck ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipChromaKey(id, ck))
+                                                },
+                                                onSetColorAdjustments = { id, adj ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SetClipColorAdjustments(id, adj))
+                                                },
+                                                onImportLutClick = {
+                                                    lutPickerLauncher.launch(arrayOf("*/*"))
+                                                },
+                                                onAddEffect = { fxId, intensity ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.AddEffectClip(fxId, intensity))
+                                                },
+                                                onDeleteEffect = { fxId ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.DeleteEffectClip(fxId))
+                                                },
+                                                onAddMarkerAtPlayhead = {
+                                                    viewModel.onEvent(DubbingStudioUiEvent.AddMarkerAtPlayhead)
+                                                },
+                                                onDeleteMarker = { mkId ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.DeleteMarker(mkId))
+                                                },
+                                                onToggleMainTrackMagnet = { magnet ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.ToggleMainTrackMagnet(magnet))
+                                                },
+                                                onSplitAllAtPlayhead = {
+                                                    viewModel.onEvent(DubbingStudioUiEvent.SplitAllOverlaysAtPlayhead)
+                                                },
+                                                onToggleKeyframeAtPlayhead = { ov ->
+                                                    viewModel.onEvent(DubbingStudioUiEvent.ToggleOverlayKeyframeAtPlayhead(ov))
+                                                },
                                             )
                                         }
                                     } else {
@@ -1170,6 +1267,9 @@ fun DubbingStudioScreen(
                         showHevcOption = showHevcOption,
                         onUpdateExportConfig = { cfg ->
                             viewModel.onEvent(DubbingStudioUiEvent.UpdateExportConfig(cfg))
+                        },
+                        onApplyPlatformPreset = { preset ->
+                            viewModel.onEvent(DubbingStudioUiEvent.ApplyExportPlatformPreset(preset))
                         },
                     )
                 }

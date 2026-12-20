@@ -29,17 +29,28 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.model.AudioOverlayTrack
+import com.nexo.transvideo.core.model.BlendModeKind
 import com.nexo.transvideo.core.model.CanvasAspect
 import com.nexo.transvideo.core.model.CanvasFit
 import com.nexo.transvideo.core.model.CanvasSpec
+import com.nexo.transvideo.core.model.ChromaKeySpec
 import com.nexo.transvideo.core.model.ClipFilter
 import com.nexo.transvideo.core.model.ClipTransition
+import com.nexo.transvideo.core.model.ColorAdjustments
+import com.nexo.transvideo.core.model.EffectInstance
+import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.NormalizedRect
 import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.SpeedCurve
+import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.feature.dubbing.impl.ClipTool
 import com.nexo.transvideo.feature.dubbing.impl.R
+import com.nexo.transvideo.feature.dubbing.impl.studio.panels.ColorGradingPanelContent
+import com.nexo.transvideo.feature.dubbing.impl.studio.panels.EffectsAndMarkersPanelContent
+import com.nexo.transvideo.feature.dubbing.impl.studio.panels.LayerBlendMaskPanelContent
+import com.nexo.transvideo.feature.dubbing.impl.studio.panels.SpeedCurveExtrasSection
 import java.util.Locale
 import kotlin.math.abs
 
@@ -82,6 +93,27 @@ internal fun ClipToolPanel(
     onPreviewFilter: (clipId: String, filter: ClipFilter) -> Unit = { _, _ -> },
     onSetFilter: (clipId: String, filter: ClipFilter) -> Unit = { _, _ -> },
     onSetTransition: (clipId: String, transition: ClipTransition) -> Unit = { _, _ -> },
+    onApplyTransitionToAll: (ClipTransition) -> Unit = {},
+    onAddSticker: (String) -> Unit = {},
+    effects: List<EffectInstance> = emptyList(),
+    markers: List<TimelineMarker> = emptyList(),
+    mainTrackMagnet: Boolean = true,
+    playheadMs: Long = 0L,
+    onSetSpeedCurve: (clipId: String, curve: SpeedCurve?) -> Unit = { _, _ -> },
+    onSetReversed: (clipId: String, reversed: Boolean) -> Unit = { _, _ -> },
+    onSetSmoothSlowMo: (clipId: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onSetBlendOpacity: (clipId: String, mode: BlendModeKind, opacity: Float) -> Unit = { _, _, _ -> },
+    onSetMask: (clipId: String, mask: LayerMask?) -> Unit = { _, _ -> },
+    onSetChromaKey: (clipId: String, ck: ChromaKeySpec?) -> Unit = { _, _ -> },
+    onSetColorAdjustments: (clipId: String, adj: ColorAdjustments?) -> Unit = { _, _ -> },
+    onImportLutClick: () -> Unit = {},
+    onAddEffect: (effectId: String, intensity: Float) -> Unit = { _, _ -> },
+    onDeleteEffect: (String) -> Unit = {},
+    onAddMarkerAtPlayhead: () -> Unit = {},
+    onDeleteMarker: (String) -> Unit = {},
+    onToggleMainTrackMagnet: (Boolean) -> Unit = {},
+    onSplitAllAtPlayhead: () -> Unit = {},
+    onToggleKeyframeAtPlayhead: (OverlayItem) -> Unit = {},
 ) {
     val titleRes = when (tool) {
         ClipTool.SPEED -> R.string.dubbing_edit_speed
@@ -93,6 +125,9 @@ internal fun ClipToolPanel(
         ClipTool.MUSIC -> R.string.dubbing_edit_music
         ClipTool.FILTER -> R.string.dubbing_edit_filter
         ClipTool.TRANSITION -> R.string.dubbing_edit_transition
+        ClipTool.EFFECTS -> R.string.dubbing_edit_effects
+        ClipTool.LAYER_MASK -> R.string.dubbing_edit_layer_mask
+        ClipTool.COLOR_GRADE -> R.string.dubbing_edit_color_grade
     }
 
     StudioDockedPanel(
@@ -109,6 +144,13 @@ internal fun ClipToolPanel(
                     onPreviewSpeed = { onPreviewSpeed(clip.id, it) },
                     onSetSpeed = { onSetSpeed(clip.id, it) },
                     onCommit = onCommitPropertyEdit,
+                )
+                SpeedCurveExtrasSection(
+                    clip = clip,
+                    enabled = enabled,
+                    onSetSpeedCurve = { onSetSpeedCurve(clip.id, it) },
+                    onSetReversed = { onSetReversed(clip.id, it) },
+                    onSetSmoothSlowMo = { onSetSmoothSlowMo(clip.id, it) },
                 )
             }
             ClipTool.VOLUME -> {
@@ -149,6 +191,7 @@ internal fun ClipToolPanel(
                 onAddTextOverlay = onAddTextOverlay,
                 onUpdateOverlay = onUpdateOverlay,
                 onDeleteOverlay = onDeleteOverlay,
+                onAddSticker = onAddSticker,
             )
             ClipTool.MUSIC -> MusicPanelContent(
                 musicTracks = musicTracks,
@@ -175,6 +218,44 @@ internal fun ClipToolPanel(
                     clip = clip,
                     enabled = enabled,
                     onSetTransition = { onSetTransition(clip.id, it) },
+                    onApplyToAll = onApplyTransitionToAll,
+                )
+            }
+            ClipTool.EFFECTS -> EffectsAndMarkersPanelContent(
+                effects = effects,
+                markers = markers,
+                mainTrackMagnet = mainTrackMagnet,
+                playheadMs = playheadMs,
+                totalDurationMs = totalDurationMs,
+                enabled = enabled,
+                onAddEffect = onAddEffect,
+                onDeleteEffect = onDeleteEffect,
+                onAddMarkerAtPlayhead = onAddMarkerAtPlayhead,
+                onDeleteMarker = onDeleteMarker,
+                onToggleMainTrackMagnet = onToggleMainTrackMagnet,
+                onSplitAllAtPlayhead = onSplitAllAtPlayhead,
+            )
+            ClipTool.LAYER_MASK -> {
+                val clip = selectedClip ?: return@StudioDockedPanel
+                val activeOv = overlays.firstOrNull { it.id == selectedOverlayId } ?: overlays.firstOrNull()
+                LayerBlendMaskPanelContent(
+                    clip = clip,
+                    selectedOverlay = activeOv,
+                    playheadMs = playheadMs,
+                    enabled = enabled,
+                    onUpdateBlendOpacity = { mode, op -> onSetBlendOpacity(clip.id, mode, op) },
+                    onUpdateMask = { onSetMask(clip.id, it) },
+                    onUpdateChromaKey = { onSetChromaKey(clip.id, it) },
+                    onToggleKeyframeAtPlayhead = onToggleKeyframeAtPlayhead,
+                )
+            }
+            ClipTool.COLOR_GRADE -> {
+                val clip = selectedClip ?: fallbackClip ?: return@StudioDockedPanel
+                ColorGradingPanelContent(
+                    clip = clip,
+                    enabled = enabled,
+                    onSetAdjustments = { onSetColorAdjustments(clip.id, it) },
+                    onImportLutClick = onImportLutClick,
                 )
             }
         }

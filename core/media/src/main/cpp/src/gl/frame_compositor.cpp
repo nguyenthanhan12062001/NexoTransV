@@ -39,32 +39,77 @@ uniform samplerExternalOES uTex;
 uniform float uBrightness;
 uniform float uContrast;
 uniform float uSaturation;
+uniform float uExposure;
+uniform float uTemperature;
+uniform float uTint;
+uniform float uVignette;
+uniform float uFade;
 uniform int uFilterPreset;
+uniform float uFilterIntensity;
 uniform float uAlpha;
 uniform float uWipeEdge; // >= 0.0 enables horizontal wipe mask
+uniform int uMaskShape;  // 0=NONE, 1=LINEAR, 2=MIRROR, 3=CIRCLE, 4=RECT, 5=HEART, 6=STAR, 7=SPLIT
+uniform vec4 uMaskRect;  // cx, cy, w, h
+uniform float uMaskFeather;
+uniform int uMaskInvert;
+uniform int uChromaEnabled;
+uniform vec3 uChromaKey;
+uniform float uChromaStrength;
+uniform float uChromaSpill;
 out vec4 fragColor;
 
 vec3 applyPreset(vec3 c, int preset) {
-    if (preset == 1) { // WARM
-        return clamp(vec3(c.r * 1.10 + 0.02, c.g * 1.02, c.b * 0.90), 0.0, 1.0);
-    } else if (preset == 2) { // COOL
-        return clamp(vec3(c.r * 0.92, c.g * 1.01, c.b * 1.12 + 0.02), 0.0, 1.0);
-    } else if (preset == 3) { // VINTAGE
-        float r = c.r * 0.393 + c.g * 0.769 + c.b * 0.189;
-        float g = c.r * 0.349 + c.g * 0.686 + c.b * 0.168;
-        float b = c.r * 0.272 + c.g * 0.534 + c.b * 0.131;
-        return clamp(mix(c, vec3(r, g, b), 0.65), 0.0, 1.0);
-    } else if (preset == 4) { // BW
-        float l = dot(c, vec3(0.299, 0.587, 0.114));
-        return vec3(l);
-    } else if (preset == 5) { // CINEMA
-        vec3 s = (c - 0.5) * 1.14 + 0.5;
-        return clamp(vec3(s.r * 1.05, s.g * 1.0, s.b * 1.06 + 0.01), 0.0, 1.0);
-    } else if (preset == 6) { // VIVID
-        float l = dot(c, vec3(0.299, 0.587, 0.114));
-        return clamp(mix(vec3(l), c, 1.32), 0.0, 1.0);
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    if (preset == 1) return clamp(vec3(c.r * 1.10 + 0.02, c.g * 1.02, c.b * 0.90), 0.0, 1.0); // WARM
+    if (preset == 2) return clamp(vec3(c.r * 0.92, c.g * 1.01, c.b * 1.12 + 0.02), 0.0, 1.0); // COOL
+    if (preset == 3) { // VINTAGE
+        vec3 sep = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)), dot(c, vec3(0.272, 0.534, 0.131)));
+        return clamp(mix(c, sep, 0.65), 0.0, 1.0);
     }
+    if (preset == 4) return vec3(l); // BW
+    if (preset == 5) { vec3 s = (c - 0.5) * 1.14 + 0.5; return clamp(vec3(s.r * 1.05, s.g, s.b * 1.06 + 0.01), 0.0, 1.0); } // CINEMA
+    if (preset == 6) return clamp(mix(vec3(l), c, 1.32), 0.0, 1.0); // VIVID
+    if (preset == 7) return clamp(vec3(c.r * 1.14 + 0.03, c.g * 0.96, c.b * 1.12 + 0.04) * vec3(1.0 + l * 0.1, 1.0, 1.1 - l * 0.15), 0.0, 1.0); // TEAL_ORANGE
+    if (preset == 8) return clamp(c * 0.88 + vec3(0.08, 0.07, 0.09), 0.0, 1.0); // FILM_FADE
+    if (preset == 9) { float n = clamp((l - 0.5) * 1.45 + 0.5, 0.0, 1.0); return vec3(n); } // NOIR
+    if (preset == 10) return clamp(mix(c, vec3(1.0), 0.16), 0.0, 1.0); // PASTEL
+    if (preset == 11) return clamp(vec3(c.r * 1.16 + 0.03, c.g * 1.05, c.b * 0.82), 0.0, 1.0); // GOLDEN_HOUR
+    if (preset == 12) return clamp(vec3(c.r * 1.12 + 0.02, c.g * 0.88, c.b * 1.22 + 0.05), 0.0, 1.0); // CYBERPUNK
+    if (preset == 13) return clamp(vec3(c.r * 0.88, c.g * 1.08 + 0.02, c.b * 0.92), 0.0, 1.0); // FOREST
+    if (preset == 14) return clamp(vec3(c.r * 1.20 + 0.04, c.g * 0.95, c.b * 0.80), 0.0, 1.0); // SUNSET
+    if (preset == 15) return vec3(clamp((l - 0.5) * 0.9 + 0.52, 0.0, 1.0)); // MONO_SOFT
+    if (preset == 16) return clamp((c - 0.5) * 1.18 + 0.5, 0.0, 1.0); // CRISP_HD
     return c;
+}
+
+float evalMask(vec2 uv) {
+    if (uMaskShape == 0) return 1.0;
+    vec2 p = uv - uMaskRect.xy;
+    vec2 halfSz = max(uMaskRect.zw * 0.5, vec2(0.01));
+    float d = 1.0;
+    if (uMaskShape == 1) { // LINEAR
+        d = p.y;
+    } else if (uMaskShape == 2) { // MIRROR
+        d = abs(p.y) - halfSz.y * 0.5;
+    } else if (uMaskShape == 3) { // CIRCLE
+        d = length(p / halfSz) - 1.0;
+    } else if (uMaskShape == 4) { // RECT
+        vec2 q = abs(p) - halfSz;
+        d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+    } else if (uMaskShape == 5) { // HEART
+        vec2 h = vec2(p.x / halfSz.x, -p.y / halfSz.y) * 1.3;
+        h.y -= sqrt(abs(h.x) + 0.001) * 0.65;
+        d = length(h) - 0.85;
+    } else if (uMaskShape == 6) { // STAR (approx 5-point radial)
+        float a = atan(p.y, p.x);
+        float r = length(p / halfSz);
+        d = r - (0.65 + 0.35 * cos(a * 5.0));
+    } else if (uMaskShape == 7) { // SPLIT
+        d = abs(p.x) - halfSz.x * 0.5;
+    }
+    float f = max(uMaskFeather, 0.005);
+    float m = 1.0 - smoothstep(-f, f, d);
+    return (uMaskInvert != 0) ? (1.0 - m) : m;
 }
 
 void main() {
@@ -72,11 +117,33 @@ void main() {
         discard;
     }
     vec4 src = texture(uTex, vTexCoord);
-    vec3 c = applyPreset(src.rgb, uFilterPreset);
+    vec3 presetCol = applyPreset(src.rgb, uFilterPreset);
+    vec3 c = mix(src.rgb, presetCol, clamp(uFilterIntensity, 0.0, 1.0));
+    c *= exp2(uExposure);
     c = (c - 0.5) * uContrast + 0.5 + uBrightness;
+    c.r += uTemperature * 0.14;
+    c.b -= uTemperature * 0.14;
+    c.g += uTint * 0.10;
     float luma = dot(c, vec3(0.299, 0.587, 0.114));
     c = mix(vec3(luma), c, uSaturation);
-    fragColor = vec4(clamp(c, 0.0, 1.0), src.a * uAlpha);
+    c = mix(c, vec3(0.08), clamp(uFade, 0.0, 1.0) * 0.6);
+    if (uVignette > 0.005) {
+        float dist = length(vTexCoord - vec2(0.5));
+        float vig = smoothstep(0.35, 0.85, dist);
+        c *= (1.0 - vig * clamp(uVignette, 0.0, 1.0) * 0.75);
+    }
+    float alpha = src.a * uAlpha * evalMask(vTexCoord);
+    if (uChromaEnabled != 0) {
+        float dist = distance(src.rgb, uChromaKey);
+        float thresh = max(uChromaStrength, 0.01);
+        float keyAlpha = smoothstep(thresh * 0.6, thresh * 1.15, dist);
+        alpha *= keyAlpha;
+        if (uChromaSpill > 0.01) {
+            float gExcess = max(0.0, c.g - max(c.r, c.b));
+            c.g -= gExcess * uChromaSpill;
+        }
+    }
+    fragColor = vec4(clamp(c, 0.0, 1.0) * alpha, alpha);
 }
 )";
 
@@ -111,7 +178,40 @@ int presetToIndex(const std::string& preset) {
     if (preset == "BW") return 4;
     if (preset == "CINEMA") return 5;
     if (preset == "VIVID") return 6;
+    if (preset == "TEAL_ORANGE") return 7;
+    if (preset == "FILM_FADE") return 8;
+    if (preset == "NOIR") return 9;
+    if (preset == "PASTEL") return 10;
+    if (preset == "GOLDEN_HOUR") return 11;
+    if (preset == "CYBERPUNK") return 12;
+    if (preset == "FOREST") return 13;
+    if (preset == "SUNSET") return 14;
+    if (preset == "MONO_SOFT") return 15;
+    if (preset == "CRISP_HD") return 16;
     return 0;
+}
+
+int maskShapeToIndex(const std::string& shape) {
+    if (shape == "LINEAR") return 1;
+    if (shape == "MIRROR") return 2;
+    if (shape == "CIRCLE") return 3;
+    if (shape == "RECTANGLE") return 4;
+    if (shape == "HEART") return 5;
+    if (shape == "STAR") return 6;
+    if (shape == "SPLIT") return 7;
+    return 0;
+}
+
+void applyBlendMode(const std::string& mode) {
+    if (mode == "ADD") {
+        glBlendFunc(GL_ONE, GL_ONE);
+    } else if (mode == "SCREEN") {
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR);
+    } else if (mode == "MULTIPLY") {
+        glBlendFunc(GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA);
+    } else {
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    }
 }
 
 GLuint compileShader(GLenum type, const char* src, std::string& errorOut) {
@@ -411,14 +511,38 @@ void FrameCompositor::drawQuadOes(
     const float cB = params.hasCrop ? static_cast<float>(params.crop.bottom) : 1.0f;
     glUniform4f(glGetUniformLocation(oesProgram_, "uCropRect"), cL, cT, cR, cB);
 
-    glUniform1f(glGetUniformLocation(oesProgram_, "uBrightness"), static_cast<float>(params.filter.brightness));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uContrast"), static_cast<float>(params.filter.contrast));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uSaturation"), static_cast<float>(params.filter.saturation));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uBrightness"), static_cast<float>(params.filter.brightness + params.adjustments.brightness));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uContrast"), static_cast<float>(params.filter.contrast + params.adjustments.contrast * 0.5));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uSaturation"), static_cast<float>(params.filter.saturation + params.adjustments.saturation));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uExposure"), static_cast<float>(params.adjustments.exposure));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uTemperature"), static_cast<float>(params.adjustments.temperature));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uTint"), static_cast<float>(params.adjustments.tint));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uVignette"), static_cast<float>(params.adjustments.vignette));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uFade"), static_cast<float>(params.adjustments.fade));
     glUniform1i(glGetUniformLocation(oesProgram_, "uFilterPreset"), presetToIndex(params.filter.preset));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uAlpha"), alpha);
+    glUniform1f(glGetUniformLocation(oesProgram_, "uFilterIntensity"), static_cast<float>(params.filter.intensity));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uAlpha"), alpha * std::clamp(params.opacity, 0.0f, 1.0f));
+    glUniform1i(glGetUniformLocation(oesProgram_, "uMaskShape"), maskShapeToIndex(params.mask.shape));
+    glUniform4f(
+        glGetUniformLocation(oesProgram_, "uMaskRect"),
+        static_cast<float>(params.mask.centerX),
+        static_cast<float>(params.mask.centerY),
+        static_cast<float>(params.mask.width),
+        static_cast<float>(params.mask.height));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uMaskFeather"), static_cast<float>(params.mask.feather));
+    glUniform1i(glGetUniformLocation(oesProgram_, "uMaskInvert"), params.mask.invert ? 1 : 0);
+    glUniform1i(glGetUniformLocation(oesProgram_, "uChromaEnabled"), params.chromaKey.enabled ? 1 : 0);
+    const uint32_t ck = params.chromaKey.keyColorArgb;
+    glUniform3f(
+        glGetUniformLocation(oesProgram_, "uChromaKey"),
+        static_cast<float>((ck >> 16) & 0xFF) / 255.0f,
+        static_cast<float>((ck >> 8) & 0xFF) / 255.0f,
+        static_cast<float>(ck & 0xFF) / 255.0f);
+    glUniform1f(glGetUniformLocation(oesProgram_, "uChromaStrength"), static_cast<float>(params.chromaKey.strength));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uChromaSpill"), static_cast<float>(params.chromaKey.edgeSpill));
 
     float wipeEdge = -1.0f;
-    if (params.transition.kind == "WIPE_LEFT" && params.transitionProgress < 1.0f) {
+    if ((params.transition.kind == "WIPE_LEFT" || params.transition.kind == "WIPE_RIGHT") && params.transitionProgress < 1.0f) {
         wipeEdge = params.transitionProgress * static_cast<float>(width_);
     }
     glUniform1f(glGetUniformLocation(oesProgram_, "uWipeEdge"), wipeEdge);
@@ -486,12 +610,14 @@ Status FrameCompositor::drawFrame(
         }
     }
 
+    applyBlendMode(params.blendMode);
     drawQuadOes(oesTextureId, stMatrix, params, xShift, alpha);
 
     for (const auto& ov : params.activeOverlays) {
         if (ov.bitmapPath.empty()) continue;
         const GLuint tex = getOrLoadOverlayTexture(ov.bitmapPath, ov.width, ov.height);
         if (tex) {
+            applyBlendMode(ov.blendMode);
             drawOverlayQuad(tex, ov, width_, height_);
         }
     }

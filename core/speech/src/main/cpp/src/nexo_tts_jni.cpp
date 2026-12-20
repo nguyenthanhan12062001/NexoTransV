@@ -481,7 +481,21 @@ Java_com_nexo_transvideo_nativebridge_NativeNexoBridge_nativeRunVadAsrJson(
             if (i > 0) oss << ",";
             oss << "{\"startMs\":" << segments[i].start_ms
                 << ",\"endMs\":" << segments[i].end_ms
-                << ",\"text\":\"" << escapeJson(segments[i].text) << "\"}";
+                << ",\"text\":\"" << escapeJson(segments[i].text) << "\"";
+            if (!segments[i].tokens.empty() && segments[i].tokens.size() == segments[i].timestamps_sec.size()) {
+                oss << ",\"tokens\":[";
+                for (size_t ti = 0; ti < segments[i].tokens.size(); ++ti) {
+                    if (ti > 0) oss << ",";
+                    oss << "\"" << escapeJson(segments[i].tokens[ti]) << "\"";
+                }
+                oss << "],\"timestamps\":[";
+                for (size_t ti = 0; ti < segments[i].timestamps_sec.size(); ++ti) {
+                    if (ti > 0) oss << ",";
+                    oss << std::fixed << std::setprecision(3) << segments[i].timestamps_sec[ti];
+                }
+                oss << "]";
+            }
+            oss << "}";
         }
         oss << "]";
         return newJStringFromUtf8(env, oss.str());

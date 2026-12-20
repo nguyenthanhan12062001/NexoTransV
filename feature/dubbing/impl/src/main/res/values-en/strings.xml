@@ -345,7 +345,7 @@
     <string name="dubbing_sub_export_title">Subtitles &amp; Export</string>
     <string name="dubbing_sub_lane_toggle">Show subtitle lane on timeline</string>
     <string name="dubbing_sub_srt_bilingual">Export bilingual subtitles (Source + VI)</string>
-    <string name="dubbing_sub_burnin_note">Hardcoded subtitle burn-in onto video frames is planned for a future release (see beta.md).</string>
+    <string name="dubbing_sub_burnin_note">See release notes in chuyphathanh.md.</string>
     <string name="dubbing_export_save_video">Save Video to Gallery</string>
     <string name="dubbing_export_save_srt">Export .SRT Only</string>
     <string name="dubbing_export_share_video">Share Video</string>
@@ -572,4 +572,44 @@
     <string name="dubbing_export_codec_h264">H.264</string>
     <string name="dubbing_export_codec_hevc_beta">HEVC · Beta</string>
     <string name="dubbing_export_codec_hevc_note">Automatically falls back to H.264 on hardware failure.</string>
+
+    <!-- Studio Upgrade (Phase 1–6 Panels, Templates, Effects, Masks, Color, Presets) -->
+    <string name="dubbing_edit_effects">Effects</string>
+    <string name="dubbing_edit_layer_mask">Mask</string>
+    <string name="dubbing_edit_color_grade">Color</string>
+    <string name="dubbing_edit_text_templates">Text templates</string>
+    <string name="dubbing_edit_text_fonts">Vietnamese fonts</string>
+    <string name="dubbing_edit_text_stroke">Stroke: %1$d px</string>
+    <string name="dubbing_edit_karaoke_toggle">Karaoke word highlight</string>
+    <string name="dubbing_edit_anim_in">In animation</string>
+    <string name="dubbing_edit_anim_loop">Loop animation</string>
+    <string name="dubbing_edit_stickers_title">Quick stickers</string>
+    <string name="dubbing_edit_effects_title">Video effects</string>
+    <string name="dubbing_edit_cat_all">All</string>
+    <string name="dubbing_edit_effect_intensity">Effect intensity</string>
+    <string name="dubbing_edit_effects_active">Active (%1$d)</string>
+    <string name="dubbing_edit_smart_timeline_title">Smart timeline</string>
+    <string name="dubbing_edit_magnet_toggle">Main track magnet</string>
+    <string name="dubbing_edit_add_marker">Mark %.1fs</string>
+    <string name="dubbing_edit_split_all">Split all</string>
+    <string name="dubbing_edit_sdk26_notice">Advanced layer features (Blend/Mask/Chroma Key) require Android 8.0 (SDK 26)+.</string>
+    <string name="dubbing_edit_opacity_label">Opacity</string>
+    <string name="dubbing_edit_blend_title">Blend mode</string>
+    <string name="dubbing_edit_mask_title">Mask</string>
+    <string name="dubbing_edit_mask_invert">Invert mask</string>
+    <string name="dubbing_edit_mask_feather">Feather: %1$d%%</string>
+    <string name="dubbing_edit_chroma_title">Chroma key</string>
+    <string name="dubbing_edit_chroma_strength">Sensitivity: %1$d%%</string>
+    <string name="dubbing_edit_chroma_spill">Edge spill: %1$d%%</string>
+    <string name="dubbing_edit_kf_remove">Remove Keyframe (%1$d)</string>
+    <string name="dubbing_edit_kf_add">Add Keyframe (%1$d)</string>
+    <string name="dubbing_edit_speed_curve_title">Speed curve</string>
+    <string name="dubbing_edit_reverse_toggle">Reverse playback</string>
+    <string name="dubbing_edit_smooth_slowmo">Smooth slow-mo</string>
+    <string name="dubbing_edit_lut_active">LUT: %1$s</string>
+    <string name="dubbing_edit_lut_import">Import LUT (.cube / .3dl)</string>
+    <string name="dubbing_edit_lut_err">Could not read LUT file: %1$s</string>
+    <string name="dubbing_edit_transition_apply_all">Apply to all</string>
+    <string name="dubbing_edit_filter_intensity">Filter intensity</string>
+    <string name="dubbing_edit_preset_export_title">Quick export presets</string>
 </resources>

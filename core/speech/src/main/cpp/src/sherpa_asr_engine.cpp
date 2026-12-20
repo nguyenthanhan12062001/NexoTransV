@@ -762,7 +762,17 @@ bool runSherpaVadAsr(
                 const int64_t endMs =
                     ((startSample + static_cast<int64_t>(samples.size())) * 1000LL) / sampleRate;
                 if (endMs > startMs) {
-                    outSegments.push_back(AsrSegmentResult{startMs, endMs, cleanText});
+                    AsrSegmentResult seg{startMs, endMs, cleanText, {}, {}};
+                    if (res->tokens_arr && res->timestamps && res->count > 0) {
+                        seg.tokens.reserve(static_cast<size_t>(res->count));
+                        seg.timestamps_sec.reserve(static_cast<size_t>(res->count));
+                        for (int32_t ti = 0; ti < res->count; ++ti) {
+                            const char* tok = res->tokens_arr[ti];
+                            seg.tokens.emplace_back(tok ? tok : "");
+                            seg.timestamps_sec.push_back(res->timestamps[ti]);
+                        }
+                    }
+                    outSegments.push_back(std::move(seg));
                 }
             }
         }

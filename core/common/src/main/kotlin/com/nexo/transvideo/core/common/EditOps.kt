@@ -1,10 +1,19 @@
 package com.nexo.transvideo.core.common
 
+import com.nexo.transvideo.core.model.BlendModeKind
+import com.nexo.transvideo.core.model.ChromaKeySpec
 import com.nexo.transvideo.core.model.ClipFilter
 import com.nexo.transvideo.core.model.ClipTransition
+import com.nexo.transvideo.core.model.ColorAdjustments
 import com.nexo.transvideo.core.model.DubSegment
+import com.nexo.transvideo.core.model.EffectInstance
+import com.nexo.transvideo.core.model.FloatKeyframe
+import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.NormalizedRect
 import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.SpeedCurve
+import com.nexo.transvideo.core.model.TimelineMarker
+import com.nexo.transvideo.core.model.Track
 import com.nexo.transvideo.core.model.VideoClip
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -40,18 +49,26 @@ object EditOps {
         }
         val pos = TimelineMapper.timelineToSource(clips, atTimelineMs)
         val target = clips[pos.clipIndex]
-        val leftTlDur = ((pos.srcMs - target.srcStartMs) / target.safeSpeed.toDouble()).toLong()
-        val rightTlDur = ((target.srcEndMs - pos.srcMs) / target.safeSpeed.toDouble()).toLong()
+        val clipStartTl = TimelineMapper.clipStartMs(clips, pos.clipIndex)
+        val leftTlDur = if (target.speedCurve?.isActive() == true) {
+            (atTimelineMs - clipStartTl).coerceAtLeast(0L)
+        } else {
+            ((pos.srcMs - target.srcStartMs) / target.safeSpeed.toDouble()).toLong()
+        }
+        val rightTlDur = if (target.speedCurve?.isActive() == true) {
+            (target.timelineDurationMs - leftTlDur).coerceAtLeast(0L)
+        } else {
+            ((target.srcEndMs - pos.srcMs) / target.safeSpeed.toDouble()).toLong()
+        }
         if (leftTlDur < minClipMs || rightTlDur < minClipMs) {
             return EditResult(clips, segments, importedSegments)
         }
-
-        val left = target.copy(id = leftId, srcEndMs = pos.srcMs)
-        val right = target.copy(id = rightId, srcStartMs = pos.srcMs)
+        val keptLeft = target.copy(id = leftId, srcEndMs = pos.srcMs)
+        val keptRight = target.copy(id = rightId, srcStartMs = pos.srcMs)
         val newClips = buildList(clips.size + 1) {
             addAll(clips.subList(0, pos.clipIndex))
-            add(left)
-            add(right)
+            add(keptLeft)
+            add(keptRight)
             addAll(clips.subList(pos.clipIndex + 1, clips.size))
         }
         return finish(clips, newClips, segments, importedSegments)
@@ -246,6 +263,7 @@ object EditOps {
     ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
         it.copy(
             filter = filter.copy(
+                intensity = filter.intensity.coerceIn(0f, 1f),
                 brightness = filter.brightness.coerceIn(-0.5f, 0.5f),
                 contrast = filter.contrast.coerceIn(0.5f, 1.5f),
                 saturation = filter.saturation.coerceIn(0f, 2f),
@@ -282,6 +300,214 @@ object EditOps {
         overlays: List<OverlayItem>,
         overlayId: String,
     ): List<OverlayItem> = overlays.filterNot { it.id == overlayId }
+
+    fun setSpeedCurve(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        speedCurve: SpeedCurve?,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        it.copy(speedCurve = speedCurve?.takeIf { c -> c.isActive() })
+    }
+
+    fun setReversed(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        reversed: Boolean,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        it.copy(reversed = reversed)
+    }
+
+    fun setSmoothSlowMo(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        enabled: Boolean,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        val updatedCurve = it.speedCurve?.copy(smoothSlowMo = enabled)
+        it.copy(smoothSlowMo = enabled, speedCurve = updatedCurve)
+    }
+
+    fun setFilterIntensity(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        intensity: Float,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        it.copy(filter = it.filter.copy(intensity = intensity.coerceIn(0f, 1f)))
+    }
+
+    fun setBlendMode(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        blendMode: BlendModeKind,
+        opacity: Float = clips.firstOrNull { it.id == clipId }?.opacity ?: 1f,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        it.copy(blendMode = blendMode, opacity = opacity.coerceIn(0f, 1f))
+    }
+
+    fun setMask(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        mask: LayerMask?,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        it.copy(mask = mask?.takeIf { m -> m.isActive() })
+    }
+
+    fun setChromaKey(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        chromaKey: ChromaKeySpec?,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        it.copy(chromaKey = chromaKey?.takeIf { c -> c.enabled })
+    }
+
+    fun setColorAdjustments(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        adjustments: ColorAdjustments?,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        it.copy(adjustments = adjustments?.takeUnless { a -> a.isIdentity() })
+    }
+
+    fun applyTransitionToAll(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        transition: ClipTransition,
+    ): EditResult {
+        if (clips.size <= 1) return EditResult(clips, segments, importedSegments)
+        val newClips = clips.mapIndexed { idx, clip ->
+            if (idx == 0) {
+                clip
+            } else {
+                val maxDur = (clip.timelineDurationMs / 2L).coerceIn(100L, 2_000L)
+                clip.copy(transitionIn = transition.copy(durationMs = transition.durationMs.coerceIn(100L, maxDur)))
+            }
+        }
+        return finish(clips, newClips, segments, importedSegments)
+    }
+
+    fun replaceClipSource(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        newSourceId: String,
+        newSourceDurationMs: Long,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) { clip ->
+        val keepSpan = clip.sourceDurationMs.coerceAtMost(newSourceDurationMs.coerceAtLeast(VideoClip.MIN_CLIP_DURATION_MS))
+        clip.copy(
+            sourceId = newSourceId,
+            srcStartMs = 0L,
+            srcEndMs = keepSpan,
+        )
+    }
+
+    fun addOrUpdateFloatKeyframe(
+        keyframes: List<FloatKeyframe>,
+        kf: FloatKeyframe,
+        toleranceMs: Long = 40L,
+    ): List<FloatKeyframe> {
+        val filtered = keyframes.filterNot { kotlin.math.abs(it.tMs - kf.tMs) <= toleranceMs }
+        return (filtered + kf).sortedBy { it.tMs }
+    }
+
+    fun deleteFloatKeyframe(
+        keyframes: List<FloatKeyframe>,
+        atMs: Long,
+        toleranceMs: Long = 40L,
+    ): List<FloatKeyframe> = keyframes.filterNot { kotlin.math.abs(it.tMs - atMs) <= toleranceMs }
+
+    fun addMarker(
+        markers: List<TimelineMarker>,
+        marker: TimelineMarker,
+        toleranceMs: Long = 60L,
+    ): List<TimelineMarker> {
+        val filtered = markers.filterNot { kotlin.math.abs(it.tMs - marker.tMs) <= toleranceMs }
+        return (filtered + marker).sortedBy { it.tMs }
+    }
+
+    fun deleteMarker(
+        markers: List<TimelineMarker>,
+        markerId: String,
+    ): List<TimelineMarker> = markers.filterNot { it.id == markerId }
+
+    fun toggleTrackFlag(
+        tracks: List<Track>,
+        trackId: String,
+        hidden: Boolean? = null,
+        muted: Boolean? = null,
+        locked: Boolean? = null,
+    ): List<Track> = tracks.map { t ->
+        if (t.id == trackId) {
+            t.copy(
+                hidden = hidden ?: t.hidden,
+                muted = muted ?: t.muted,
+                locked = locked ?: t.locked,
+            )
+        } else {
+            t
+        }
+    }
+
+    fun addEffectClip(
+        effects: List<EffectInstance>,
+        effect: EffectInstance,
+    ): List<EffectInstance> = (effects + effect).sortedBy { it.startMs }
+
+    fun deleteEffectClip(
+        effects: List<EffectInstance>,
+        effectId: String,
+    ): List<EffectInstance> = effects.filterNot { it.id == effectId }
+
+    fun splitAllOverlays(
+        overlays: List<OverlayItem>,
+        atTimelineMs: Long,
+        minDurationMs: Long = 100L,
+    ): List<OverlayItem> {
+        val out = mutableListOf<OverlayItem>()
+        for (item in overlays) {
+            if (atTimelineMs - item.startMs >= minDurationMs && item.endMs - atTimelineMs >= minDurationMs) {
+                out.add(item.copy(endMs = atTimelineMs))
+                out.add(item.copy(id = nextId("ov"), startMs = atTimelineMs))
+            } else {
+                out.add(item)
+            }
+        }
+        return out.sortedBy { it.startMs }
+    }
+
+    fun shiftLinkedOverlays(
+        overlays: List<OverlayItem>,
+        pivotMs: Long,
+        deltaMs: Long,
+    ): List<OverlayItem> {
+        if (deltaMs == 0L) return overlays
+        return overlays.map { item ->
+            val anchorMs = item.anchor?.offsetMs ?: item.startMs
+            if (item.startMs >= pivotMs || anchorMs >= pivotMs) {
+                val newStart = (item.startMs + deltaMs).coerceAtLeast(0L)
+                val dur = (item.endMs - item.startMs).coerceAtLeast(100L)
+                item.copy(startMs = newStart, endMs = newStart + dur)
+            } else {
+                item
+            }
+        }.sortedBy { it.startMs }
+    }
 
     private fun updateClip(
         clips: List<VideoClip>,

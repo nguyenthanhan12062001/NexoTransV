@@ -66,7 +66,7 @@ class RemoteVadAsrEngine(
                 onRequestIdAssigned = { activeRequestId.set(it) },
             ).mapCatching { raw ->
                 val dto = workerJson.decodeFromString(WorkerAsrSegmentsResult.serializer(), raw)
-                dto.segments.map { RecognizedSpeechSegment(it.startMs, it.endMs, it.text) }
+                dto.segments.map { RecognizedSpeechSegment(it.startMs, it.endMs, it.text, it.tokens, it.timestampsSec) }
             }
         } finally {
             activeRequestId.set(-1L)

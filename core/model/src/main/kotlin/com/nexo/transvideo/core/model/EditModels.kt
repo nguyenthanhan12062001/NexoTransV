@@ -71,28 +71,59 @@ enum class FilterPreset {
     VIVID,
     CINEMA,
     VINTAGE,
+    TEAL_ORANGE,
+    FILM_FADE,
+    NOIR,
+    PASTEL,
+    GOLDEN_HOUR,
+    CYBERPUNK,
+    FOREST,
+    SUNSET,
+    MONO_SOFT,
+    CRISP_HD,
 }
 
 @Serializable
 data class ClipFilter(
     val preset: FilterPreset = FilterPreset.NONE,
+    val intensity: Float = 1f,
     val brightness: Float = 0f,
     val contrast: Float = 1f,
     val saturation: Float = 1f,
 ) {
     fun isIdentity(): Boolean =
-        preset == FilterPreset.NONE &&
+        (preset == FilterPreset.NONE || intensity <= 0.005f) &&
             kotlin.math.abs(brightness) < 0.005f &&
             kotlin.math.abs(contrast - 1f) < 0.005f &&
             kotlin.math.abs(saturation - 1f) < 0.005f
 }
 
 @Serializable
-enum class TransitionKind {
-    NONE,
-    CROSSFADE,
-    SLIDE_LEFT,
-    WIPE_LEFT,
+enum class TransitionKind(val categoryVi: String = "Cơ bản") {
+    NONE("Cơ bản"),
+    CROSSFADE("Cơ bản"),
+    DIP_BLACK("Cơ bản"),
+    DIP_WHITE("Cơ bản"),
+    SLIDE_LEFT("Trượt"),
+    SLIDE_RIGHT("Trượt"),
+    SLIDE_UP("Trượt"),
+    SLIDE_DOWN("Trượt"),
+    WIPE_LEFT("Gạt"),
+    WIPE_RIGHT("Gạt"),
+    WIPE_UP("Gạt"),
+    WIPE_DOWN("Gạt"),
+    CIRCLE_REVEAL("Mặt nạ"),
+    HEART_REVEAL("Mặt nạ"),
+    ZOOM_IN("Camera"),
+    ZOOM_OUT("Camera"),
+    SPIN("Camera"),
+    WHIP_PAN("Camera"),
+    BLUR_DISSOLVE("Mờ"),
+    GLITCH_FLASH("Glitch"),
+    LIGHT_FLASH("Ánh sáng"),
+    SPLIT_OPEN("Chia khung"),
+    SPLIT_CLOSE("Chia khung"),
+    PUSH_LEFT("Trượt"),
 }
 
 @Serializable
@@ -144,6 +175,18 @@ data class VideoClip(
     val freezeFrame: Boolean = false,
     val filter: ClipFilter = ClipFilter(),
     val transitionIn: ClipTransition = ClipTransition(),
+    val speedCurve: SpeedCurve? = null,
+    val reversed: Boolean = false,
+    val smoothSlowMo: Boolean = false,
+    val blendMode: BlendModeKind = BlendModeKind.NORMAL,
+    val opacity: Float = 1f,
+    val mask: LayerMask? = null,
+    val chromaKey: ChromaKeySpec? = null,
+    val adjustments: ColorAdjustments? = null,
+    val volumeKeyframes: List<FloatKeyframe> = emptyList(),
+    val animIn: AnimSpec? = null,
+    val animOut: AnimSpec? = null,
+    val animLoop: AnimSpec? = null,
 ) {
     val safeSpeed: Float
         get() = speed.coerceIn(MIN_SPEED, MAX_SPEED)
@@ -152,11 +195,43 @@ data class VideoClip(
         get() = (srcEndMs - srcStartMs).coerceAtLeast(0L)
 
     val timelineDurationMs: Long
-        get() = (sourceDurationMs / safeSpeed.toDouble()).toLong().coerceAtLeast(0L)
+        get() {
+            val curve = speedCurve
+            if (curve != null && curve.isActive() && sourceDurationMs > 0L) {
+                val sorted = curve.points.sortedBy { it.tNorm }
+                val samples = 256
+                val dSrc = sourceDurationMs.toDouble() / samples.toDouble()
+                var totalTime = 0.0
+                for (i in 1..samples) {
+                    val u = (i - 0.5f) / samples.toFloat()
+                    var spd = when {
+                        u <= sorted.first().tNorm -> sorted.first().speed
+                        u >= sorted.last().tNorm -> sorted.last().speed
+                        else -> sorted.last().speed
+                    }
+                    if (u > sorted.first().tNorm && u < sorted.last().tNorm) {
+                        for (j in 0 until sorted.lastIndex) {
+                            val a = sorted[j]
+                            val b = sorted[j + 1]
+                            if (u in a.tNorm..b.tNorm) {
+                                val span = (b.tNorm - a.tNorm).coerceAtLeast(1e-6f)
+                                val f = ((u - a.tNorm) / span).coerceIn(0f, 1f)
+                                val smooth = if (curve.smoothSlowMo) (f * f * (3f - 2f * f)) else f
+                                spd = a.speed + (b.speed - a.speed) * smooth
+                                break
+                            }
+                        }
+                    }
+                    totalTime += dSrc / spd.coerceIn(MIN_SPEED, MAX_SPEED).toDouble()
+                }
+                return kotlin.math.round(totalTime).toLong().coerceAtLeast(0L)
+            }
+            return (sourceDurationMs / safeSpeed.toDouble()).toLong().coerceAtLeast(0L)
+        }
 
     companion object {
-        const val MIN_SPEED = 0.25f
-        const val MAX_SPEED = 4.0f
+        const val MIN_SPEED = 0.1f
+        const val MAX_SPEED = 10.0f
         const val MIN_CLIP_DURATION_MS = 100L
         const val MAX_TIMELINE_DURATION_MS = 30L * 60L * 1000L
     }
@@ -168,6 +243,8 @@ enum class OverlayKind {
     TEXT,
     STICKER,
     SUBTITLE,
+    PIP_VIDEO,
+    ADJUSTMENT,
 }
 
 @Serializable
@@ -181,9 +258,30 @@ data class OverlayItem(
     val x: Float = 0.5f,
     val y: Float = 0.85f,
     val scale: Float = 1f,
+    val scaleY: Float? = null,
     val rotationDegrees: Float = 0f,
     val opacity: Float = 1f,
     val colorArgb: Int = 0xFFFFFFFF.toInt(),
     val bgColorArgb: Int = 0x80000000.toInt(),
     val fontSizeSp: Float = 20f,
+    val trackId: String = "",
+    val sourceId: String? = null,
+    val srcStartMs: Long = 0L,
+    val srcEndMs: Long = 0L,
+    val speed: Float = 1f,
+    val volume: Float = 1f,
+    val blendMode: BlendModeKind = BlendModeKind.NORMAL,
+    val mask: LayerMask? = null,
+    val chromaKey: ChromaKeySpec? = null,
+    val textStyle: TextStyleSpec? = null,
+    val animIn: AnimSpec? = null,
+    val animOut: AnimSpec? = null,
+    val animLoop: AnimSpec? = null,
+    val keyframesX: List<FloatKeyframe> = emptyList(),
+    val keyframesY: List<FloatKeyframe> = emptyList(),
+    val keyframesScale: List<FloatKeyframe> = emptyList(),
+    val keyframesRotation: List<FloatKeyframe> = emptyList(),
+    val keyframesOpacity: List<FloatKeyframe> = emptyList(),
+    val anchor: TimelineAnchor? = null,
+    val adjustments: ColorAdjustments? = null,
 )

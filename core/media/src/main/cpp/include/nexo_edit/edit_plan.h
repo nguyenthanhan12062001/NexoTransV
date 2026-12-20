@@ -32,16 +32,72 @@ struct SourceSpec {
 
 struct FilterSpec {
     std::string preset = "NONE";
+    double intensity = 1.0;
     double brightness = 0.0;
     double contrast = 1.0;
     double saturation = 1.0;
 
     bool isIdentity() const {
-        return preset == "NONE" &&
+        return (preset == "NONE" || intensity <= 0.005) &&
                brightness > -0.005 && brightness < 0.005 &&
                contrast > 0.995 && contrast < 1.005 &&
                saturation > 0.995 && saturation < 1.005;
     }
+};
+
+struct MaskSpec {
+    std::string shape = "NONE";
+    double centerX = 0.5;
+    double centerY = 0.5;
+    double width = 0.6;
+    double height = 0.6;
+    double cornerRadius = 0.08;
+    double rotationDeg = 0.0;
+    double feather = 0.05;
+    bool invert = false;
+
+    bool isActive() const { return shape != "NONE"; }
+};
+
+struct ChromaKeySpecNative {
+    bool enabled = false;
+    uint32_t keyColorArgb = 0xFF00FF00u;
+    double strength = 0.35;
+    double shadow = 0.15;
+    double edgeSpill = 0.2;
+};
+
+struct ColorAdjustmentsNative {
+    double exposure = 0.0;
+    double brightness = 0.0;
+    double contrast = 0.0;
+    double saturation = 0.0;
+    double temperature = 0.0;
+    double tint = 0.0;
+    double vignette = 0.0;
+    double fade = 0.0;
+    double sharpen = 0.0;
+    double grain = 0.0;
+    std::string lutPath;
+    int32_t lutSize = 0;
+    double lutIntensity = 1.0;
+};
+
+struct SpeedCurveNative {
+    std::string preset = "CUSTOM";
+    bool smoothSlowMo = false;
+    std::vector<double> bakedSpeeds;
+
+    bool isActive() const { return bakedSpeeds.size() >= 2; }
+};
+
+struct EffectSpec {
+    std::string id;
+    std::string effectId;
+    int64_t timelineStartUs = 0;
+    int64_t timelineEndUs = 0;
+    double intensity = 0.7;
+    double speed = 1.0;
 };
 
 struct TransitionSpec {
@@ -72,6 +128,14 @@ struct ClipSpec {
     int64_t freezeHoldUs = 0;
     FilterSpec filter{};
     TransitionSpec transitionIn{};
+    SpeedCurveNative speedCurve{};
+    bool reversed = false;
+    bool smoothSlowMo = false;
+    std::string blendMode = "NORMAL";
+    double opacity = 1.0;
+    MaskSpec mask{};
+    ChromaKeySpecNative chromaKey{};
+    ColorAdjustmentsNative adjustments{};
 };
 
 struct OverlaySpec {
@@ -88,6 +152,9 @@ struct OverlaySpec {
     double scale = 1.0;
     double rotationDeg = 0.0;
     double opacity = 1.0;
+    std::string blendMode = "NORMAL";
+    MaskSpec mask{};
+    ChromaKeySpecNative chromaKey{};
 };
 
 struct MusicTrackSpec {
@@ -120,12 +187,13 @@ struct VideoOutputSpec {
 };
 
 struct EditPlanSpec {
-    int32_t schemaVersion = 1;
+    int32_t schemaVersion = 2;
     std::vector<SourceSpec> sources;
     CanvasSpec canvas{};
     int64_t expectedDurationUs = 0;
     std::vector<ClipSpec> clips;
     std::vector<OverlaySpec> overlays;
+    std::vector<EffectSpec> effects;
     std::vector<MusicTrackSpec> musicTracks;
     int32_t audioSampleRate = 48000;
     int32_t audioChannels = 2;

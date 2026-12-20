@@ -4,18 +4,26 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nexo.transvideo.core.common.DictionaryJsonCodec
 import com.nexo.transvideo.core.common.EditOps
+import com.nexo.transvideo.core.common.EditResult
 import com.nexo.transvideo.core.common.ImportedDictionary
 import com.nexo.transvideo.core.common.SrtExporter
 import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.model.AudioOverlayTrack
+import com.nexo.transvideo.core.model.BlendModeKind
 import com.nexo.transvideo.core.model.CanvasSpec
+import com.nexo.transvideo.core.model.ChromaKeySpec
 import com.nexo.transvideo.core.model.ClipFilter
 import com.nexo.transvideo.core.model.ClipTransition
 import com.nexo.transvideo.core.model.ClonedNanoVoiceInfo
+import com.nexo.transvideo.core.model.ColorAdjustments
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.EffectInstance
+import com.nexo.transvideo.core.model.ExportPlatformPreset
+import com.nexo.transvideo.core.model.FloatKeyframe
+import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.MediaSource
 import com.nexo.transvideo.core.model.ModelInstallState
@@ -27,7 +35,11 @@ import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.ProjectStage
 import com.nexo.transvideo.core.model.PronunciationDictEntry
 import com.nexo.transvideo.core.model.SpeakerVoiceProfile
+import com.nexo.transvideo.core.model.SpeedCurve
 import com.nexo.transvideo.core.model.SubtitleLane
+import com.nexo.transvideo.core.model.TextStyleSpec
+import com.nexo.transvideo.core.model.TimelineMarker
+import com.nexo.transvideo.core.model.Track
 import com.nexo.transvideo.core.model.TranslationProvider
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.model.VideoClip
@@ -85,6 +97,9 @@ enum class ClipTool {
     MUSIC,
     FILTER,
     TRANSITION,
+    EFFECTS,
+    LAYER_MASK,
+    COLOR_GRADE,
 }
 
 const val VIRTUAL_MAIN_CLIP_ID = "main_1"
@@ -363,6 +378,24 @@ sealed interface DubbingStudioUiEvent {
     data class PreviewClipFilter(val clipId: String, val filter: ClipFilter) : DubbingStudioUiEvent
     data class SetClipFilter(val clipId: String, val filter: ClipFilter) : DubbingStudioUiEvent
     data class SetClipTransition(val clipId: String, val transition: ClipTransition) : DubbingStudioUiEvent
+    data class ApplyTransitionToAll(val transition: ClipTransition) : DubbingStudioUiEvent
+    data class SetClipSpeedCurve(val clipId: String, val speedCurve: SpeedCurve?) : DubbingStudioUiEvent
+    data class SetClipReversed(val clipId: String, val reversed: Boolean) : DubbingStudioUiEvent
+    data class SetClipSmoothSlowMo(val clipId: String, val enabled: Boolean) : DubbingStudioUiEvent
+    data class SetClipFilterIntensity(val clipId: String, val intensity: Float) : DubbingStudioUiEvent
+    data class SetClipBlendOpacity(val clipId: String, val blendMode: BlendModeKind, val opacity: Float) : DubbingStudioUiEvent
+    data class SetClipMask(val clipId: String, val mask: LayerMask?) : DubbingStudioUiEvent
+    data class SetClipChromaKey(val clipId: String, val chromaKey: ChromaKeySpec?) : DubbingStudioUiEvent
+    data class SetClipColorAdjustments(val clipId: String, val adjustments: ColorAdjustments?) : DubbingStudioUiEvent
+    data class AddEffectClip(val effectId: String, val intensity: Float) : DubbingStudioUiEvent
+    data class DeleteEffectClip(val effectId: String) : DubbingStudioUiEvent
+    data object AddMarkerAtPlayhead : DubbingStudioUiEvent
+    data class DeleteMarker(val markerId: String) : DubbingStudioUiEvent
+    data class ToggleMainTrackMagnet(val enabled: Boolean) : DubbingStudioUiEvent
+    data object SplitAllOverlaysAtPlayhead : DubbingStudioUiEvent
+    data class ToggleOverlayKeyframeAtPlayhead(val overlay: OverlayItem) : DubbingStudioUiEvent
+    data class AddStickerOverlay(val glyph: String) : DubbingStudioUiEvent
+    data class ApplyExportPlatformPreset(val preset: ExportPlatformPreset) : DubbingStudioUiEvent
     data class UpdateExportConfig(val config: VideoExportConfig) : DubbingStudioUiEvent
 }
 
@@ -1199,7 +1232,8 @@ class DubbingStudioViewModel(
                         tool != ClipTool.CANVAS &&
                             tool != ClipTool.BACKGROUND &&
                             tool != ClipTool.TEXT &&
-                            tool != ClipTool.MUSIC
+                            tool != ClipTool.MUSIC &&
+                            tool != ClipTool.EFFECTS
                     }
                     it.copy(
                         studioMode = StudioMode.EDIT,
@@ -1217,7 +1251,9 @@ class DubbingStudioViewModel(
                             tool == ClipTool.BACKGROUND ||
                             tool == ClipTool.TEXT ||
                             tool == ClipTool.MUSIC ||
-                            tool == ClipTool.FILTER
+                            tool == ClipTool.FILTER ||
+                            tool == ClipTool.EFFECTS ||
+                            tool == ClipTool.COLOR_GRADE
                     }
                     it.copy(
                         selectedClipId = null,
@@ -1292,6 +1328,24 @@ class DubbingStudioViewModel(
             is DubbingStudioUiEvent.PreviewClipFilter -> handlePreviewClipFilter(event.clipId, event.filter)
             is DubbingStudioUiEvent.SetClipFilter -> handleSetClipFilter(event.clipId, event.filter)
             is DubbingStudioUiEvent.SetClipTransition -> handleSetClipTransition(event.clipId, event.transition)
+            is DubbingStudioUiEvent.ApplyTransitionToAll -> handleApplyTransitionToAll(event.transition)
+            is DubbingStudioUiEvent.SetClipSpeedCurve -> handleSetClipSpeedCurve(event.clipId, event.speedCurve)
+            is DubbingStudioUiEvent.SetClipReversed -> handleSetClipReversed(event.clipId, event.reversed)
+            is DubbingStudioUiEvent.SetClipSmoothSlowMo -> handleSetClipSmoothSlowMo(event.clipId, event.enabled)
+            is DubbingStudioUiEvent.SetClipFilterIntensity -> handleSetClipFilterIntensity(event.clipId, event.intensity)
+            is DubbingStudioUiEvent.SetClipBlendOpacity -> handleSetClipBlendOpacity(event.clipId, event.blendMode, event.opacity)
+            is DubbingStudioUiEvent.SetClipMask -> handleSetClipMask(event.clipId, event.mask)
+            is DubbingStudioUiEvent.SetClipChromaKey -> handleSetClipChromaKey(event.clipId, event.chromaKey)
+            is DubbingStudioUiEvent.SetClipColorAdjustments -> handleSetClipColorAdjustments(event.clipId, event.adjustments)
+            is DubbingStudioUiEvent.AddEffectClip -> handleAddEffectClip(event.effectId, event.intensity)
+            is DubbingStudioUiEvent.DeleteEffectClip -> handleDeleteEffectClip(event.effectId)
+            DubbingStudioUiEvent.AddMarkerAtPlayhead -> handleAddMarkerAtPlayhead()
+            is DubbingStudioUiEvent.DeleteMarker -> handleDeleteMarker(event.markerId)
+            is DubbingStudioUiEvent.ToggleMainTrackMagnet -> handleToggleMainTrackMagnet(event.enabled)
+            DubbingStudioUiEvent.SplitAllOverlaysAtPlayhead -> handleSplitAllOverlaysAtPlayhead()
+            is DubbingStudioUiEvent.ToggleOverlayKeyframeAtPlayhead -> handleToggleOverlayKeyframeAtPlayhead(event.overlay)
+            is DubbingStudioUiEvent.AddStickerOverlay -> handleAddStickerOverlay(event.glyph)
+            is DubbingStudioUiEvent.ApplyExportPlatformPreset -> handleApplyExportPlatformPreset(event.preset)
             is DubbingStudioUiEvent.UpdateExportConfig -> handleUpdateExportConfig(event.config)
         }
     }
@@ -1332,6 +1386,9 @@ class DubbingStudioViewModel(
             overlays = proj.overlays,
             musicTracks = proj.musicTracks,
             exportConfig = proj.exportConfig,
+            markers = proj.markers,
+            effectClips = proj.effectClips,
+            mainTrackMagnet = proj.mainTrackMagnet,
         )
     }
 
@@ -1346,6 +1403,12 @@ class DubbingStudioViewModel(
         nextOverlays: List<OverlayItem> = proj.overlays,
         nextMusicTracks: List<AudioOverlayTrack> = proj.musicTracks,
         nextExportConfig: VideoExportConfig = proj.exportConfig,
+        nextTracks: List<Track> = proj.tracks,
+        nextMarkers: List<TimelineMarker> = proj.markers,
+        nextEffectClips: List<EffectInstance> = proj.effectClips,
+        nextMainTrackMagnet: Boolean = proj.mainTrackMagnet,
+        nextCoverFrameMs: Long = proj.coverFrameMs,
+        nextSubtitleTextStyle: TextStyleSpec? = proj.subtitleTextStyle,
     ) {
         val before = currentSnapshot(proj)
         undoStack.pushBeforeEdit(before)
@@ -1369,6 +1432,12 @@ class DubbingStudioViewModel(
                 overlays = nextOverlays,
                 musicTracks = nextMusicTracks,
                 exportConfig = nextExportConfig,
+                tracks = nextTracks,
+                markers = nextMarkers,
+                effectClips = nextEffectClips,
+                mainTrackMagnet = nextMainTrackMagnet,
+                coverFrameMs = nextCoverFrameMs,
+                subtitleTextStyle = nextSubtitleTextStyle,
             ).onSuccess { updated ->
                 val maxDur = updated.durationMs.coerceAtLeast(0L)
                 val targetPlayhead = (seekAfterMs ?: localState.value.playheadMs).coerceIn(0L, maxDur)
@@ -1927,6 +1996,157 @@ class DubbingStudioViewModel(
             nextSegments = snapshot.segments,
             nextImported = snapshot.importedSegments,
             nextExportConfig = normalized,
+        )
+    }
+
+    private fun commitClipTransform(
+        transform: (ProjectEditSnapshot) -> EditResult,
+    ) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val res = transform(snapshot)
+        if (res.clips == snapshot.videoClips) return
+        commitEdit(proj, res.clips, res.segments, res.importedSegments)
+    }
+
+    private fun handleApplyTransitionToAll(transition: ClipTransition) =
+        commitClipTransform { EditOps.applyTransitionToAll(it.videoClips, it.segments, it.importedSegments, transition) }
+
+    private fun handleSetClipSpeedCurve(clipId: String, speedCurve: SpeedCurve?) =
+        commitClipTransform { EditOps.setSpeedCurve(it.videoClips, it.segments, it.importedSegments, clipId, speedCurve) }
+
+    private fun handleSetClipReversed(clipId: String, reversed: Boolean) =
+        commitClipTransform { EditOps.setReversed(it.videoClips, it.segments, it.importedSegments, clipId, reversed) }
+
+    private fun handleSetClipSmoothSlowMo(clipId: String, enabled: Boolean) =
+        commitClipTransform { EditOps.setSmoothSlowMo(it.videoClips, it.segments, it.importedSegments, clipId, enabled) }
+
+    private fun handleSetClipFilterIntensity(clipId: String, intensity: Float) =
+        commitClipTransform { EditOps.setFilterIntensity(it.videoClips, it.segments, it.importedSegments, clipId, intensity) }
+
+    private fun handleSetClipBlendOpacity(clipId: String, blendMode: BlendModeKind, opacity: Float) =
+        commitClipTransform { EditOps.setBlendMode(it.videoClips, it.segments, it.importedSegments, clipId, blendMode, opacity) }
+
+    private fun handleSetClipMask(clipId: String, mask: LayerMask?) =
+        commitClipTransform { EditOps.setMask(it.videoClips, it.segments, it.importedSegments, clipId, mask) }
+
+    private fun handleSetClipChromaKey(clipId: String, chromaKey: ChromaKeySpec?) =
+        commitClipTransform { EditOps.setChromaKey(it.videoClips, it.segments, it.importedSegments, clipId, chromaKey) }
+
+    private fun handleSetClipColorAdjustments(clipId: String, adjustments: ColorAdjustments?) =
+        commitClipTransform { EditOps.setColorAdjustments(it.videoClips, it.segments, it.importedSegments, clipId, adjustments) }
+
+    private fun handleAddEffectClip(effectId: String, intensity: Float) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val totalDur = TimelineMapper.totalDurationMs(snapshot.videoClips).coerceAtLeast(3_000L)
+        val startMs = localState.value.playheadMs.coerceIn(0L, (totalDur - 500L).coerceAtLeast(0L))
+        val endMs = (startMs + 3_000L).coerceAtMost(totalDur)
+        val effect = EffectInstance(
+            id = "fx_${UUID.randomUUID().toString().take(8)}",
+            effectId = effectId,
+            startMs = startMs,
+            endMs = endMs,
+            intensity = intensity.coerceIn(0f, 1f),
+        )
+        val nextEffects = EditOps.addEffectClip(snapshot.effectClips, effect)
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextEffectClips = nextEffects)
+    }
+
+    private fun handleDeleteEffectClip(effectId: String) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextEffects = EditOps.deleteEffectClip(snapshot.effectClips, effectId)
+        if (nextEffects == snapshot.effectClips) return
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextEffectClips = nextEffects)
+    }
+
+    private fun handleAddMarkerAtPlayhead() {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val tMs = localState.value.playheadMs.coerceAtLeast(0L)
+        val marker = TimelineMarker(
+            id = "mk_${UUID.randomUUID().toString().take(8)}",
+            tMs = tMs,
+            label = "M${snapshot.markers.size + 1}",
+        )
+        val nextMarkers = EditOps.addMarker(snapshot.markers, marker)
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextMarkers = nextMarkers)
+    }
+
+    private fun handleDeleteMarker(markerId: String) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextMarkers = EditOps.deleteMarker(snapshot.markers, markerId)
+        if (nextMarkers == snapshot.markers) return
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextMarkers = nextMarkers)
+    }
+
+    private fun handleToggleMainTrackMagnet(enabled: Boolean) {
+        val proj = uiState.value.project ?: return
+        if (proj.mainTrackMagnet == enabled) return
+        val snapshot = currentSnapshot(proj)
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextMainTrackMagnet = enabled)
+    }
+
+    private fun handleSplitAllOverlaysAtPlayhead() {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextOverlays = EditOps.splitAllOverlays(snapshot.overlays, localState.value.playheadMs)
+        if (nextOverlays == snapshot.overlays) return
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextOverlays = nextOverlays)
+    }
+
+    private fun handleToggleOverlayKeyframeAtPlayhead(overlay: OverlayItem) {
+        val relMs = (localState.value.playheadMs - overlay.startMs).coerceAtLeast(0L)
+        val exists = overlay.keyframesScale.any { kotlin.math.abs(it.tMs - relMs) <= 50L }
+        val nextKfs = if (exists) {
+            EditOps.deleteFloatKeyframe(overlay.keyframesScale, relMs, toleranceMs = 50L)
+        } else {
+            EditOps.addOrUpdateFloatKeyframe(overlay.keyframesScale, FloatKeyframe(tMs = relMs, value = overlay.scale), toleranceMs = 50L)
+        }
+        handleUpdateOverlay(overlay.copy(keyframesScale = nextKfs))
+    }
+
+    private fun handleAddStickerOverlay(glyph: String) {
+        val proj = uiState.value.project ?: return
+        val snapshot = currentSnapshot(proj)
+        val totalDur = TimelineMapper.totalDurationMs(snapshot.videoClips).coerceAtLeast(3_000L)
+        val startMs = localState.value.playheadMs.coerceIn(0L, (totalDur - 500L).coerceAtLeast(0L))
+        val endMs = (startMs + 2_500L).coerceAtMost(totalDur)
+        val item = OverlayItem(
+            id = "stk_${UUID.randomUUID().toString().take(8)}",
+            kind = OverlayKind.STICKER,
+            text = glyph,
+            startMs = startMs,
+            endMs = endMs,
+            x = 0.5f,
+            y = 0.5f,
+            fontSizeSp = 40f,
+            bgColorArgb = 0x00000000,
+        )
+        val nextOverlays = EditOps.addOverlay(snapshot.overlays, item)
+        localState.update { it.copy(studioMode = StudioMode.EDIT, selectedOverlayId = item.id, activeClipTool = ClipTool.TEXT) }
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextOverlays = nextOverlays)
+    }
+
+    private fun handleApplyExportPlatformPreset(preset: ExportPlatformPreset) {
+        val proj = uiState.value.project ?: return
+        if (preset == ExportPlatformPreset.CUSTOM) return
+        val snapshot = currentSnapshot(proj)
+        val nextCanvas = proj.canvas.copy(aspect = preset.aspect)
+        val nextExport = proj.exportConfig.copy(
+            maxHeight = preset.maxHeight,
+            fps = preset.fps,
+            videoBitrateKbps = preset.bitrateKbps,
+        )
+        commitEdit(
+            proj = proj,
+            nextClips = snapshot.videoClips,
+            nextSegments = snapshot.segments,
+            nextImported = snapshot.importedSegments,
+            nextCanvas = nextCanvas,
+            nextExportConfig = nextExport,
         )
     }
 

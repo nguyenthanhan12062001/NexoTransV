@@ -507,16 +507,29 @@ private fun CropFrameOverlay(
     }
 }
 
-private fun previewFilterTintColor(filter: ClipFilter): Color = when (filter.preset) {
-    FilterPreset.WARM -> Color(0x28FF9E44)
-    FilterPreset.COOL -> Color(0x284DA6FF)
-    FilterPreset.BW -> Color(0x38808080)
-    FilterPreset.VIVID -> Color(0x1CFF4081)
-    FilterPreset.CINEMA -> Color(0x281B4D5C)
-    FilterPreset.VINTAGE -> Color(0x30A67B5B)
-    FilterPreset.NONE -> when {
-        filter.brightness > 0.04f -> Color.White.copy(alpha = (filter.brightness * 0.35f).coerceIn(0f, 0.25f))
-        filter.brightness < -0.04f -> Color.Black.copy(alpha = (-filter.brightness * 0.4f).coerceIn(0f, 0.3f))
-        else -> Color(0x14000000)
+private fun previewFilterTintColor(filter: ClipFilter): Color {
+    val base = when (filter.preset) {
+        FilterPreset.WARM -> Color(0x28FF9E44)
+        FilterPreset.COOL -> Color(0x284DA6FF)
+        FilterPreset.BW -> Color(0x38808080)
+        FilterPreset.VIVID -> Color(0x1CFF4081)
+        FilterPreset.CINEMA -> Color(0x281B4D5C)
+        FilterPreset.VINTAGE -> Color(0x30A67B5B)
+        FilterPreset.TEAL_ORANGE -> Color(0x2800897B)
+        FilterPreset.FILM_FADE -> Color(0x26D7CCC8)
+        FilterPreset.NOIR -> Color(0x40212121)
+        FilterPreset.PASTEL -> Color(0x22F8BBD0)
+        FilterPreset.GOLDEN_HOUR -> Color(0x2EFFB74D)
+        FilterPreset.CYBERPUNK -> Color(0x28D500F9)
+        FilterPreset.FOREST -> Color(0x282E7D32)
+        FilterPreset.SUNSET -> Color(0x2EFF7043)
+        FilterPreset.MONO_SOFT -> Color(0x2C9E9E9E)
+        FilterPreset.CRISP_HD -> Color(0x12FFFFFF)
+        FilterPreset.NONE -> return when {
+            filter.brightness > 0.04f -> Color.White.copy(alpha = (filter.brightness * 0.35f).coerceIn(0f, 0.25f))
+            filter.brightness < -0.04f -> Color.Black.copy(alpha = (-filter.brightness * 0.4f).coerceIn(0f, 0.3f))
+            else -> Color(0x14000000)
+        }
     }
+    return base.copy(alpha = (base.alpha * filter.intensity.coerceIn(0f, 1f)))
 }

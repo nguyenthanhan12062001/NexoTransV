@@ -252,7 +252,7 @@ internal class Phase1ExtractTranscribeRunner(
                 ),
             )
             existingAsrCheckpoint.segments.map {
-                RecognizedSpeechSegment(it.startMs, it.endMs, it.text)
+                RecognizedSpeechSegment(it.startMs, it.endMs, it.text, it.tokens, it.timestampsSec)
             }
         } else {
             state.updateProgress(
@@ -303,7 +303,9 @@ internal class Phase1ExtractTranscribeRunner(
                         sourceUriString = current.sourceUriString,
                         durationMs = current.durationMs,
                         sourceLanguageCode = current.sourceLanguage.code,
-                        segments = detected.map { AsrCheckpointSegment(it.startMs, it.endMs, it.text) },
+                        segments = detected.map {
+                            AsrCheckpointSegment(it.startMs, it.endMs, it.text, it.tokens, it.timestampsSec)
+                        },
                         schemaVersion = asrCheckpointSchemaVersion,
                         pcmBytes = currentPcmBytes,
                     ),

@@ -3,25 +3,50 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.0.10",
-    "versionCode": 24,
+    "versionName": "2.0.11",
+    "versionCode": 26,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "v2.0.10",
+    "tag": "v2.0.11",
     "commitSha": "",
-    "releaseNotes": "v2.0.10: multi-language source support (yue/en/ja/ko), Direct-ORT Spleeter vocal/accompaniment separation (3-mode mix), and CapCut-style video editor E0 foundation (EditModels, TimelineMapper/EditOps/RemapSegments, libnexo_edit C++ foundation, Media3 fallback, IPC 9-12)."
+    "releaseNotes": "v2.0.11: CapCut-style editor upgrade Phases 0-6 (layer/keyframe/speed-curve/mask/chroma-key/color-grade/effect/marker models, pure-Kotlin AnimationEval/SpeedCurveMapper/KaraokeTimingEstimator/LutParser/BeatDetector engines, EditPlan v2 & libnexo_edit GLES3 shaders, SenseVoice word-level timestamps, 7 bundled Vietnamese fonts + upgraded OverlayBitmapRasterizer, modular Studio panels for templates/stickers/effects/markers/masks/color grading/LUT import/1-tap export presets). Deferred notes consolidated in chuyphathanh.md (beta.md removed)."
   },
   "beta": {
-    "versionName": "2.1.0-beta.11",
-    "versionCode": 25,
-    "baseStableVersionCode": 24,
+    "versionName": "2.1.0-beta.12",
+    "versionCode": 27,
+    "baseStableVersionCode": 26,
     "status": "draft",
     "releasedAt": "2026-12-19",
-    "tag": "beta-v2.1.0-beta.11",
+    "tag": "beta-v2.1.0-beta.12",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.11 aligned with v2.0.10 multi-language ASR/translation, Spleeter vocal separation, and video editor E0 foundation."
+    "releaseNotes": "Beta v2.1.0-beta.12 aligned with v2.0.11 CapCut-style editor upgrade Phases 0-6, bundled Vietnamese fonts, EditPlan v2 GLES3 shaders, SenseVoice word timestamps, and modular Studio editing panels."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.0.11",
+      "versionCode": 26,
+      "date": "2026-12-19",
+      "tag": "v2.0.11",
+      "notes": [
+        "Consolidated beta.md into chuyphathanh.md (removed beta.md) documenting bundled asset notes, SDK >= 26 advanced layer note, deferred Phase 7 AI smart tools, and CI/NDK verification checklist.",
+        "Added pure-Kotlin Phase 0 layer/keyframe/speed-curve/mask/chroma-key/color-grade/effect/text-template/marker/word-timing/export-preset models (EditLayerModels.kt) and expanded EditModels (17 FilterPresets, 24 TransitionKinds, 0.1x-10x speed range, speed-curve-aware timelineDurationMs).",
+        "Added pure-Kotlin AnimationEval/SpeedCurveMapper, KaraokeTimingEstimator, LutParser (.cube/.3dl), and BeatDetector engines; extended TimelineMapper, RemapSegments, and EditOps.",
+        "Upgraded EditPlan/EditPlanBuilder to schemaVersion 2 with @file: spillover transport helper and extended libnexo_edit.so C++ JSON parser & GLES3 shaders (17 filters, intensity, exposure/temp/tint/vignette/fade, 7 SDF masks, chroma key + spill, blend modes).",
+        "Wired SenseVoice tokens + timestamps end-to-end through sherpa_asr_engine.cpp, JNI, NativeWorkerService IPC, AsrCheckpointSegment, and Phase 1 karaoke wordTimings.",
+        "Bundled 7 Vietnamese Google Fonts into app/src/main/res/font/, upgraded OverlayBitmapRasterizer with TextRasterStyle/karaoke/typewriter, and added modular Studio panels (TextStyleTemplatesPanel, EffectsAndMarkersPanel, LayerBlendMaskPanel, ColorGradingPanel), SAF LUT import, transition apply-all, and 1-tap ExportPlatformPreset chips."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.1.0-beta.12",
+      "versionCode": 27,
+      "date": "2026-12-19",
+      "tag": "beta-v2.1.0-beta.12",
+      "notes": [
+        "Aligned beta channel with v2.0.11 CapCut-style editor upgrade Phases 0-6, bundled Vietnamese fonts, EditPlan v2 GLES3 shaders, SenseVoice word timestamps, and modular Studio editing panels."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.0.10",

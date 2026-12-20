@@ -113,6 +113,12 @@ internal class EditFakeDubbingRepository(initialProjects: List<DubbingProject>) 
         overlays: List<OverlayItem>?,
         musicTracks: List<AudioOverlayTrack>?,
         exportConfig: VideoExportConfig?,
+        tracks: List<com.nexo.transvideo.core.model.Track>?,
+        markers: List<com.nexo.transvideo.core.model.TimelineMarker>?,
+        effectClips: List<com.nexo.transvideo.core.model.EffectInstance>?,
+        mainTrackMagnet: Boolean?,
+        coverFrameMs: Long?,
+        subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec?,
     ): Result<DubbingProject> {
         savedEditCount++
         val current = _projects.value.firstOrNull { it.id == projectId }
@@ -128,6 +134,12 @@ internal class EditFakeDubbingRepository(initialProjects: List<DubbingProject>) 
             overlays = overlays ?: current.overlays,
             musicTracks = musicTracks ?: current.musicTracks,
             exportConfig = exportConfig ?: current.exportConfig,
+            tracks = tracks ?: current.tracks,
+            markers = markers ?: current.markers,
+            effectClips = effectClips ?: current.effectClips,
+            mainTrackMagnet = mainTrackMagnet ?: current.mainTrackMagnet,
+            coverFrameMs = coverFrameMs ?: current.coverFrameMs,
+            subtitleTextStyle = subtitleTextStyle ?: current.subtitleTextStyle,
             durationMs = totalMs,
             stage = if (nextSegments.isNotEmpty()) ProjectStage.REVIEW_READY else ProjectStage.CREATED,
             outputVideoPath = null,

@@ -58,7 +58,13 @@ object TimelineMapper {
         for (clip in clips) {
             val dur = clip.timelineDurationMs
             if (clip.sourceId == sourceId && srcMs in clip.srcStartMs..clip.srcEndMs) {
-                val offset = ((srcMs - clip.srcStartMs) / clip.safeSpeed.toDouble()).toLong()
+                val srcOffset = (srcMs - clip.srcStartMs).coerceIn(0L, clip.sourceDurationMs)
+                val effectiveOffset = if (clip.reversed) clip.sourceDurationMs - srcOffset else srcOffset
+                val offset = if (clip.speedCurve?.isActive() == true) {
+                    SpeedCurveMapper.sourceOffsetToTimelineOffset(effectiveOffset, clip.sourceDurationMs, clip.speedCurve)
+                } else {
+                    (effectiveOffset / clip.safeSpeed.toDouble()).toLong()
+                }
                 return cursor + offset.coerceIn(0L, dur)
             }
             cursor += dur
@@ -90,7 +96,12 @@ object TimelineMapper {
             val isLast = i == clips.lastIndex
             if (clamped < cursor + dur || isLast) {
                 val localTl = (clamped - cursor).coerceIn(0L, dur)
-                val srcOffset = (localTl * clip.safeSpeed.toDouble()).toLong()
+                val rawSrcOffset = if (clip.speedCurve?.isActive() == true) {
+                    SpeedCurveMapper.timelineOffsetToSourceOffset(localTl, clip.sourceDurationMs, clip.speedCurve)
+                } else {
+                    (localTl * clip.safeSpeed.toDouble()).toLong()
+                }
+                val srcOffset = if (clip.reversed) clip.sourceDurationMs - rawSrcOffset else rawSrcOffset
                 val srcPos = (clip.srcStartMs + srcOffset).coerceIn(clip.srcStartMs, clip.srcEndMs)
                 return SourcePosition(
                     clipIndex = i,
@@ -122,6 +133,14 @@ object TimelineMapper {
         if (c.flipH || c.flipV) return true
         if (c.crop != null) return true
         if (c.freezeFrame) return true
+        if (c.speedCurve?.isActive() == true) return true
+        if (c.reversed) return true
+        if (c.blendMode != com.nexo.transvideo.core.model.BlendModeKind.NORMAL) return true
+        if (abs(c.opacity - 1f) > 0.005f) return true
+        if (c.mask?.isActive() == true) return true
+        if (c.chromaKey?.enabled == true) return true
+        if (c.adjustments?.isIdentity() == false) return true
+        if (c.volumeKeyframes.isNotEmpty()) return true
         return false
     }
 }

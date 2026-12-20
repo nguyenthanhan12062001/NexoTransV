@@ -1,28 +1,44 @@
 package com.nexo.transvideo.feature.dubbing.impl.repository
 
+import com.nexo.transvideo.core.common.KaraokeTimingEstimator
+import com.nexo.transvideo.core.common.SpeedCurveMapper
 import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.media.edit.EditPlan
+import com.nexo.transvideo.core.media.edit.EditPlanAnimSpec
 import com.nexo.transvideo.core.media.edit.EditPlanAudio
 import com.nexo.transvideo.core.media.edit.EditPlanCanvas
+import com.nexo.transvideo.core.media.edit.EditPlanChromaKey
 import com.nexo.transvideo.core.media.edit.EditPlanClip
+import com.nexo.transvideo.core.media.edit.EditPlanColorAdjustments
 import com.nexo.transvideo.core.media.edit.EditPlanCrop
+import com.nexo.transvideo.core.media.edit.EditPlanEffect
 import com.nexo.transvideo.core.media.edit.EditPlanFilter
+import com.nexo.transvideo.core.media.edit.EditPlanKeyframe
+import com.nexo.transvideo.core.media.edit.EditPlanMask
 import com.nexo.transvideo.core.media.edit.EditPlanMusicTrack
 import com.nexo.transvideo.core.media.edit.EditPlanOverlay
 import com.nexo.transvideo.core.media.edit.EditPlanSource
+import com.nexo.transvideo.core.media.edit.EditPlanSpeedCurve
 import com.nexo.transvideo.core.media.edit.EditPlanTransition
 import com.nexo.transvideo.core.media.edit.EditPlanVideo
 import com.nexo.transvideo.core.media.edit.HevcEncoderSupport
+import com.nexo.transvideo.core.model.AnimSpec
+import com.nexo.transvideo.core.model.BlendModeKind
 import com.nexo.transvideo.core.model.CanvasAspect
 import com.nexo.transvideo.core.model.CanvasSpec
+import com.nexo.transvideo.core.model.ChromaKeySpec
+import com.nexo.transvideo.core.model.ColorAdjustments
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.ExportCodec
+import com.nexo.transvideo.core.model.FloatKeyframe
+import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.OverlayKind
+import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.core.model.VideoExportConfig
 
 /**
- * Converts a [DubbingProject] timeline into a typed [EditPlan] for [com.nexo.transvideo.core.media.edit.VideoEditGateway].
+ * Converts a [DubbingProject] timeline into a typed v2 [EditPlan] for [com.nexo.transvideo.core.media.edit.VideoEditGateway].
  */
 internal object EditPlanBuilder {
 
@@ -33,7 +49,7 @@ internal object EditPlanBuilder {
     ): EditPlan {
         val clips = project.videoClips.ifEmpty {
             listOf(
-                com.nexo.transvideo.core.model.VideoClip(
+                VideoClip(
                     id = "main_full",
                     originId = "main_full",
                     sourceId = MAIN_SOURCE_ID,
@@ -60,7 +76,7 @@ internal object EditPlanBuilder {
                 )
             }
         }
-        val usedSources = clips.map { it.sourceId }.toSet()
+        val usedSources = (clips.map { it.sourceId } + project.overlays.mapNotNull { it.sourceId }).toSet()
         val planSources = sourcesById.values.filter { it.id in usedSources }
 
         val (canvasW, canvasH) = resolveCanvasSize(project)
@@ -83,6 +99,7 @@ internal object EditPlanBuilder {
                 freezeHoldUs = if (clip.freezeFrame) clip.timelineDurationMs * 1_000L else 0L,
                 filter = EditPlanFilter(
                     preset = clip.filter.preset.name,
+                    intensity = clip.filter.intensity.coerceIn(0f, 1f),
                     brightness = clip.filter.brightness.coerceIn(-0.5f, 0.5f),
                     contrast = clip.filter.contrast.coerceIn(0.5f, 1.5f),
                     saturation = clip.filter.saturation.coerceIn(0f, 2f),
@@ -93,28 +110,72 @@ internal object EditPlanBuilder {
                         clip.transitionIn.durationMs.coerceAtLeast(0L) * 1_000L
                     } else 0L,
                 ),
+                speedCurve = clip.speedCurve?.takeIf { it.isActive() }?.let { curve ->
+                    EditPlanSpeedCurve(
+                        preset = curve.preset.name,
+                        smoothSlowMo = curve.smoothSlowMo || clip.smoothSlowMo,
+                        bakedSpeeds = SpeedCurveMapper.bakeSpeedSamples(curve),
+                    )
+                },
+                reversed = clip.reversed,
+                smoothSlowMo = clip.smoothSlowMo,
+                blendMode = clip.blendMode.name,
+                opacity = clip.opacity.coerceIn(0f, 1f),
+                mask = clip.mask?.toPlanMask(),
+                chromaKey = clip.chromaKey?.toPlanChroma(),
+                adjustments = clip.adjustments?.toPlanAdjustments(),
+                volumeKeyframes = clip.volumeKeyframes.toPlanKeyframes(),
+                animIn = clip.animIn?.toPlanAnim(),
+                animOut = clip.animOut?.toPlanAnim(),
             )
         }
 
-        val userOverlays = project.overlays.map { ov ->
-            EditPlanOverlay(
-                id = ov.id,
-                kind = ov.kind.name,
-                content = ov.text,
-                timelineStartUs = ov.startMs.coerceAtLeast(0L) * 1_000L,
-                timelineEndUs = ov.endMs.coerceAtLeast(ov.startMs + 100L) * 1_000L,
-                centerX = ov.x.coerceIn(0f, 1f),
-                centerY = ov.y.coerceIn(0f, 1f),
-                scale = ov.scale.coerceIn(0.2f, 4f),
-                rotationDeg = ov.rotationDegrees,
-                opacity = ov.opacity.coerceIn(0f, 1f),
-                colorArgb = ov.colorArgb.toLong() and 0xFFFFFFFFL,
-                bgColorArgb = ov.bgColorArgb.toLong() and 0xFFFFFFFFL,
-                fontSizeSp = ov.fontSizeSp.coerceIn(10f, 120f),
-                bitmapPath = ov.imagePath,
-            )
-        }
+        val hiddenTrackIds = project.tracks.filter { it.hidden }.map { it.id }.toSet()
+        val mutedTrackIds = project.tracks.filter { it.muted }.map { it.id }.toSet()
 
+        val userOverlays = project.overlays
+            .filterNot { it.trackId.isNotBlank() && it.trackId in hiddenTrackIds }
+            .map { ov ->
+                val style = ov.textStyle
+                EditPlanOverlay(
+                    id = ov.id,
+                    kind = ov.kind.name,
+                    content = ov.text,
+                    timelineStartUs = ov.startMs.coerceAtLeast(0L) * 1_000L,
+                    timelineEndUs = ov.endMs.coerceAtLeast(ov.startMs + 100L) * 1_000L,
+                    centerX = ov.x.coerceIn(0f, 1f),
+                    centerY = ov.y.coerceIn(0f, 1f),
+                    scale = ov.scale.coerceIn(0.1f, 6f),
+                    rotationDeg = ov.rotationDegrees,
+                    opacity = ov.opacity.coerceIn(0f, 1f),
+                    colorArgb = ov.colorArgb.toLong() and 0xFFFFFFFFL,
+                    bgColorArgb = ov.bgColorArgb.toLong() and 0xFFFFFFFFL,
+                    fontSizeSp = ov.fontSizeSp.coerceIn(10f, 120f),
+                    bitmapPath = ov.imagePath,
+                    sourceId = ov.sourceId,
+                    srcStartUs = ov.srcStartMs.coerceAtLeast(0L) * 1_000L,
+                    srcEndUs = ov.srcEndMs.coerceAtLeast(0L) * 1_000L,
+                    blendMode = ov.blendMode.name,
+                    mask = ov.mask?.toPlanMask(),
+                    chromaKey = ov.chromaKey?.toPlanChroma(),
+                    adjustments = ov.adjustments?.toPlanAdjustments(),
+                    animIn = ov.animIn?.toPlanAnim(),
+                    animOut = ov.animOut?.toPlanAnim(),
+                    animLoop = ov.animLoop?.toPlanAnim(),
+                    keyframesX = ov.keyframesX.toPlanKeyframes(),
+                    keyframesY = ov.keyframesY.toPlanKeyframes(),
+                    keyframesScale = ov.keyframesScale.toPlanKeyframes(),
+                    keyframesRotation = ov.keyframesRotation.toPlanKeyframes(),
+                    keyframesOpacity = ov.keyframesOpacity.toPlanKeyframes(),
+                    fontId = style?.fontId ?: "plus_jakarta_sans",
+                    strokeColorArgb = (style?.strokeColorArgb ?: 0xFF000000.toInt()).toLong() and 0xFFFFFFFFL,
+                    strokeWidthPx = style?.strokeWidthPx ?: 0f,
+                    shadowBlurPx = style?.shadowBlurPx ?: 0f,
+                    karaokeEnabled = style?.karaokeEnabled ?: false,
+                )
+            }
+
+        val subStyle = project.subtitleTextStyle
         val burnInOverlays = if (project.exportConfig.burnInSubtitles) {
             val activeSegs = project.segments.ifEmpty { project.importedSegments }
             activeSegs.mapNotNull { seg ->
@@ -128,36 +189,84 @@ internal object EditPlanBuilder {
                     seg.translatedText.ifBlank { seg.sourceText }.trim()
                 }
                 if (content.isBlank()) return@mapNotNull null
-                EditPlanOverlay(
-                    id = "sub_${seg.id}",
-                    kind = OverlayKind.SUBTITLE.name,
-                    content = content,
-                    timelineStartUs = seg.startMs.coerceAtLeast(0L) * 1_000L,
-                    timelineEndUs = seg.endMs * 1_000L,
-                    centerX = 0.5f,
-                    centerY = 0.88f,
-                    scale = 1f,
-                    rotationDeg = 0f,
-                    opacity = 1f,
-                    colorArgb = 0xFFFFFFFFL,
-                    bgColorArgb = 0x99000000L,
-                    fontSizeSp = 18f,
-                )
+                val karaokeOn = subStyle?.karaokeEnabled == true
+                if (karaokeOn) {
+                    val timings = seg.wordTimings.ifEmpty {
+                        KaraokeTimingEstimator.estimateForSegment(content, seg.startMs, seg.endMs)
+                    }
+                    // Ensure at least one overlay spanning the full segment for compatibility
+                    EditPlanOverlay(
+                        id = "sub_${seg.id}",
+                        kind = OverlayKind.SUBTITLE.name,
+                        content = content,
+                        timelineStartUs = seg.startMs.coerceAtLeast(0L) * 1_000L,
+                        timelineEndUs = timings.lastOrNull()?.endMs?.times(1_000L) ?: (seg.endMs * 1_000L),
+                        centerX = 0.5f,
+                        centerY = 0.88f,
+                        scale = 1f,
+                        rotationDeg = 0f,
+                        opacity = 1f,
+                        colorArgb = 0xFFFFFFFFL,
+                        bgColorArgb = 0x99000000L,
+                        fontSizeSp = 18f,
+                        fontId = subStyle.fontId,
+                        strokeColorArgb = subStyle.strokeColorArgb.toLong() and 0xFFFFFFFFL,
+                        strokeWidthPx = subStyle.strokeWidthPx,
+                        shadowBlurPx = subStyle.shadowBlurPx,
+                        karaokeEnabled = true,
+                    )
+                } else {
+                    EditPlanOverlay(
+                        id = "sub_${seg.id}",
+                        kind = OverlayKind.SUBTITLE.name,
+                        content = content,
+                        timelineStartUs = seg.startMs.coerceAtLeast(0L) * 1_000L,
+                        timelineEndUs = seg.endMs * 1_000L,
+                        centerX = 0.5f,
+                        centerY = 0.88f,
+                        scale = 1f,
+                        rotationDeg = 0f,
+                        opacity = 1f,
+                        colorArgb = 0xFFFFFFFFL,
+                        bgColorArgb = 0x99000000L,
+                        fontSizeSp = 18f,
+                        fontId = subStyle?.fontId ?: "plus_jakarta_sans",
+                        strokeColorArgb = (subStyle?.strokeColorArgb ?: 0xFF000000.toInt()).toLong() and 0xFFFFFFFFL,
+                        strokeWidthPx = subStyle?.strokeWidthPx ?: 0f,
+                        shadowBlurPx = subStyle?.shadowBlurPx ?: 0f,
+                    )
+                }
             }
         } else {
             emptyList()
         }
 
-        val planMusicTracks = project.musicTracks.map { mt ->
-            EditPlanMusicTrack(
-                id = mt.id,
-                uriString = mt.uriString,
-                startUs = mt.startMs.coerceAtLeast(0L) * 1_000L,
-                durationUs = mt.durationMs.coerceAtLeast(0L) * 1_000L,
-                volume = mt.volume.coerceIn(0f, 2f),
-                fadeInUs = mt.fadeInMs.coerceAtLeast(0L) * 1_000L,
-                fadeOutUs = mt.fadeOutMs.coerceAtLeast(0L) * 1_000L,
+        val planEffects = project.effectClips.map { eff ->
+            EditPlanEffect(
+                id = eff.id,
+                effectId = eff.effectId,
+                timelineStartUs = eff.startMs.coerceAtLeast(0L) * 1_000L,
+                timelineEndUs = eff.endMs.coerceAtLeast(eff.startMs + 100L) * 1_000L,
+                intensity = eff.intensity.coerceIn(0f, 1f),
+                speed = eff.speed.coerceIn(0.1f, 4f),
             )
+        }
+
+        val audioMutedGlobally = mutedTrackIds.any { id -> id.contains("audio", ignoreCase = true) }
+        val planMusicTracks = if (audioMutedGlobally) {
+            emptyList()
+        } else {
+            project.musicTracks.map { mt ->
+                EditPlanMusicTrack(
+                    id = mt.id,
+                    uriString = mt.uriString,
+                    startUs = mt.startMs.coerceAtLeast(0L) * 1_000L,
+                    durationUs = mt.durationMs.coerceAtLeast(0L) * 1_000L,
+                    volume = mt.volume.coerceIn(0f, 2f),
+                    fadeInUs = mt.fadeInMs.coerceAtLeast(0L) * 1_000L,
+                    fadeOutUs = mt.fadeOutMs.coerceAtLeast(0L) * 1_000L,
+                )
+            }
         }
 
         val expectedDurationUs = TimelineMapper.totalDurationMs(clips, project.durationMs) * 1_000L
@@ -169,6 +278,7 @@ internal object EditPlanBuilder {
         ).orEmpty()
 
         return EditPlan(
+            schemaVersion = 2,
             sources = planSources,
             canvas = EditPlanCanvas(
                 width = canvasW,
@@ -178,6 +288,7 @@ internal object EditPlanBuilder {
             ),
             clips = planClips,
             overlays = userOverlays + burnInOverlays,
+            effects = planEffects,
             musicTracks = planMusicTracks,
             expectedDurationUs = expectedDurationUs,
             audio = EditPlanAudio(),
@@ -200,9 +311,19 @@ internal object EditPlanBuilder {
         TimelineMapper.hasVideoEdits(project.videoClips, mainSourceDurationMs(project)) ||
             project.canvas != CanvasSpec() ||
             project.overlays.isNotEmpty() ||
+            project.effectClips.isNotEmpty() ||
             project.musicTracks.isNotEmpty() ||
             project.exportConfig != VideoExportConfig() ||
-            project.videoClips.any { !it.filter.isIdentity() || it.transitionIn.isEnabled() }
+            project.videoClips.any {
+                !it.filter.isIdentity() ||
+                    it.transitionIn.isEnabled() ||
+                    it.speedCurve?.isActive() == true ||
+                    it.reversed ||
+                    it.blendMode != BlendModeKind.NORMAL ||
+                    it.mask?.isActive() == true ||
+                    it.chromaKey?.enabled == true ||
+                    it.adjustments?.isIdentity() == false
+            }
 
     fun mainSourceDurationMs(project: DubbingProject): Long =
         project.mediaSources.firstOrNull { it.id == MAIN_SOURCE_ID }?.durationMs
@@ -228,4 +349,54 @@ internal object EditPlanBuilder {
         }
         return ((raw.first / 2) * 2).coerceAtLeast(2) to ((raw.second / 2) * 2).coerceAtLeast(2)
     }
+
+    private fun LayerMask.toPlanMask(): EditPlanMask? =
+        if (!isActive()) null else EditPlanMask(
+            shape = shape.name,
+            centerX = centerX.coerceIn(0f, 1f),
+            centerY = centerY.coerceIn(0f, 1f),
+            width = width.coerceIn(0.05f, 2f),
+            height = height.coerceIn(0.05f, 2f),
+            cornerRadius = cornerRadius.coerceIn(0f, 0.5f),
+            rotationDeg = rotationDeg,
+            feather = feather.coerceIn(0f, 0.5f),
+            invert = invert,
+        )
+
+    private fun ChromaKeySpec.toPlanChroma(): EditPlanChromaKey? =
+        if (!enabled) null else EditPlanChromaKey(
+            enabled = true,
+            keyColorArgb = keyColorArgb.toLong() and 0xFFFFFFFFL,
+            strength = strength.coerceIn(0f, 1f),
+            shadow = shadow.coerceIn(0f, 1f),
+            edgeSpill = edgeSpill.coerceIn(0f, 1f),
+        )
+
+    private fun ColorAdjustments.toPlanAdjustments(): EditPlanColorAdjustments? =
+        if (isIdentity()) null else EditPlanColorAdjustments(
+            exposure = exposure,
+            brightness = brightness,
+            contrast = contrast,
+            saturation = saturation,
+            vibrance = vibrance,
+            highlights = highlights,
+            shadows = shadows,
+            whites = whites,
+            blacks = blacks,
+            temperature = temperature,
+            tint = tint,
+            fade = fade,
+            sharpen = sharpen,
+            vignette = vignette,
+            grain = grain,
+            lutPath = lutRef?.path?.takeIf { it.isNotBlank() },
+            lutSize = lutRef?.size ?: 0,
+            lutIntensity = lutRef?.intensity ?: 1f,
+        )
+
+    private fun AnimSpec.toPlanAnim(): EditPlanAnimSpec =
+        EditPlanAnimSpec(kind = kind.name, durationUs = durationMs.coerceAtLeast(0L) * 1_000L)
+
+    private fun List<FloatKeyframe>.toPlanKeyframes(): List<EditPlanKeyframe> =
+        sortedBy { it.tMs }.map { EditPlanKeyframe(it.tMs.coerceAtLeast(0L) * 1_000L, it.value, it.easing.kind.name) }
 }

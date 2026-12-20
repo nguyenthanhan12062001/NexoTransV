@@ -345,7 +345,7 @@
     <string name="dubbing_sub_export_title">Phụ đề &amp; Xuất bản</string>
     <string name="dubbing_sub_lane_toggle">Hiện dòng phụ đề trên Timeline</string>
     <string name="dubbing_sub_srt_bilingual">Xuất phụ đề song ngữ (Gốc + Việt)</string>
-    <string name="dubbing_sub_burnin_note">Đốt phụ đề cứng trực tiếp lên video đang được lên kế hoạch cho bản sau (xem beta.md).</string>
+    <string name="dubbing_sub_burnin_note">Xem ghi chú phát hành trong chuyphathanh.md.</string>
     <string name="dubbing_export_save_video">Lưu Video vào Thư viện</string>
     <string name="dubbing_export_save_srt">Xuất riêng tệp .SRT</string>
     <string name="dubbing_export_share_video">Chia sẻ Video</string>
@@ -608,4 +608,44 @@
     <string name="dubbing_export_codec_h264">H.264</string>
     <string name="dubbing_export_codec_hevc_beta">HEVC · Beta</string>
     <string name="dubbing_export_codec_hevc_note">Nếu phần cứng lỗi sẽ tự chuyển H.264.</string>
+
+    <!-- Studio Upgrade (Phase 1–6 Panels, Templates, Effects, Masks, Color, Presets) -->
+    <string name="dubbing_edit_effects">Hiệu ứng</string>
+    <string name="dubbing_edit_layer_mask">Lớp &amp; Mặt nạ</string>
+    <string name="dubbing_edit_color_grade">Chỉnh màu</string>
+    <string name="dubbing_edit_text_templates">Mẫu chữ</string>
+    <string name="dubbing_edit_text_fonts">Phông chữ tiếng Việt</string>
+    <string name="dubbing_edit_text_stroke">Viền chữ: %1$d px</string>
+    <string name="dubbing_edit_karaoke_toggle">Chạy chữ Karaoke theo âm tiết</string>
+    <string name="dubbing_edit_anim_in">Hiệu ứng vào</string>
+    <string name="dubbing_edit_anim_loop">Hiệu ứng lặp</string>
+    <string name="dubbing_edit_stickers_title">Nhãn dán nhanh</string>
+    <string name="dubbing_edit_effects_title">Hiệu ứng video</string>
+    <string name="dubbing_edit_cat_all">Tất cả</string>
+    <string name="dubbing_edit_effect_intensity">Cường độ hiệu ứng</string>
+    <string name="dubbing_edit_effects_active">Đang bật (%1$d)</string>
+    <string name="dubbing_edit_smart_timeline_title">Timeline thông minh</string>
+    <string name="dubbing_edit_magnet_toggle">Nam châm trục chính</string>
+    <string name="dubbing_edit_add_marker">Đánh dấu %.1fs</string>
+    <string name="dubbing_edit_split_all">Chia tất cả</string>
+    <string name="dubbing_edit_sdk26_notice">Tính năng lớp nâng cao (Blend/Mask/Chroma Key) yêu cầu Android 8.0 (SDK 26)+.</string>
+    <string name="dubbing_edit_opacity_label">Độ mờ (Opacity)</string>
+    <string name="dubbing_edit_blend_title">Chế độ hòa trộn (Blend)</string>
+    <string name="dubbing_edit_mask_title">Mặt nạ (Mask)</string>
+    <string name="dubbing_edit_mask_invert">Đảo ngược mặt nạ</string>
+    <string name="dubbing_edit_mask_feather">Làm mềm viền: %1$d%%</string>
+    <string name="dubbing_edit_chroma_title">Xóa phông xanh (Chroma Key)</string>
+    <string name="dubbing_edit_chroma_strength">Độ nhạy màu: %1$d%%</string>
+    <string name="dubbing_edit_chroma_spill">Khử ám viền: %1$d%%</string>
+    <string name="dubbing_edit_kf_remove">Xóa Keyframe (%1$d)</string>
+    <string name="dubbing_edit_kf_add">Thêm Keyframe (%1$d)</string>
+    <string name="dubbing_edit_speed_curve_title">Đường cong tốc độ</string>
+    <string name="dubbing_edit_reverse_toggle">Phát ngược (Reverse)</string>
+    <string name="dubbing_edit_smooth_slowmo">Slow-mo mượt (Smoothstep)</string>
+    <string name="dubbing_edit_lut_active">LUT: %1$s</string>
+    <string name="dubbing_edit_lut_import">Nhập tệp LUT (.cube / .3dl)</string>
+    <string name="dubbing_edit_lut_err">Không đọc được tệp LUT: %1$s</string>
+    <string name="dubbing_edit_transition_apply_all">Áp dụng tất cả</string>
+    <string name="dubbing_edit_filter_intensity">Cường độ bộ lọc</string>
+    <string name="dubbing_edit_preset_export_title">Mẫu xuất nhanh</string>
 </resources>

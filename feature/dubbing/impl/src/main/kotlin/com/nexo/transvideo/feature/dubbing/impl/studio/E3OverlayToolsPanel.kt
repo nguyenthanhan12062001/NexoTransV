@@ -49,6 +49,7 @@ import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
 import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.feature.dubbing.impl.R
+import com.nexo.transvideo.feature.dubbing.impl.studio.panels.TextStyleTemplatesSection
 import java.util.Locale
 
 private val TEXT_SWATCH_COLORS = listOf(
@@ -69,6 +70,7 @@ internal fun TextOverlayPanelContent(
     onAddTextOverlay: () -> Unit,
     onUpdateOverlay: (OverlayItem) -> Unit,
     onDeleteOverlay: (String) -> Unit,
+    onAddSticker: (String) -> Unit = {},
 ) {
     val active = overlays.firstOrNull { it.id == selectedOverlayId } ?: overlays.firstOrNull()
     val maxDurMs = totalDurationMs.coerceAtLeast(1_000L)
@@ -178,6 +180,13 @@ internal fun TextOverlayPanelContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("clip_tool_text_duration_slider"),
+        )
+
+        TextStyleTemplatesSection(
+            active = active,
+            enabled = enabled,
+            onUpdateOverlay = onUpdateOverlay,
+            onAddSticker = onAddSticker,
         )
     }
 }
@@ -309,6 +318,16 @@ internal fun FilterPanelContent(
         FilterPreset.VIVID to stringResource(R.string.dubbing_edit_filter_vivid),
         FilterPreset.CINEMA to stringResource(R.string.dubbing_edit_filter_cinema),
         FilterPreset.VINTAGE to stringResource(R.string.dubbing_edit_filter_vintage),
+        FilterPreset.TEAL_ORANGE to "Teal & Orange",
+        FilterPreset.FILM_FADE to "Film Fade",
+        FilterPreset.NOIR to "Noir",
+        FilterPreset.PASTEL to "Pastel",
+        FilterPreset.GOLDEN_HOUR to "Golden Hour",
+        FilterPreset.CYBERPUNK to "Cyberpunk",
+        FilterPreset.FOREST to "Forest",
+        FilterPreset.SUNSET to "Sunset",
+        FilterPreset.MONO_SOFT to "Mono Soft",
+        FilterPreset.CRISP_HD to "Crisp HD",
     )
 
     FlowRow(
@@ -325,6 +344,19 @@ internal fun FilterPanelContent(
                 modifier = Modifier.testTag("clip_tool_filter_preset_${preset.name}"),
             )
         }
+    }
+
+    if (clip.filter.preset != FilterPreset.NONE) {
+        FilterSliderRow(
+            label = stringResource(R.string.dubbing_edit_filter_intensity),
+            valueText = "${(clip.filter.intensity.coerceIn(0f, 1f) * 100f).toInt()}%",
+            value = clip.filter.intensity.coerceIn(0f, 1f),
+            range = 0f..1f,
+            enabled = enabled,
+            testTag = "clip_tool_filter_intensity",
+            onValueChange = { v -> onPreviewFilter(clip.filter.copy(intensity = v)) },
+            onValueChangeFinished = onCommit,
+        )
     }
 
     FilterSliderRow(
@@ -377,29 +409,31 @@ internal fun TransitionPanelContent(
     clip: VideoClip,
     enabled: Boolean,
     onSetTransition: (ClipTransition) -> Unit,
+    onApplyToAll: (ClipTransition) -> Unit = {},
 ) {
     val options = listOf(
         TransitionKind.NONE to stringResource(R.string.dubbing_edit_transition_none),
         TransitionKind.CROSSFADE to stringResource(R.string.dubbing_edit_transition_crossfade),
+        TransitionKind.DIP_BLACK to "Dip Black",
+        TransitionKind.DIP_WHITE to "Dip White",
         TransitionKind.SLIDE_LEFT to stringResource(R.string.dubbing_edit_transition_slide),
+        TransitionKind.SLIDE_RIGHT to "Slide Right",
+        TransitionKind.SLIDE_UP to "Slide Up",
+        TransitionKind.SLIDE_DOWN to "Slide Down",
         TransitionKind.WIPE_LEFT to stringResource(R.string.dubbing_edit_transition_wipe),
+        TransitionKind.WIPE_RIGHT to "Wipe Right",
+        TransitionKind.CIRCLE_REVEAL to "Circle",
+        TransitionKind.HEART_REVEAL to "Heart",
+        TransitionKind.ZOOM_IN to "Zoom In",
+        TransitionKind.ZOOM_OUT to "Zoom Out",
+        TransitionKind.SPIN to "Spin",
+        TransitionKind.WHIP_PAN to "Whip Pan",
+        TransitionKind.BLUR_DISSOLVE to "Blur",
+        TransitionKind.GLITCH_FLASH to "Glitch",
+        TransitionKind.LIGHT_FLASH to "Flash",
+        TransitionKind.SPLIT_OPEN to "Split Open",
+        TransitionKind.PUSH_LEFT to "Push Left",
     )
-
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        options.forEach { (kind, label) ->
-            FilterChip(
-                selected = clip.transitionIn.kind == kind,
-                enabled = enabled,
-                onClick = { onSetTransition(clip.transitionIn.copy(kind = kind)) },
-                label = { Text(label, maxLines = 1) },
-                shape = NexoShapes.Control,
-                modifier = Modifier.testTag("clip_tool_transition_${kind.name}"),
-            )
-        }
-    }
 
     if (clip.transitionIn.kind != TransitionKind.NONE) {
         val durSec = (clip.transitionIn.durationMs.coerceIn(100L, 2_000L)) / 1000f
@@ -419,6 +453,32 @@ internal fun TransitionPanelContent(
                 .fillMaxWidth()
                 .testTag("clip_tool_transition_duration"),
         )
+        NexoTonalButton(
+            onClick = { onApplyToAll(clip.transitionIn) },
+            enabled = enabled,
+            shape = NexoShapes.Control,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("clip_tool_transition_apply_all"),
+        ) {
+            Text(stringResource(R.string.dubbing_edit_transition_apply_all), maxLines = 1)
+        }
+    }
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEach { (kind, label) ->
+            FilterChip(
+                selected = clip.transitionIn.kind == kind,
+                enabled = enabled,
+                onClick = { onSetTransition(clip.transitionIn.copy(kind = kind)) },
+                label = { Text(label, maxLines = 1) },
+                shape = NexoShapes.Control,
+                modifier = Modifier.testTag("clip_tool_transition_${kind.name}"),
+            )
+        }
     }
 }
 

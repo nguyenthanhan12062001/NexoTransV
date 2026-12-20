@@ -166,6 +166,8 @@ data class AsrCheckpointSegment(
     val startMs: Long,
     val endMs: Long,
     val text: String,
+    val tokens: List<String> = emptyList(),
+    val timestampsSec: List<Float> = emptyList(),
 )
 
 @kotlinx.serialization.Serializable

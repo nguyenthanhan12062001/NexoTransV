@@ -1,6 +1,7 @@
 package com.nexo.transvideo.feature.dubbing.impl.repository
 
 import com.nexo.transvideo.core.common.AnchorTimeAligner
+import com.nexo.transvideo.core.common.KaraokeTimingEstimator
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.common.TranslationContextCodec
 import com.nexo.transvideo.core.common.TranslationQualityGuard
@@ -151,6 +152,13 @@ internal class Phase1AnalyzeTranslateRunner(
                                 translatedText = "",
                                 speakerLabel = speakerLabelsByIndex[idx] ?: "SPK_0",
                                 needsReview = false,
+                                wordTimings = KaraokeTimingEstimator.fromNativeTokens(
+                                    tokens = asr.tokens,
+                                    timestampsSec = asr.timestampsSec,
+                                    segStartMs = asr.startMs,
+                                    segEndMs = asr.endMs,
+                                    fallbackText = asr.text,
+                                ),
                             )
                         }
                         current = current.copy(
@@ -460,6 +468,17 @@ internal class Phase1AnalyzeTranslateRunner(
                         needsReview = quality.needsReview,
                         qualityNote = quality.summary,
                         confidence = quality.confidence,
+                        wordTimings = if (trText.isNotBlank() && trText != asr.text) {
+                            KaraokeTimingEstimator.estimateForSegment(trText, asr.startMs, asr.endMs)
+                        } else {
+                            KaraokeTimingEstimator.fromNativeTokens(
+                                tokens = asr.tokens,
+                                timestampsSec = asr.timestampsSec,
+                                segStartMs = asr.startMs,
+                                segEndMs = asr.endMs,
+                                fallbackText = asr.text,
+                            )
+                        },
                     )
                 }
                 val evaluated = AnchorTimeAligner.evaluateAll(

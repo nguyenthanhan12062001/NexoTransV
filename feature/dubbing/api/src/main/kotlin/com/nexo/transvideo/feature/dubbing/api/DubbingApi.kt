@@ -34,6 +34,9 @@ data class ProjectEditSnapshot(
     val overlays: List<OverlayItem>,
     val musicTracks: List<AudioOverlayTrack> = emptyList(),
     val exportConfig: VideoExportConfig = VideoExportConfig(),
+    val markers: List<com.nexo.transvideo.core.model.TimelineMarker> = emptyList(),
+    val effectClips: List<com.nexo.transvideo.core.model.EffectInstance> = emptyList(),
+    val mainTrackMagnet: Boolean = true,
 )
 
 @Serializable
@@ -198,6 +201,12 @@ interface DubbingRepository {
         overlays: List<OverlayItem>? = null,
         musicTracks: List<AudioOverlayTrack>? = null,
         exportConfig: VideoExportConfig? = null,
+        tracks: List<com.nexo.transvideo.core.model.Track>? = null,
+        markers: List<com.nexo.transvideo.core.model.TimelineMarker>? = null,
+        effectClips: List<com.nexo.transvideo.core.model.EffectInstance>? = null,
+        mainTrackMagnet: Boolean? = null,
+        coverFrameMs: Long? = null,
+        subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec? = null,
     ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
 
     suspend fun restoreEditSnapshot(
@@ -213,6 +222,9 @@ interface DubbingRepository {
         overlays = snapshot.overlays,
         musicTracks = snapshot.musicTracks,
         exportConfig = snapshot.exportConfig,
+        markers = snapshot.markers,
+        effectClips = snapshot.effectClips,
+        mainTrackMagnet = snapshot.mainTrackMagnet,
     )
 
     suspend fun addMediaSourceAndClip(

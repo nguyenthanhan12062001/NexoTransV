@@ -113,7 +113,7 @@ class NativeWorkerService : Service() {
                             WorkerAsrSegmentsResult.serializer(),
                             WorkerAsrSegmentsResult(
                                 segments = segments.map {
-                                    WorkerAsrSegmentDto(it.startMs, it.endMs, it.text)
+                                    WorkerAsrSegmentDto(it.startMs, it.endMs, it.text, it.tokens, it.timestampsSec)
                                 }
                             ),
                         )

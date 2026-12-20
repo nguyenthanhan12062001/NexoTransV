@@ -96,6 +96,30 @@ void testParseEditPlanJson() {
     assert(parsed.clips[0].transitionIn.kind == "CROSSFADE");
     assert(parsed.overlays.size() == 1);
     assert(parsed.video.burnInSubtitles);
+
+    const std::string jsonV2 = R"({
+        "schemaVersion": 2,
+        "canvas": {"width": 1080, "height": 1920, "fit": "COVER", "bgColorArgb": 4278190080},
+        "clips": [{
+            "id": "c1", "sourceId": "main", "srcStartUs": 0, "srcEndUs": 4000000,
+            "speed": 1.0, "reversed": true, "blendMode": "SCREEN", "opacity": 0.9,
+            "filter": {"preset": "TEAL_ORANGE", "intensity": 0.65},
+            "speedCurve": {"preset": "HERO", "smoothSlowMo": true, "bakedSpeeds": [2.0, 2.0]},
+            "mask": {"shape": "HEART", "feather": 0.1, "invert": false},
+            "chromaKey": {"enabled": true, "strength": 0.4}
+        }],
+        "effects": [{"id": "e1", "effectId": "glitch_rgb", "timelineStartUs": 0, "timelineEndUs": 1000000, "intensity": 0.8}],
+        "expectedDurationUs": 2000000,
+        "audio": {"sampleRate": 48000, "channels": 2},
+        "video": {"fps": 30, "codec": "H264"}
+    })";
+    nexo::edit::EditPlanSpec v2;
+    auto resV2 = nexo::edit::parseEditPlanJson(jsonV2, v2);
+    assert(resV2.status == nexo::edit::Status::Ok);
+    assert(v2.clips[0].reversed);
+    assert(v2.clips[0].mask.shape == "HEART");
+    assert(v2.clips[0].chromaKey.enabled);
+    assert(v2.effects.size() == 1 && v2.effects[0].effectId == "glitch_rgb");
 }
 
 void testGainAndFades() {

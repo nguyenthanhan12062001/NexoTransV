@@ -20,6 +20,24 @@ class NativeVideoEditEngine(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val nextJobId = AtomicLong(1L)
 
+    /**
+     * Serializes an [EditPlan] to JSON; if oversized (> 200 KB), writes to a sibling temp file
+     * and returns `@file:<path>` only when callers explicitly opt into file transport.
+     * In-process JNI calls pass the JSON string directly without Binder 1 MB limits.
+     */
+    fun encodePlanForTransport(plan: EditPlan, cacheDir: File? = null): String {
+        val encoded = json.encodeToString(EditPlan.serializer(), plan)
+        if (cacheDir != null && encoded.toByteArray(Charsets.UTF_8).size > 200_000) {
+            runCatching {
+                cacheDir.mkdirs()
+                val tmp = File(cacheDir, "edit_plan_${System.nanoTime()}.json")
+                tmp.writeText(encoded, Charsets.UTF_8)
+                return "@file:${tmp.absolutePath}"
+            }
+        }
+        return encoded
+    }
+
     @Volatile
     private var activeJobId: Long = 0L
 

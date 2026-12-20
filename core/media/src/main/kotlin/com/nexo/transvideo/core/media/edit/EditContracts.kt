@@ -56,6 +56,7 @@ data class EditPlanCrop(
 @Serializable
 data class EditPlanFilter(
     val preset: String = "NONE",
+    val intensity: Float = 1f,
     val brightness: Float = 0f,
     val contrast: Float = 1f,
     val saturation: Float = 1f,
@@ -65,6 +66,80 @@ data class EditPlanFilter(
 data class EditPlanTransition(
     val kind: String = "NONE",
     val durationUs: Long = 0L,
+)
+
+@Serializable
+data class EditPlanKeyframe(
+    val tUs: Long,
+    val value: Float,
+    val easing: String = "LINEAR",
+)
+
+@Serializable
+data class EditPlanMask(
+    val shape: String = "NONE",
+    val centerX: Float = 0.5f,
+    val centerY: Float = 0.5f,
+    val width: Float = 0.6f,
+    val height: Float = 0.6f,
+    val cornerRadius: Float = 0.08f,
+    val rotationDeg: Float = 0f,
+    val feather: Float = 0.05f,
+    val invert: Boolean = false,
+)
+
+@Serializable
+data class EditPlanChromaKey(
+    val enabled: Boolean = false,
+    val keyColorArgb: Long = 0xFF00FF00L,
+    val strength: Float = 0.35f,
+    val shadow: Float = 0.15f,
+    val edgeSpill: Float = 0.2f,
+)
+
+@Serializable
+data class EditPlanColorAdjustments(
+    val exposure: Float = 0f,
+    val brightness: Float = 0f,
+    val contrast: Float = 0f,
+    val saturation: Float = 0f,
+    val vibrance: Float = 0f,
+    val highlights: Float = 0f,
+    val shadows: Float = 0f,
+    val whites: Float = 0f,
+    val blacks: Float = 0f,
+    val temperature: Float = 0f,
+    val tint: Float = 0f,
+    val fade: Float = 0f,
+    val sharpen: Float = 0f,
+    val vignette: Float = 0f,
+    val grain: Float = 0f,
+    val lutPath: String? = null,
+    val lutSize: Int = 0,
+    val lutIntensity: Float = 1f,
+)
+
+@Serializable
+data class EditPlanSpeedCurve(
+    val preset: String = "CUSTOM",
+    val smoothSlowMo: Boolean = false,
+    val bakedSpeeds: List<Float> = emptyList(),
+)
+
+@Serializable
+data class EditPlanAnimSpec(
+    val kind: String = "NONE",
+    val durationUs: Long = 0L,
+)
+
+@Serializable
+data class EditPlanEffect(
+    val id: String,
+    val effectId: String,
+    val timelineStartUs: Long,
+    val timelineEndUs: Long,
+    val intensity: Float = 0.7f,
+    val speed: Float = 1.0f,
 )
 
 @Serializable
@@ -97,6 +172,17 @@ data class EditPlanClip(
     val freezeHoldUs: Long = 0L,
     val filter: EditPlanFilter = EditPlanFilter(),
     val transitionIn: EditPlanTransition = EditPlanTransition(),
+    val speedCurve: EditPlanSpeedCurve? = null,
+    val reversed: Boolean = false,
+    val smoothSlowMo: Boolean = false,
+    val blendMode: String = "NORMAL",
+    val opacity: Float = 1f,
+    val mask: EditPlanMask? = null,
+    val chromaKey: EditPlanChromaKey? = null,
+    val adjustments: EditPlanColorAdjustments? = null,
+    val volumeKeyframes: List<EditPlanKeyframe> = emptyList(),
+    val animIn: EditPlanAnimSpec? = null,
+    val animOut: EditPlanAnimSpec? = null,
 )
 
 @Serializable
@@ -117,6 +203,26 @@ data class EditPlanOverlay(
     val bitmapPath: String? = null,
     val bitmapWidth: Int = 0,
     val bitmapHeight: Int = 0,
+    val sourceId: String? = null,
+    val srcStartUs: Long = 0L,
+    val srcEndUs: Long = 0L,
+    val blendMode: String = "NORMAL",
+    val mask: EditPlanMask? = null,
+    val chromaKey: EditPlanChromaKey? = null,
+    val adjustments: EditPlanColorAdjustments? = null,
+    val animIn: EditPlanAnimSpec? = null,
+    val animOut: EditPlanAnimSpec? = null,
+    val animLoop: EditPlanAnimSpec? = null,
+    val keyframesX: List<EditPlanKeyframe> = emptyList(),
+    val keyframesY: List<EditPlanKeyframe> = emptyList(),
+    val keyframesScale: List<EditPlanKeyframe> = emptyList(),
+    val keyframesRotation: List<EditPlanKeyframe> = emptyList(),
+    val keyframesOpacity: List<EditPlanKeyframe> = emptyList(),
+    val fontId: String = "plus_jakarta_sans",
+    val strokeColorArgb: Long = 0xFF000000L,
+    val strokeWidthPx: Float = 0f,
+    val shadowBlurPx: Float = 0f,
+    val karaokeEnabled: Boolean = false,
 )
 
 @Serializable
@@ -143,17 +249,33 @@ data class EditPlanVideo(
 
 @Serializable
 data class EditPlan(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val sources: List<EditPlanSource> = emptyList(),
     val canvas: EditPlanCanvas = EditPlanCanvas(width = 1280, height = 720),
     val clips: List<EditPlanClip> = emptyList(),
     val overlays: List<EditPlanOverlay> = emptyList(),
+    val effects: List<EditPlanEffect> = emptyList(),
     val musicTracks: List<EditPlanMusicTrack> = emptyList(),
     val expectedDurationUs: Long = 0L,
     val audio: EditPlanAudio = EditPlanAudio(),
     val video: EditPlanVideo = EditPlanVideo(),
 ) {
     fun hasHdrSource(): Boolean = sources.any { it.isHdr }
+
+    /**
+     * True when the plan uses advanced multi-layer/effect features gated to API 26+.
+     */
+    fun usesAdvancedLayerFeatures(): Boolean =
+        effects.isNotEmpty() ||
+            clips.any {
+                it.speedCurve != null || it.reversed || it.blendMode != "NORMAL" ||
+                    it.mask != null || it.chromaKey != null || it.adjustments != null
+            } ||
+            overlays.any {
+                it.kind == "PIP_VIDEO" || it.kind == "ADJUSTMENT" ||
+                    it.blendMode != "NORMAL" || it.mask != null || it.chromaKey != null ||
+                    it.keyframesX.isNotEmpty() || it.keyframesY.isNotEmpty() || it.keyframesScale.isNotEmpty()
+            }
 }
 
 @Serializable

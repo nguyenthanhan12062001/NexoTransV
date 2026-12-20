@@ -90,6 +90,8 @@ struct AsrSegmentResult {
     int64_t start_ms = 0;
     int64_t end_ms = 0;
     std::string text;
+    std::vector<std::string> tokens;
+    std::vector<float> timestamps_sec;
 };
 
 struct TranslationLlmRequest {

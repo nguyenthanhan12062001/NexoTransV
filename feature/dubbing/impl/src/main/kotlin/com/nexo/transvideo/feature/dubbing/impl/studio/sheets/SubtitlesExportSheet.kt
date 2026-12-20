@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.ExportCodec
+import com.nexo.transvideo.core.model.ExportPlatformPreset
 import com.nexo.transvideo.core.model.VideoExportConfig
 import com.nexo.transvideo.core.model.VideoExportMode
 import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
@@ -57,6 +58,7 @@ internal fun SubtitlesExportSheet(
     exportConfig: VideoExportConfig = VideoExportConfig(),
     showHevcOption: Boolean = false,
     onUpdateExportConfig: (VideoExportConfig) -> Unit = {},
+    onApplyPlatformPreset: (ExportPlatformPreset) -> Unit = {},
 ) {
     StudioRightSheet(
         title = stringResource(R.string.dubbing_sub_export_title),
@@ -159,6 +161,26 @@ internal fun SubtitlesExportSheet(
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
+
+        Text(
+            text = stringResource(R.string.dubbing_edit_preset_export_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ExportPlatformPreset.entries.filterNot { it == ExportPlatformPreset.CUSTOM }.forEach { preset ->
+                FilterChip(
+                    selected = exportConfig.maxHeight == preset.maxHeight && exportConfig.fps == preset.fps,
+                    onClick = { onApplyPlatformPreset(preset) },
+                    label = { Text(preset.displayNameVi, maxLines = 1) },
+                    shape = NexoShapes.Control,
+                    modifier = Modifier.testTag("export_preset_${preset.name}"),
+                )
+            }
+        }
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -28,7 +28,10 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
@@ -206,6 +209,24 @@ internal fun StudioToolRail(
                     onClick = { onEditOpenTool(ClipTool.FILTER) },
                     modifier = Modifier.testTag("rail_edit_filter"),
                 )
+                NexoRailItem(
+                    icon = Icons.Default.Palette,
+                    label = stringResource(R.string.dubbing_edit_color_grade),
+                    selected = activeClipTool == ClipTool.COLOR_GRADE,
+                    enabled = enabled,
+                    showLabel = showLabels,
+                    onClick = { onEditOpenTool(ClipTool.COLOR_GRADE) },
+                    modifier = Modifier.testTag("rail_edit_color_grade"),
+                )
+                NexoRailItem(
+                    icon = Icons.Default.AutoAwesome,
+                    label = stringResource(R.string.dubbing_edit_effects),
+                    selected = activeClipTool == ClipTool.EFFECTS,
+                    enabled = enabled,
+                    showLabel = showLabels,
+                    onClick = { onEditOpenTool(ClipTool.EFFECTS) },
+                    modifier = Modifier.testTag("rail_edit_effects"),
+                )
             } else {
                 // EDIT Mode — Level 1 (clip selected)
                 NexoRailItem(
@@ -317,6 +338,33 @@ internal fun StudioToolRail(
                     showLabel = showLabels,
                     onClick = { onEditOpenTool(ClipTool.TRANSITION) },
                     modifier = Modifier.testTag("rail_edit_transition"),
+                )
+                NexoRailItem(
+                    icon = Icons.Default.Palette,
+                    label = stringResource(R.string.dubbing_edit_color_grade),
+                    selected = activeClipTool == ClipTool.COLOR_GRADE,
+                    enabled = enabled,
+                    showLabel = showLabels,
+                    onClick = { onEditOpenTool(ClipTool.COLOR_GRADE) },
+                    modifier = Modifier.testTag("rail_edit_color_grade"),
+                )
+                NexoRailItem(
+                    icon = Icons.Default.Layers,
+                    label = stringResource(R.string.dubbing_edit_layer_mask),
+                    selected = activeClipTool == ClipTool.LAYER_MASK,
+                    enabled = enabled,
+                    showLabel = showLabels,
+                    onClick = { onEditOpenTool(ClipTool.LAYER_MASK) },
+                    modifier = Modifier.testTag("rail_edit_layer_mask"),
+                )
+                NexoRailItem(
+                    icon = Icons.Default.AutoAwesome,
+                    label = stringResource(R.string.dubbing_edit_effects),
+                    selected = activeClipTool == ClipTool.EFFECTS,
+                    enabled = enabled,
+                    showLabel = showLabels,
+                    onClick = { onEditOpenTool(ClipTool.EFFECTS) },
+                    modifier = Modifier.testTag("rail_edit_effects"),
                 )
             }
         }

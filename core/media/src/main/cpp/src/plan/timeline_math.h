@@ -8,8 +8,8 @@
 
 namespace nexo::edit {
 
-constexpr double kMinSpeed = 0.25;
-constexpr double kMaxSpeed = 4.0;
+constexpr double kMinSpeed = 0.1;
+constexpr double kMaxSpeed = 10.0;
 constexpr int64_t kMinClipDurationUs = 100'000;  // 100 ms
 constexpr int64_t kMaxTimelineDurationUs = 30LL * 60LL * 1'000'000LL;  // 30 min
 

@@ -107,6 +107,7 @@ data class DubSegment(
     val needsReview: Boolean = false,
     val qualityNote: String? = null,
     val confidence: Float = 1.0f,
+    val wordTimings: List<WordTiming> = emptyList(),
 ) {
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(1L)
 }
@@ -224,6 +225,13 @@ data class DubbingProject(
     val overlays: List<OverlayItem> = emptyList(),
     val musicTracks: List<AudioOverlayTrack> = emptyList(),
     val editRevision: Int = 0,
+    val tracks: List<Track> = emptyList(),
+    val markers: List<TimelineMarker> = emptyList(),
+    val effectClips: List<EffectInstance> = emptyList(),
+    val mainTrackMagnet: Boolean = true,
+    val editSchemaVersion: Int = 2,
+    val coverFrameMs: Long = 0L,
+    val subtitleTextStyle: TextStyleSpec? = null,
 ) {
     fun resolveSourceUri(sourceId: String = MAIN_SOURCE_ID): String? =
         if (sourceId == MAIN_SOURCE_ID || sourceId.isBlank()) {

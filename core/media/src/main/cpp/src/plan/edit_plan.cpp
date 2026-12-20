@@ -268,7 +268,7 @@ ValidationResult validatePlan(const EditPlanSpec& plan, int32_t targetFps) {
             return {Status::InvalidPlan, "Clip requires srcEndUs > srcStartUs >= 0"};
         }
         if (!std::isfinite(clip.speed) || clip.speed < kMinSpeed || clip.speed > kMaxSpeed) {
-            return {Status::InvalidPlan, "Clip speed outside [0.25, 4.0]"};
+            return {Status::InvalidPlan, "Clip speed outside [0.1, 10.0]"};
         }
         if (clip.volume < 0.0 || !std::isfinite(clip.volume)) {
             return {Status::InvalidPlan, "Clip volume must be non-negative and finite"};
@@ -378,6 +378,7 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
             }
             if (auto* flt = c->get("filter"); flt && flt->type == JsonValue::Type::Object) {
                 if (auto* v = flt->get("preset")) spec.filter.preset = v->asString("NONE");
+                if (auto* v = flt->get("intensity")) spec.filter.intensity = v->asDouble(1.0);
                 if (auto* v = flt->get("brightness")) spec.filter.brightness = v->asDouble(0.0);
                 if (auto* v = flt->get("contrast")) spec.filter.contrast = v->asDouble(1.0);
                 if (auto* v = flt->get("saturation")) spec.filter.saturation = v->asDouble(1.0);
@@ -385,6 +386,56 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
             if (auto* tr = c->get("transitionIn"); tr && tr->type == JsonValue::Type::Object) {
                 if (auto* v = tr->get("kind")) spec.transitionIn.kind = v->asString("NONE");
                 if (auto* v = tr->get("durationUs")) spec.transitionIn.durationUs = v->asInt64(0);
+            }
+            if (auto* v = c->get("reversed")) spec.reversed = v->asBool(false);
+            if (auto* v = c->get("smoothSlowMo")) spec.smoothSlowMo = v->asBool(false);
+            if (auto* v = c->get("blendMode")) spec.blendMode = v->asString("NORMAL");
+            if (auto* v = c->get("opacity")) spec.opacity = v->asDouble(1.0);
+            if (auto* sc = c->get("speedCurve"); sc && sc->type == JsonValue::Type::Object) {
+                if (auto* v = sc->get("preset")) spec.speedCurve.preset = v->asString("CUSTOM");
+                if (auto* v = sc->get("smoothSlowMo")) spec.speedCurve.smoothSlowMo = v->asBool(false);
+                if (auto* arr = sc->get("bakedSpeeds"); arr && arr->type == JsonValue::Type::Array) {
+                    for (const auto& s : arr->arrVal) {
+                        if (s && s->type == JsonValue::Type::Number) {
+                            spec.speedCurve.bakedSpeeds.push_back(std::clamp(s->asDouble(1.0), 0.1, 10.0));
+                        }
+                    }
+                }
+            }
+            if (auto* m = c->get("mask"); m && m->type == JsonValue::Type::Object) {
+                if (auto* v = m->get("shape")) spec.mask.shape = v->asString("NONE");
+                if (auto* v = m->get("centerX")) spec.mask.centerX = v->asDouble(0.5);
+                if (auto* v = m->get("centerY")) spec.mask.centerY = v->asDouble(0.5);
+                if (auto* v = m->get("width")) spec.mask.width = v->asDouble(0.6);
+                if (auto* v = m->get("height")) spec.mask.height = v->asDouble(0.6);
+                if (auto* v = m->get("cornerRadius")) spec.mask.cornerRadius = v->asDouble(0.08);
+                if (auto* v = m->get("rotationDeg")) spec.mask.rotationDeg = v->asDouble(0.0);
+                if (auto* v = m->get("feather")) spec.mask.feather = v->asDouble(0.05);
+                if (auto* v = m->get("invert")) spec.mask.invert = v->asBool(false);
+            }
+            if (auto* ck = c->get("chromaKey"); ck && ck->type == JsonValue::Type::Object) {
+                if (auto* v = ck->get("enabled")) spec.chromaKey.enabled = v->asBool(false);
+                if (auto* v = ck->get("keyColorArgb")) {
+                    spec.chromaKey.keyColorArgb = static_cast<uint32_t>(v->asInt64(0xFF00FF00LL) & 0xFFFFFFFFLL);
+                }
+                if (auto* v = ck->get("strength")) spec.chromaKey.strength = v->asDouble(0.35);
+                if (auto* v = ck->get("shadow")) spec.chromaKey.shadow = v->asDouble(0.15);
+                if (auto* v = ck->get("edgeSpill")) spec.chromaKey.edgeSpill = v->asDouble(0.2);
+            }
+            if (auto* adj = c->get("adjustments"); adj && adj->type == JsonValue::Type::Object) {
+                if (auto* v = adj->get("exposure")) spec.adjustments.exposure = v->asDouble(0.0);
+                if (auto* v = adj->get("brightness")) spec.adjustments.brightness = v->asDouble(0.0);
+                if (auto* v = adj->get("contrast")) spec.adjustments.contrast = v->asDouble(0.0);
+                if (auto* v = adj->get("saturation")) spec.adjustments.saturation = v->asDouble(0.0);
+                if (auto* v = adj->get("temperature")) spec.adjustments.temperature = v->asDouble(0.0);
+                if (auto* v = adj->get("tint")) spec.adjustments.tint = v->asDouble(0.0);
+                if (auto* v = adj->get("vignette")) spec.adjustments.vignette = v->asDouble(0.0);
+                if (auto* v = adj->get("fade")) spec.adjustments.fade = v->asDouble(0.0);
+                if (auto* v = adj->get("sharpen")) spec.adjustments.sharpen = v->asDouble(0.0);
+                if (auto* v = adj->get("grain")) spec.adjustments.grain = v->asDouble(0.0);
+                if (auto* v = adj->get("lutPath")) spec.adjustments.lutPath = v->asString();
+                if (auto* v = adj->get("lutSize")) spec.adjustments.lutSize = v->asInt32(0);
+                if (auto* v = adj->get("lutIntensity")) spec.adjustments.lutIntensity = v->asDouble(1.0);
             }
             out.clips.push_back(std::move(spec));
         }
@@ -409,7 +460,22 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
             if (auto* v = ov->get("scale")) spec.scale = v->asDouble(1.0);
             if (auto* v = ov->get("rotationDeg")) spec.rotationDeg = v->asDouble(0.0);
             if (auto* v = ov->get("opacity")) spec.opacity = v->asDouble(1.0);
+            if (auto* v = ov->get("blendMode")) spec.blendMode = v->asString("NORMAL");
             out.overlays.push_back(std::move(spec));
+        }
+    }
+
+    if (auto* effects = root->get("effects"); effects && effects->type == JsonValue::Type::Array) {
+        for (const auto& ef : effects->arrVal) {
+            if (!ef || ef->type != JsonValue::Type::Object) continue;
+            EffectSpec spec;
+            if (auto* v = ef->get("id")) spec.id = v->asString();
+            if (auto* v = ef->get("effectId")) spec.effectId = v->asString();
+            if (auto* v = ef->get("timelineStartUs")) spec.timelineStartUs = v->asInt64(0);
+            if (auto* v = ef->get("timelineEndUs")) spec.timelineEndUs = v->asInt64(0);
+            if (auto* v = ef->get("intensity")) spec.intensity = v->asDouble(0.7);
+            if (auto* v = ef->get("speed")) spec.speed = v->asDouble(1.0);
+            out.effects.push_back(std::move(spec));
         }
     }
 
