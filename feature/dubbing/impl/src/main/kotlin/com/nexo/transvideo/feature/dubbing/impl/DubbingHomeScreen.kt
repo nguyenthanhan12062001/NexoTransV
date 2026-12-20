@@ -76,6 +76,7 @@ import com.nexo.transvideo.feature.dubbing.impl.home.ProjectCard
 fun DubbingHomeScreen(
     viewModel: DubbingHomeViewModel,
     onOpenStudio: (String) -> Unit,
+    onOpenEditor: (String) -> Unit = onOpenStudio,
     onManageModels: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenWorkflowSetup: () -> Unit = {},
@@ -150,26 +151,28 @@ fun DubbingHomeScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
     ) { innerPadding ->
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            // Left control rail (300dp fixed, scrollable on short screens)
-            Column(
+        val needsBattery = !isIgnoringBattery
+        val needsNotif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPerm
+        val onEnablePermissions = {
+            if (needsNotif) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else if (needsBattery) {
+                BackgroundPermissionUtils.openBatteryOptimizationSettings(context)
+            }
+        }
+
+        val brandHeader: @Composable (showSettings: Boolean) -> Unit = { showSettings ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
-                    .width(296.dp)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp),
             ) {
-                // Brand mark
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(bottom = 2.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
                     NexoBrandLogoBadge(
                         size = 38.dp,
@@ -186,6 +189,8 @@ fun DubbingHomeScreen(
                                 fontWeight = FontWeight.Bold,
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = stringResource(R.string.dubbing_home_tagline),
@@ -199,42 +204,110 @@ fun DubbingHomeScreen(
                         )
                     }
                 }
-
-                // Primary CTA: New Project
-                NexoGradientButton(
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                        )
-                    },
-                    loading = state.isImporting,
-                    enabled = !state.isImporting,
-                    shape = NexoShapes.PrimaryCta,
-                    minHeight = 68.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("create_project_button"),
-                ) {
-                    if (!state.isImporting) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(R.string.dubbing_home_create_cd),
-                            modifier = Modifier.size(22.dp),
-                        )
+                if (showSettings) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("home_settings_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = stringResource(R.string.dubbing_home_settings_cd),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
-                    Text(
-                        text = stringResource(
-                            if (state.isImporting) R.string.dubbing_home_importing else R.string.dubbing_home_create
-                        ),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        maxLines = 1,
+                }
+            }
+        }
+
+        val actionButtons: @Composable (compactPortrait: Boolean) -> Unit = { compactPortrait ->
+            NexoGradientButton(
+                onClick = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                    )
+                },
+                loading = state.isImporting,
+                enabled = !state.isImporting,
+                shape = NexoShapes.PrimaryCta,
+                minHeight = if (compactPortrait) 56.dp else 68.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("create_project_button"),
+            ) {
+                if (!state.isImporting) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.dubbing_home_create_cd),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
+                Text(
+                    text = stringResource(
+                        if (state.isImporting) R.string.dubbing_home_importing else R.string.dubbing_home_create
+                    ),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 1,
+                )
+            }
 
-                // Secondary: Import from Files / SAF
+            if (compactPortrait) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    NexoTonalButton(
+                        onClick = { safDocumentLauncher.launch(arrayOf("video/*")) },
+                        enabled = !state.isImporting,
+                        shape = NexoShapes.Card,
+                        minHeight = 48.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("import_saf_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dubbing_home_import_folder),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    NexoTonalButton(
+                        onClick = onOpenWorkflowSetup,
+                        shape = NexoShapes.Card,
+                        minHeight = 48.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_workflow_setup_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.dubbing_home_workflow_setup),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else {
                 NexoTonalButton(
                     onClick = { safDocumentLauncher.launch(arrayOf("video/*")) },
                     enabled = !state.isImporting,
@@ -254,7 +327,6 @@ fun DubbingHomeScreen(
                     )
                 }
 
-                // Workflow Setup shortcut
                 NexoTonalButton(
                     onClick = onOpenWorkflowSetup,
                     shape = NexoShapes.Card,
@@ -278,19 +350,85 @@ fun DubbingHomeScreen(
                     )
                 }
             }
+        }
 
-            // Right projects column
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+        val projectsGrid: @Composable (Modifier) -> Unit = { gridModifier ->
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 160.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 12.dp),
+                modifier = gridModifier,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                if (state.projects.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        NexoCard(
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Movie,
+                                    contentDescription = stringResource(R.string.dubbing_home_empty_cd),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(36.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.dubbing_home_empty_title),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.dubbing_home_empty_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(state.projects, key = { it.id }) { project ->
+                        ProjectCard(
+                            project = project,
+                            onOpen = { onOpenStudio(project.id) },
+                            onOpenEditor = { onOpenEditor(project.id) },
+                            onDelete = { viewModel.onEvent(DubbingHomeUiEvent.DeleteProject(project.id)) },
+                        )
+                    }
+                }
+
+                if (needsBattery || needsNotif) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Spacer(Modifier.height(2.dp))
+                        PermissionCard(
+                            needsBattery = needsBattery,
+                            needsNotification = needsNotif,
+                            onEnableClick = onEnablePermissions,
+                        )
+                    }
+                }
+            }
+        }
+
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            val isPortraitOrNarrow = maxWidth < 600.dp || maxHeight > maxWidth
+            if (isPortraitOrNarrow) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    brandHeader(true)
+                    actionButtons(true)
                     Text(
                         text = stringResource(R.string.dubbing_home_recent_header),
                         style = MaterialTheme.typography.titleLarge.copy(
@@ -298,91 +436,66 @@ fun DubbingHomeScreen(
                             fontWeight = FontWeight.Bold,
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
-                        IconButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier.testTag("home_settings_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = stringResource(R.string.dubbing_home_settings_cd),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+                    projectsGrid(Modifier.weight(1f).fillMaxWidth())
                 }
-
-                val needsBattery = !isIgnoringBattery
-                val needsNotif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPerm
-                val onEnablePermissions = {
-                    if (needsNotif) {
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else if (needsBattery) {
-                        BackgroundPermissionUtils.openBatteryOptimizationSettings(context)
-                    }
-                }
-
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 190.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp),
-                    modifier = Modifier.weight(1f),
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    if (state.projects.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            NexoCard(
-                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                    Column(
+                        modifier = Modifier
+                            .width(296.dp)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        brandHeader(false)
+                        actionButtons(false)
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.dubbing_home_recent_header),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                IconButton(
+                                    onClick = onOpenSettings,
+                                    modifier = Modifier.testTag("home_settings_button"),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Movie,
-                                        contentDescription = stringResource(R.string.dubbing_home_empty_cd),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(36.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.dubbing_home_empty_title),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.dubbing_home_empty_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = stringResource(R.string.dubbing_home_settings_cd),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
                         }
-                    } else {
-                        items(state.projects, key = { it.id }) { project ->
-                            ProjectCard(
-                                project = project,
-                                onOpen = { onOpenStudio(project.id) },
-                                onDelete = { viewModel.onEvent(DubbingHomeUiEvent.DeleteProject(project.id)) },
-                            )
-                        }
-                    }
 
-                    if (needsBattery || needsNotif) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Spacer(Modifier.height(2.dp))
-                            PermissionCard(
-                                needsBattery = needsBattery,
-                                needsNotification = needsNotif,
-                                onEnableClick = onEnablePermissions,
-                            )
-                        }
+                        projectsGrid(Modifier.weight(1f))
                     }
                 }
             }

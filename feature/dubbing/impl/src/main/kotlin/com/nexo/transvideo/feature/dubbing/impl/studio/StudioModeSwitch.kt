@@ -116,8 +116,8 @@ private fun ModeHalfButton(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 8.5.sp,
-                    lineHeight = 9.5.sp,
+                    fontSize = 10.5.sp,
+                    lineHeight = 12.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 ),
                 color = fg,

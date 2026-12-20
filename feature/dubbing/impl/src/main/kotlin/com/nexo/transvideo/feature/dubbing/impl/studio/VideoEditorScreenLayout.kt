@@ -1,0 +1,290 @@
+package com.nexo.transvideo.feature.dubbing.impl.studio
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.media3.exoplayer.ExoPlayer
+import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.VideoClip
+import com.nexo.transvideo.feature.dubbing.impl.ClipTool
+import com.nexo.transvideo.feature.dubbing.impl.DockedProcessingBanner
+import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioUiEvent
+import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioUiState
+import com.nexo.transvideo.feature.dubbing.impl.R
+import com.nexo.transvideo.feature.dubbing.impl.StudioMode
+import com.nexo.transvideo.feature.dubbing.impl.studio.timeline.MultiTrackTimeline
+
+/**
+ * Dedicated CapCut-style Video Editor layout (works seamlessly in both Portrait and Landscape).
+ *
+ * Keeps the [VideoPreviewPane] large and unobstructed at all times:
+ * - No left vertical rail or 292dp right wall.
+ * - Tool parameter panels dock as a full-width bottom drawer above the scrollable bottom toolbar.
+ * - Preserves full access to Dubbing workflow sheets (`Lồng tiếng`, `Phụ đề`, `Giọng`, `Âm & AI`).
+ */
+@Composable
+internal fun VideoEditorScreenLayout(
+    state: DubbingStudioUiState,
+    project: DubbingProject,
+    exoPlayer: ExoPlayer?,
+    activeClipForPreview: VideoClip?,
+    isPlayingDubbedOutput: Boolean,
+    sourceAspect: Float,
+    totalDurationMs: Long,
+    effectiveShowSubtitles: Boolean,
+    showSubtitleActionStrip: Boolean,
+    defaultTextLabel: String,
+    onBack: () -> Unit,
+    onOpenWorkflowSetup: () -> Unit,
+    onOpenAddClipPicker: () -> Unit,
+    onOpenMusicPicker: () -> Unit,
+    onOpenLutPicker: () -> Unit,
+    onOpenSrtPicker: () -> Unit,
+    onRequestThumbnail: (Long) -> Unit,
+    onRequestSourceThumbnail: (String, Long) -> Unit,
+    onLaunchWithNotificationPrompt: (DubbingStudioUiEvent) -> Unit,
+    onToggleOrientation: () -> Unit,
+    onEvent: (DubbingStudioUiEvent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isPortrait = maxHeight > maxWidth
+        val laneHeight = if (isPortrait) 40.dp else 36.dp
+        val maxTimelineHeight = if (isPortrait) {
+            (maxHeight * 0.28f).coerceIn(148.dp, 240.dp)
+        } else {
+            (maxHeight * 0.42f).coerceIn(148.dp, 220.dp)
+        }
+        val maxDrawerHeight = if (isPortrait) {
+            (maxHeight * 0.34f).coerceIn(210.dp, 290.dp)
+        } else {
+            (maxHeight * 0.44f).coerceIn(155.dp, 220.dp)
+        }
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            StudioTopBar(
+                project = project,
+                isBusy = state.progress != null,
+                studioMode = StudioMode.EDIT,
+                clipCount = state.displayVideoClips.size,
+                showReexportBanner = state.needsReexportBanner &&
+                    state.progress == null &&
+                    state.quotaNotice == null &&
+                    state.completionSummary == null,
+                compactHeader = isPortrait,
+                onBack = onBack,
+                onAnalyze = { onLaunchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase1Analyze) },
+                onContinueFromSubtitles = {
+                    onLaunchWithNotificationPrompt(DubbingStudioUiEvent.ContinueFromSubtitles)
+                },
+                onDubAndExport = {
+                    onLaunchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport)
+                },
+                onExportEditedVideo = { onEvent(DubbingStudioUiEvent.ExportEditedVideo) },
+                onReexportBannerAction = { onEvent(DubbingStudioUiEvent.ExportEditedVideo) },
+                onDismissReexportBanner = { onEvent(DubbingStudioUiEvent.DismissReexportBanner) },
+                onSaveGallery = { onEvent(DubbingStudioUiEvent.ExportToGallery) },
+                onShareVideo = { onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
+                onShareSrt = { onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
+                onOpenWorkflowSetup = onOpenWorkflowSetup,
+            )
+
+            // Dominant, full-width Video Preview
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isPortrait) 4.dp else 10.dp, vertical = 4.dp),
+            ) {
+                VideoPreviewPane(
+                    project = project,
+                    exoPlayer = exoPlayer,
+                    previewMode = state.previewMode,
+                    hasSynthesizedClips = state.hasSynthesizedClips,
+                    liveDubOverlayEnabled = state.liveDubOverlayEnabled,
+                    subtitleText = state.subtitleAtPlayhead?.translatedText,
+                    onToggleAudioMode = { onEvent(DubbingStudioUiEvent.TogglePreviewAudioMode) },
+                    onToggleLiveOverlay = { onEvent(DubbingStudioUiEvent.ToggleLiveDubOverlay) },
+                    canvas = project.canvas,
+                    activeClip = if (isPlayingDubbedOutput) null else activeClipForPreview,
+                    isCropActive = state.activeClipTool == ClipTool.CROP && state.selectedClip != null,
+                    onPreviewCrop = { rect ->
+                        state.selectedClipId?.let { id ->
+                            onEvent(DubbingStudioUiEvent.PreviewClipCrop(id, rect))
+                        }
+                    },
+                    onCommitCrop = { onEvent(DubbingStudioUiEvent.CommitClipPropertyEdit) },
+                    playheadMs = state.playheadMs,
+                    overlays = project.overlays,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            state.progress?.let { progress ->
+                if (state.isProgressMinimized) {
+                    DockedProcessingBanner(
+                        progress = progress,
+                        onExpand = { onEvent(DubbingStudioUiEvent.ToggleProgressMinimized) },
+                        onCancel = { onEvent(DubbingStudioUiEvent.CancelPipeline) },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            TransportBar(
+                playheadMs = state.playheadMs,
+                durationMs = totalDurationMs,
+                isPlaying = state.isPlaying,
+                showUndoRedo = true,
+                canUndo = state.canUndo,
+                canRedo = state.canRedo,
+                onUndo = { onEvent(DubbingStudioUiEvent.UndoEdit) },
+                onRedo = { onEvent(DubbingStudioUiEvent.RedoEdit) },
+                onTogglePlayPause = { onEvent(DubbingStudioUiEvent.TogglePlayPause) },
+                onSeekRelative = { onEvent(DubbingStudioUiEvent.SeekRelative(it)) },
+                onZoomChange = { onEvent(DubbingStudioUiEvent.ChangeZoom(it)) },
+                onToggleOrientation = onToggleOrientation,
+            )
+
+            if (showSubtitleActionStrip) {
+                SubtitlePauseActionStrip(
+                    hasOriginal = project.segments.isNotEmpty(),
+                    hasImported = project.importedSegments.isNotEmpty(),
+                    isBusy = state.progress != null,
+                    onExportSourceSrt = { onEvent(DubbingStudioUiEvent.ExportSourceSrtToDevice) },
+                    onImportSrt = onOpenSrtPicker,
+                    onContinue = { onLaunchWithNotificationPrompt(DubbingStudioUiEvent.ContinueFromSubtitles) },
+                )
+            }
+
+            val activeTool = state.activeClipTool
+            if (activeTool != null) {
+                ClipToolPanel(
+                    tool = activeTool,
+                    selectedClip = state.selectedClip,
+                    sourceAspect = sourceAspect,
+                    canvas = project.canvas,
+                    enabled = state.progress == null,
+                    isBottomSheet = true,
+                    maxDrawerHeight = maxDrawerHeight,
+                    onClose = { onEvent(DubbingStudioUiEvent.OpenClipTool(null)) },
+                    onPreviewSpeed = { id, spd -> onEvent(DubbingStudioUiEvent.PreviewClipSpeed(id, spd)) },
+                    onSetSpeed = { id, spd -> onEvent(DubbingStudioUiEvent.SetClipSpeed(id, spd)) },
+                    onPreviewVolume = { id, vol -> onEvent(DubbingStudioUiEvent.PreviewClipVolume(id, vol)) },
+                    onPreviewFades = { id, fi, fo -> onEvent(DubbingStudioUiEvent.PreviewClipFades(id, fi, fo)) },
+                    onSetCrop = { id, rect -> onEvent(DubbingStudioUiEvent.SetClipCrop(id, rect)) },
+                    onCommitPropertyEdit = { onEvent(DubbingStudioUiEvent.CommitClipPropertyEdit) },
+                    onSetCanvas = { onEvent(DubbingStudioUiEvent.SetCanvasSpec(it)) },
+                    fallbackClip = state.displayVideoClips.firstOrNull(),
+                    overlays = project.overlays,
+                    selectedOverlayId = state.selectedOverlayId,
+                    musicTracks = project.musicTracks,
+                    selectedMusicTrackId = state.selectedMusicTrackId,
+                    totalDurationMs = totalDurationMs,
+                    onSelectOverlay = { onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
+                    onAddTextOverlay = { onEvent(DubbingStudioUiEvent.AddTextOverlay(text = defaultTextLabel)) },
+                    onUpdateOverlay = { onEvent(DubbingStudioUiEvent.UpdateOverlay(it)) },
+                    onDeleteOverlay = { onEvent(DubbingStudioUiEvent.DeleteOverlay(it)) },
+                    onSelectMusicTrack = { onEvent(DubbingStudioUiEvent.SelectMusicTrack(it)) },
+                    onAddMusicClick = onOpenMusicPicker,
+                    onUpdateMusicTrack = { onEvent(DubbingStudioUiEvent.UpdateMusicTrack(it)) },
+                    onDeleteMusicTrack = { onEvent(DubbingStudioUiEvent.DeleteMusicTrack(it)) },
+                    onPreviewFilter = { id, filter -> onEvent(DubbingStudioUiEvent.PreviewClipFilter(id, filter)) },
+                    onSetFilter = { id, filter -> onEvent(DubbingStudioUiEvent.SetClipFilter(id, filter)) },
+                    onSetTransition = { id, tr -> onEvent(DubbingStudioUiEvent.SetClipTransition(id, tr)) },
+                    onApplyTransitionToAll = { onEvent(DubbingStudioUiEvent.ApplyTransitionToAll(it)) },
+                    onAddSticker = { onEvent(DubbingStudioUiEvent.AddStickerOverlay(it)) },
+                    effects = project.effectClips,
+                    markers = project.markers,
+                    mainTrackMagnet = project.mainTrackMagnet,
+                    playheadMs = state.playheadMs,
+                    onSetSpeedCurve = { id, curve -> onEvent(DubbingStudioUiEvent.SetClipSpeedCurve(id, curve)) },
+                    onSetReversed = { id, rev -> onEvent(DubbingStudioUiEvent.SetClipReversed(id, rev)) },
+                    onSetSmoothSlowMo = { id, smooth -> onEvent(DubbingStudioUiEvent.SetClipSmoothSlowMo(id, smooth)) },
+                    onSetBlendOpacity = { id, mode, op -> onEvent(DubbingStudioUiEvent.SetClipBlendOpacity(id, mode, op)) },
+                    onSetMask = { id, mask -> onEvent(DubbingStudioUiEvent.SetClipMask(id, mask)) },
+                    onSetChromaKey = { id, ck -> onEvent(DubbingStudioUiEvent.SetClipChromaKey(id, ck)) },
+                    onSetColorAdjustments = { id, adj -> onEvent(DubbingStudioUiEvent.SetClipColorAdjustments(id, adj)) },
+                    onImportLutClick = onOpenLutPicker,
+                    onAddEffect = { fxId, intensity -> onEvent(DubbingStudioUiEvent.AddEffectClip(fxId, intensity)) },
+                    onDeleteEffect = { onEvent(DubbingStudioUiEvent.DeleteEffectClip(it)) },
+                    onAddMarkerAtPlayhead = { onEvent(DubbingStudioUiEvent.AddMarkerAtPlayhead) },
+                    onDeleteMarker = { onEvent(DubbingStudioUiEvent.DeleteMarker(it)) },
+                    onToggleMainTrackMagnet = { onEvent(DubbingStudioUiEvent.ToggleMainTrackMagnet(it)) },
+                    onSplitAllAtPlayhead = { onEvent(DubbingStudioUiEvent.SplitAllOverlaysAtPlayhead) },
+                    onToggleKeyframeAtPlayhead = { onEvent(DubbingStudioUiEvent.ToggleOverlayKeyframeAtPlayhead(it)) },
+                )
+            } else {
+                MultiTrackTimeline(
+                    durationMs = totalDurationMs,
+                    playheadMs = state.playheadMs,
+                    pxPerSec = state.pxPerSec,
+                    waveform = state.waveform,
+                    segments = project.segments,
+                    importedSegments = project.importedSegments,
+                    showImportedSubtitleLane = project.importedSegments.isNotEmpty(),
+                    selectedSegmentId = state.selectedSegmentId,
+                    thumbnails = state.thumbnails,
+                    showSubtitleLane = effectiveShowSubtitles,
+                    laneHeight = laneHeight,
+                    maxViewportHeight = maxTimelineHeight,
+                    onRequestThumbnail = onRequestThumbnail,
+                    onScrubTo = { onEvent(DubbingStudioUiEvent.ScrubTo(it)) },
+                    onSelectSegment = { onEvent(DubbingStudioUiEvent.SelectSegment(it.id, true)) },
+                    onZoomChange = { onEvent(DubbingStudioUiEvent.ChangeZoom(it)) },
+                    onClearSubtitleLane = { onEvent(DubbingStudioUiEvent.ClearSubtitleLane(it)) },
+                    selectedSegmentIds = state.selectedSegmentIdsForRetranslate,
+                    onLongPressSegment = { onEvent(DubbingStudioUiEvent.ToggleSegmentMultiSelect(it.id)) },
+                    videoClips = state.displayVideoClips,
+                    selectedClipId = state.selectedClipId,
+                    isEditMode = true,
+                    isReorderMode = state.isReorderMode,
+                    sourceThumbnails = state.sourceThumbnails,
+                    onRequestSourceThumbnail = onRequestSourceThumbnail,
+                    onSelectClip = { onEvent(DubbingStudioUiEvent.SelectClip(it)) },
+                    onEnterReorderMode = { onEvent(DubbingStudioUiEvent.EnterReorderMode) },
+                    onExitReorderMode = { onEvent(DubbingStudioUiEvent.ExitReorderMode) },
+                    onMoveClip = { fromIdx, toIdx -> onEvent(DubbingStudioUiEvent.MoveClip(fromIdx, toIdx)) },
+                    onPreviewTrimStart = { id, ms -> onEvent(DubbingStudioUiEvent.PreviewTrimClipStart(id, ms)) },
+                    onPreviewTrimEnd = { id, ms -> onEvent(DubbingStudioUiEvent.PreviewTrimClipEnd(id, ms)) },
+                    onCommitTrim = { onEvent(DubbingStudioUiEvent.CommitTrim) },
+                    onAddClipClick = onOpenAddClipPicker,
+                    overlays = project.overlays,
+                    selectedOverlayId = state.selectedOverlayId,
+                    musicTracks = project.musicTracks,
+                    selectedMusicTrackId = state.selectedMusicTrackId,
+                    onSelectOverlay = { onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
+                    onSelectMusicTrack = { onEvent(DubbingStudioUiEvent.SelectMusicTrack(it)) },
+                )
+            }
+
+            CapCutBottomToolbar(
+                studioMode = StudioMode.EDIT,
+                enabled = state.progress == null,
+                activeSheet = state.activeSheet,
+                hasSelectedClip = state.selectedClipId != null,
+                canSplitClip = state.canSplitAtPlayhead,
+                canDeleteClip = state.displayVideoClips.size > 1,
+                activeClipTool = state.activeClipTool,
+                isClipFrozen = state.selectedClip?.freezeFrame == true,
+                onSelectMode = { onEvent(DubbingStudioUiEvent.SetStudioMode(it)) },
+                onOpenSheet = { onEvent(DubbingStudioUiEvent.OpenSheetTab(it)) },
+                onEditBackLevel = { onEvent(DubbingStudioUiEvent.ClearClipSelection) },
+                onEditAddClip = onOpenAddClipPicker,
+                onEditSplitClip = { onEvent(DubbingStudioUiEvent.SplitClipAtPlayhead) },
+                onEditDeleteClip = { onEvent(DubbingStudioUiEvent.DeleteSelectedClip) },
+                onEditDuplicateClip = { onEvent(DubbingStudioUiEvent.DuplicateSelectedClip) },
+                onEditOpenTool = { onEvent(DubbingStudioUiEvent.OpenClipTool(it)) },
+                onEditRotateClip = { onEvent(DubbingStudioUiEvent.RotateSelectedClip) },
+                onEditFlipClip = { onEvent(DubbingStudioUiEvent.ToggleFlipSelectedClipH) },
+                onEditToggleFreeze = { onEvent(DubbingStudioUiEvent.ToggleFreezeSelectedClip) },
+            )
+        }
+    }
+}

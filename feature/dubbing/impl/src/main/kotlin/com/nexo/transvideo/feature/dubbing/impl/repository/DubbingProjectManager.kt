@@ -476,9 +476,15 @@ internal class DubbingProjectManager(
                 ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
             val workDir = storage.projectDir(projectId).apply { mkdirs() }
             val outputMp4 = File(workDir, "NexoTransV_${proj.id}.mp4")
+            // Preserve the dubbed mix track when present so exporting never strips dubbed audio.
+            val dubbedMixWav = listOf(
+                File(workDir, "dubbed_mix.wav"),
+                File(workDir, "audio/dubbed_mix.wav"),
+            ).firstOrNull { it.isFile && it.length() > 44L }
             val rawPlan = EditPlanBuilder.build(
                 project = proj,
                 outputMp4Path = outputMp4.absolutePath,
+                audioWavOverridePath = dubbedMixWav?.absolutePath,
             )
             val plan = OverlayBitmapRasterizer.materializePlanOverlays(
                 plan = rawPlan,

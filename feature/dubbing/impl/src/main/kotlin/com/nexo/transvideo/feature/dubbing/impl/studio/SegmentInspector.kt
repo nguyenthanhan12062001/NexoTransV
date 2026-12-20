@@ -123,12 +123,17 @@ internal fun SegmentInspector(
     onSelectAllForRetranslate: () -> Unit = {},
     onClearMultiSelect: () -> Unit = {},
     onRequestRetranslateSelected: () -> Unit = {},
+    fillWidth: Boolean = false,
 ) {
     NexoCard(
         contentPadding = PaddingValues(10.dp),
-        modifier = modifier
-            .width(292.dp)
-            .fillMaxHeight(),
+        modifier = if (fillWidth) {
+            modifier.fillMaxWidth()
+        } else {
+            modifier
+                .width(292.dp)
+                .fillMaxHeight()
+        },
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().fillMaxHeight(),

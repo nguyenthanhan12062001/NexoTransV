@@ -963,6 +963,76 @@ class DefaultDubbingRepositoryBackgroundTest {
         backgroundScope.cancel()
     }
 
+    @Test
+    fun `exportEditedVideoOnly preserves existing dubbed_mix wav as audioWavOverridePath`() = runBlocking {
+        val notifier = RecordingLifecycleNotifier()
+        val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val projectsDir = tempFolder.newFolder("projects_audio_preserve")
+        var capturedOverridePath: String? = null
+        val fakeEditGateway = object : com.nexo.transvideo.core.media.edit.VideoEditGateway {
+            override suspend fun renderAudio(
+                plan: com.nexo.transvideo.core.media.edit.EditPlan,
+                onProgress: (Float, String) -> Unit,
+            ) = Result.failure<com.nexo.transvideo.core.media.edit.TimelineAudioResult>(UnsupportedOperationException())
+
+            override suspend fun renderVideo(
+                plan: com.nexo.transvideo.core.media.edit.EditPlan,
+                onProgress: (Float, String) -> Unit,
+            ): Result<com.nexo.transvideo.core.media.edit.TimelineVideoResult> {
+                capturedOverridePath = plan.video.audioWavOverridePath
+                return Result.success(
+                    com.nexo.transvideo.core.media.edit.TimelineVideoResult(
+                        outputMp4Path = plan.video.outputMp4Path,
+                        durationMs = 10_000L,
+                        backendLabel = "FakeEdit",
+                    )
+                )
+            }
+
+            override suspend fun mixDub(
+                plan: com.nexo.transvideo.core.media.edit.EditPlan,
+                outputWavPath: String,
+                onProgress: (Float, String) -> Unit,
+            ) = Result.failure<com.nexo.transvideo.core.media.edit.TimelineAudioResult>(UnsupportedOperationException())
+
+            override suspend fun extractThumbStrip(
+                sourceId: String,
+                uriString: String,
+                timesUs: LongArray,
+                maxWidthPx: Int,
+                outDir: String,
+            ) = Result.failure<com.nexo.transvideo.core.media.edit.ThumbStripResult>(UnsupportedOperationException())
+
+            override fun cancel() = Unit
+        }
+        val repo = createRepo(
+            notifier = notifier,
+            backgroundScope = backgroundScope,
+            projectsRoot = projectsDir,
+            videoEditGateway = fakeEditGateway,
+        )
+        val created = repo.createProjectFromVideo(
+            videoUriString = "content://media/video/dubbed_preserve",
+            title = "Dubbed_Preserve",
+            sourceLanguage = SourceLanguage.CHINESE,
+        ).getOrThrow()
+
+        // Simulate completed Phase 2 dubbing mix file (> 44-byte WAV header).
+        val dubbedMix = java.io.File(JsonProjectStorage(projectsDir).projectDir(created.id), "dubbed_mix.wav")
+        dubbedMix.parentFile?.mkdirs()
+        dubbedMix.writeBytes(ByteArray(256))
+
+        repo.exportEditedVideoOnly(created.id).getOrThrow()
+        assertEquals(dubbedMix.absolutePath, capturedOverridePath)
+
+        // When dubbed_mix.wav is absent (unedited / cleared), override stays null.
+        dubbedMix.delete()
+        capturedOverridePath = "sentinel"
+        repo.exportEditedVideoOnly(created.id).getOrThrow()
+        assertEquals(null, capturedOverridePath)
+        backgroundScope.cancel()
+    }
+
     private fun createRepo(
         notifier: RecordingLifecycleNotifier,
         backgroundScope: CoroutineScope,
@@ -980,6 +1050,7 @@ class DefaultDubbingRepositoryBackgroundTest {
         onResolveTtsModels: ((TtsEngineKind, String?) -> TtsModelPaths)? = null,
         onMixPlacements: ((List<AudioTimelinePlacement>) -> Unit)? = null,
         videoDurationMs: Long = 10_000L,
+        videoEditGateway: com.nexo.transvideo.core.media.edit.VideoEditGateway? = null,
     ): DefaultDubbingRepository {
         val storage = JsonProjectStorage(projectsRoot)
         val dispatchers = object : DispatcherProvider {
@@ -1107,6 +1178,7 @@ class DefaultDubbingRepositoryBackgroundTest {
             dispatchers = dispatchers,
             pipelineNotifier = notifier,
             backgroundScope = backgroundScope,
+            videoEditGateway = videoEditGateway,
         )
     }
 

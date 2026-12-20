@@ -141,53 +141,6 @@ internal fun BoxScope.StudioFloatingOverlaysAndDialogs(
         }
     }
 
-    // Floating Video Edited / Needs Re-export Banner below top bar
-    if (state.needsReexportBanner &&
-        state.progress == null &&
-        state.quotaNotice == null &&
-        state.completionSummary == null
-    ) {
-        Surface(
-            shape = NexoShapes.Control,
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            shadowElevation = 3.dp,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 52.dp, start = bannerStartPadding, end = 12.dp)
-                .testTag("edit_changed_banner"),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.dubbing_edit_banner_changed_msg),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                NexoTonalButton(
-                    onClick = {
-                        if (project.segments.isNotEmpty()) {
-                            onLaunchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport)
-                        } else {
-                            onEvent(DubbingStudioUiEvent.ExportEditedVideo)
-                        }
-                    },
-                    shape = NexoShapes.Control,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.testTag("edit_changed_banner_cta"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.dubbing_edit_banner_reexport),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-
     // Full Processing Overlay when active and not minimized
     state.progress?.let { progress ->
         if (!state.isProgressMinimized) {

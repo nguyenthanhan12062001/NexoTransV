@@ -7,18 +7,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -108,81 +111,128 @@ fun WorkflowSetupScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.displayCutout)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("workflow_setup_screen"),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
     ) { innerPadding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Top bar + 1-tap Presets bar
-            NexoCard(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier = Modifier.fillMaxWidth(),
+            val isPortrait = maxWidth < 600.dp || maxHeight > maxWidth
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
+                // Top bar + 1-tap Presets bar
+                NexoCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag("wf_back_button"),
+                    val titleSection: @Composable (Modifier) -> Unit = { titleModifier ->
+                        Row(
+                            modifier = titleModifier,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.dubbing_back_cd),
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        Column {
-                            Text(
-                                text = stringResource(R.string.wf_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = stringResource(R.string.wf_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.testTag("wf_back_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.dubbing_back_cd),
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.wf_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(R.string.wf_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = if (isPortrait) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (state.savedCustomPresets.isNotEmpty()) {
+                    val headerActions: @Composable () -> Unit = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (state.savedCustomPresets.isNotEmpty()) {
+                                NexoTonalButton(
+                                    onClick = { showManagePresetsSheet = true },
+                                    shape = NexoShapes.Pill,
+                                    modifier = Modifier.testTag("wf_manage_presets_button"),
+                                ) {
+                                    Icon(Icons.Default.Bookmarks, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = stringResource(R.string.wf_manage_presets_btn, state.savedCustomPresets.size),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                             NexoTonalButton(
-                                onClick = { showManagePresetsSheet = true },
+                                onClick = { showSavePresetSheet = true },
                                 shape = NexoShapes.Pill,
-                                modifier = Modifier.testTag("wf_manage_presets_button"),
+                                containerColor = palette.primaryFill,
+                                contentColor = palette.onPrimaryFill,
+                                modifier = Modifier.testTag("wf_save_preset_button"),
                             ) {
-                                Icon(Icons.Default.Bookmarks, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(stringResource(R.string.wf_manage_presets_btn, state.savedCustomPresets.size))
+                                Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = stringResource(R.string.wf_save_preset_btn),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
-                        NexoTonalButton(
-                            onClick = { showSavePresetSheet = true },
-                            shape = NexoShapes.Pill,
-                            containerColor = palette.primaryFill,
-                            contentColor = palette.onPrimaryFill,
-                            modifier = Modifier.testTag("wf_save_preset_button"),
+                    }
+
+                    if (isPortrait) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(stringResource(R.string.wf_save_preset_btn))
+                            titleSection(Modifier.fillMaxWidth())
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                headerActions()
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            titleSection(Modifier.weight(1f))
+                            headerActions()
                         }
                     }
-                }
 
                 // Horizontal 1-tap Presets Strip (Built-in + Saved Custom Presets)
                 Row(
@@ -216,152 +266,131 @@ fun WorkflowSetupScreen(
                 }
             }
 
-            // Main 2-column landscape body
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Left column (34%): 4-Stage Pipeline Stepper
-                Column(
-                    modifier = Modifier
-                        .weight(0.34f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .testTag("wf_stage_stepper"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val draft = state.draft
-                    val stageItems = listOf(
-                        StageNavItem(
-                            id = WorkflowStageId.INPUT_SUBTITLE,
-                            icon = Icons.Default.Subtitles,
-                            title = stringResource(R.string.wf_stage1_title),
-                            summary = buildString {
-                                append(draft.sourceLanguage.displayNameVi)
-                                if (draft.enableHardcodedSubtitleOcr) append(" · OCR")
-                                if (draft.pauseAfterSubtitles) append(" · Tạm dừng")
-                            },
-                            isReady = state.preflight.stage1Ready,
+                val draft = state.draft
+                val stageItems = listOf(
+                    StageNavItem(
+                        id = WorkflowStageId.INPUT_SUBTITLE,
+                        icon = Icons.Default.Subtitles,
+                        title = stringResource(R.string.wf_stage1_title),
+                        summary = buildString {
+                            append(draft.sourceLanguage.displayNameVi)
+                            if (draft.enableHardcodedSubtitleOcr) append(" · OCR")
+                            if (draft.pauseAfterSubtitles) append(" · Tạm dừng")
+                        },
+                        isReady = state.preflight.stage1Ready,
+                    ),
+                    StageNavItem(
+                        id = WorkflowStageId.TRANSLATION,
+                        icon = Icons.Default.Translate,
+                        title = stringResource(R.string.wf_stage2_title),
+                        summary = when (draft.translationMode) {
+                            WorkflowTranslationMode.ONLINE -> when (draft.onlineProvider) {
+                                WorkflowOnlineProvider.KILO_FREE -> "Online · Kilo Free (${draft.kiloModelId})"
+                                WorkflowOnlineProvider.GEMINI_API -> "Online · Gemini (${draft.geminiModelId})"
+                            }
+                            WorkflowTranslationMode.OFFLINE -> "Offline · GGUF cục bộ"
+                            WorkflowTranslationMode.AUTO_SMART -> "Tự động thông minh"
+                        },
+                        isReady = state.preflight.stage2Ready,
+                    ),
+                    StageNavItem(
+                        id = WorkflowStageId.VOICE_TTS,
+                        icon = Icons.Default.RecordVoiceOver,
+                        title = stringResource(R.string.wf_stage3_title),
+                        summary = TtsVoiceCatalog.resolveDisplayLabel(
+                            engineKind = draft.ttsEngineKind,
+                            packId = draft.ttsPackId,
+                            speakerId = draft.speakerId,
+                            voiceKey = draft.voiceKey,
+                            clonedNanoVoices = state.nanoClonedVoices,
                         ),
-                        StageNavItem(
-                            id = WorkflowStageId.TRANSLATION,
-                            icon = Icons.Default.Translate,
-                            title = stringResource(R.string.wf_stage2_title),
-                            summary = when (draft.translationMode) {
-                                WorkflowTranslationMode.ONLINE -> when (draft.onlineProvider) {
-                                    WorkflowOnlineProvider.KILO_FREE -> "Online · Kilo Free (${draft.kiloModelId})"
-                                    WorkflowOnlineProvider.GEMINI_API -> "Online · Gemini (${draft.geminiModelId})"
-                                }
-                                WorkflowTranslationMode.OFFLINE -> "Offline · GGUF cục bộ"
-                                WorkflowTranslationMode.AUTO_SMART -> "Tự động thông minh"
-                            },
-                            isReady = state.preflight.stage2Ready,
-                        ),
-                        StageNavItem(
-                            id = WorkflowStageId.VOICE_TTS,
-                            icon = Icons.Default.RecordVoiceOver,
-                            title = stringResource(R.string.wf_stage3_title),
-                            summary = TtsVoiceCatalog.resolveDisplayLabel(
-                                engineKind = draft.ttsEngineKind,
-                                packId = draft.ttsPackId,
-                                speakerId = draft.speakerId,
-                                voiceKey = draft.voiceKey,
-                                clonedNanoVoices = state.nanoClonedVoices,
-                            ),
-                            isReady = state.preflight.stage3Ready,
-                        ),
-                        StageNavItem(
-                            id = WorkflowStageId.EXPORT_OUTPUT,
-                            icon = Icons.Default.FileUpload,
-                            title = stringResource(R.string.wf_stage4_title),
-                            summary = when {
-                                draft.exportSrt && draft.exportSrtBilingual -> "MP4 + SRT song ngữ"
-                                draft.exportSrt -> "MP4 + SRT Tiếng Việt"
-                                else -> "Chỉ xuất video MP4"
-                            },
-                            isReady = state.preflight.stage4Ready,
-                        ),
-                    )
+                        isReady = state.preflight.stage3Ready,
+                    ),
+                    StageNavItem(
+                        id = WorkflowStageId.EXPORT_OUTPUT,
+                        icon = Icons.Default.FileUpload,
+                        title = stringResource(R.string.wf_stage4_title),
+                        summary = when {
+                            draft.exportSrt && draft.exportSrtBilingual -> "MP4 + SRT song ngữ"
+                            draft.exportSrt -> "MP4 + SRT Tiếng Việt"
+                            else -> "Chỉ xuất video MP4"
+                        },
+                        isReady = state.preflight.stage4Ready,
+                    ),
+                )
 
-                    stageItems.forEach { item ->
-                        val active = state.activeStage == item.id
-                        Surface(
-                            shape = NexoShapes.Card,
+                val stageTabCard: @Composable (StageNavItem, Boolean) -> Unit = { item, compact ->
+                    val active = state.activeStage == item.id
+                    Surface(
+                        shape = NexoShapes.Card,
+                        color = if (active) {
+                            palette.activeChip.container.copy(alpha = 0.7f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                        border = BorderStroke(
+                            width = if (active) 1.5.dp else 1.dp,
                             color = if (active) {
-                                palette.activeChip.container.copy(alpha = 0.7f)
+                                MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainer
+                                MaterialTheme.colorScheme.outlineVariant
                             },
-                            border = BorderStroke(
-                                width = if (active) 1.5.dp else 1.dp,
-                                color = if (active) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                },
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { viewModel.onEvent(WorkflowSetupUiEvent.SelectStage(item.id)) }
-                                .testTag("wf_stage_tab_${item.id.name.lowercase(Locale.US)}"),
+                        ),
+                        modifier = (if (compact) {
+                            Modifier
+                                .widthIn(min = 138.dp, max = 188.dp)
+                                .heightIn(min = 48.dp)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        })
+                            .clickable { viewModel.onEvent(WorkflowSetupUiEvent.SelectStage(item.id)) }
+                            .testTag("wf_stage_tab_${item.id.name.lowercase(Locale.US)}"),
+                    ) {
+                        Row(
+                            modifier = (if (compact) Modifier else Modifier.fillMaxWidth())
+                                .padding(horizontal = 12.dp, vertical = if (compact) 10.dp else 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(if (compact) 18.dp else 20.dp),
+                            )
+                            Column(
+                                modifier = if (compact) Modifier else Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = null,
-                                    tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = !compact,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = item.summary,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(if (item.isReady) palette.fits else palette.tight),
+                                Text(
+                                    text = item.summary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = if (compact) 1 else 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(if (item.isReady) palette.fits else palette.tight),
+                            )
                         }
                     }
                 }
 
-                // Right column (66%): Active stage detail editor + sticky Preflight & Action footer
-                Column(
-                    modifier = Modifier
-                        .weight(0.66f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                val activeStageDetail: @Composable (Modifier) -> Unit = { detailModifier ->
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
+                        modifier = detailModifier.verticalScroll(rememberScrollState()),
                     ) {
                         when (state.activeStage) {
                             WorkflowStageId.INPUT_SUBTITLE -> WorkflowStage1InputContent(
@@ -385,20 +414,17 @@ fun WorkflowSetupScreen(
                             )
                         }
                     }
+                }
 
-                    // Sticky Preflight & CTA footer
+                val preflightFooter: @Composable () -> Unit = {
                     NexoCard(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("wf_preflight_footer"),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
+                        val statusIcon: @Composable () -> Unit = {
                             Icon(
                                 imageVector = if (state.preflight.isAllReady) {
                                     Icons.Default.CheckCircle
@@ -409,6 +435,8 @@ fun WorkflowSetupScreen(
                                 tint = if (state.preflight.isAllReady) palette.fits else palette.tight,
                                 modifier = Modifier.size(20.dp),
                             )
+                        }
+                        val statusText: @Composable (Modifier) -> Unit = { textModifier ->
                             Text(
                                 text = if (state.preflight.isAllReady) {
                                     stringResource(R.string.wf_preflight_ready)
@@ -420,43 +448,228 @@ fun WorkflowSetupScreen(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
+                                maxLines = if (isPortrait) 3 else 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("wf_preflight_status_text"),
+                                modifier = textModifier.testTag("wf_preflight_status_text"),
                             )
-                            if (!state.preflight.isAllReady) {
-                                NexoTonalButton(
-                                    onClick = onOpenModelsManager,
-                                    shape = NexoShapes.Control,
-                                    modifier = Modifier.testTag("wf_footer_models_btn"),
+                        }
+
+                        if (isPortrait) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Text(stringResource(R.string.wf_open_models_hub))
+                                    statusIcon()
+                                    statusText(Modifier.weight(1f))
+                                }
+                                if (!state.preflight.isAllReady) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        NexoTonalButton(
+                                            onClick = onOpenModelsManager,
+                                            shape = NexoShapes.Control,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("wf_footer_models_btn"),
+                                        ) {
+                                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = stringResource(R.string.wf_open_models_hub),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        NexoTonalButton(
+                                            onClick = { viewModel.onEvent(WorkflowSetupUiEvent.SaveAsDefault) },
+                                            shape = NexoShapes.Control,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("wf_save_default_button"),
+                                        ) {
+                                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = stringResource(R.string.wf_save_default_btn),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    NexoGradientButton(
+                                        onClick = { viewModel.onEvent(WorkflowSetupUiEvent.ApplyAndFinish) },
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("wf_apply_button"),
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                if (state.projectId != null) R.string.wf_apply_project_btn
+                                                else R.string.wf_apply_default_btn
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        NexoTonalButton(
+                                            onClick = { viewModel.onEvent(WorkflowSetupUiEvent.SaveAsDefault) },
+                                            shape = NexoShapes.Control,
+                                            modifier = Modifier.testTag("wf_save_default_button"),
+                                        ) {
+                                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = stringResource(R.string.wf_save_default_btn),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        NexoGradientButton(
+                                            onClick = { viewModel.onEvent(WorkflowSetupUiEvent.ApplyAndFinish) },
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("wf_apply_button"),
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    if (state.projectId != null) R.string.wf_apply_project_btn
+                                                    else R.string.wf_apply_default_btn
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                            NexoTonalButton(
-                                onClick = { viewModel.onEvent(WorkflowSetupUiEvent.SaveAsDefault) },
-                                shape = NexoShapes.Control,
-                                modifier = Modifier.testTag("wf_save_default_button"),
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(stringResource(R.string.wf_save_default_btn))
+                                statusIcon()
+                                statusText(Modifier.weight(1f))
+                                if (!state.preflight.isAllReady) {
+                                    NexoTonalButton(
+                                        onClick = onOpenModelsManager,
+                                        shape = NexoShapes.Control,
+                                        modifier = Modifier.testTag("wf_footer_models_btn"),
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = stringResource(R.string.wf_open_models_hub),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                                NexoTonalButton(
+                                    onClick = { viewModel.onEvent(WorkflowSetupUiEvent.SaveAsDefault) },
+                                    shape = NexoShapes.Control,
+                                    modifier = Modifier.testTag("wf_save_default_button"),
+                                ) {
+                                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = stringResource(R.string.wf_save_default_btn),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                NexoGradientButton(
+                                    onClick = { viewModel.onEvent(WorkflowSetupUiEvent.ApplyAndFinish) },
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("wf_apply_button"),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            if (state.projectId != null) R.string.wf_apply_project_btn
+                                            else R.string.wf_apply_default_btn
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
-                            NexoGradientButton(
-                                onClick = { viewModel.onEvent(WorkflowSetupUiEvent.ApplyAndFinish) },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("wf_apply_button"),
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        if (state.projectId != null) R.string.wf_apply_project_btn
-                                        else R.string.wf_apply_default_btn
-                                    ),
-                                    maxLines = 1,
-                                )
+                        }
+                    }
+                }
+
+                if (isPortrait) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .testTag("wf_stage_stepper"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            stageItems.forEach { item ->
+                                stageTabCard(item, true)
                             }
+                        }
+                        activeStageDetail(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                        preflightFooter()
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.34f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .testTag("wf_stage_stepper"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            stageItems.forEach { item ->
+                                stageTabCard(item, false)
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(0.66f)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            activeStageDetail(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                            )
+                            preflightFooter()
                         }
                     }
                 }

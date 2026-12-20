@@ -69,9 +69,10 @@ class StudioUiEditModeRobolectricTest {
         composeRule.onNodeWithTag("edit_redo").assertDoesNotExist()
         composeRule.onNodeWithTag("inspector_edit_button").assertIsDisplayed()
 
-        // Switch to EDIT mode → Level 0 rail, Undo/Redo visible, Inspector hidden
+        // Switch to EDIT mode → Level 0 toolbar, Undo/Redo visible, Inspector hidden, dedicated Xuất video CTA shown
         composeRule.onNodeWithTag("edit_mode_edit_tab").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("studio_export_video_button").assertIsDisplayed()
         composeRule.onNodeWithTag("rail_edit_add_clip").assertIsDisplayed()
         composeRule.onNodeWithTag("edit_undo").assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithTag("edit_redo").assertIsDisplayed().assertIsNotEnabled()
@@ -79,7 +80,7 @@ class StudioUiEditModeRobolectricTest {
         composeRule.onNodeWithTag("video_clip_lane").assertIsDisplayed()
         composeRule.onNodeWithTag("edit_add_clip_button").assertIsDisplayed()
 
-        // Select clip → Level 1 rail, Chia disabled at playhead 0ms
+        // Select clip → Level 1 toolbar, Chia disabled at playhead 0ms
         vm.onEvent(DubbingStudioUiEvent.SelectClip(VIRTUAL_MAIN_CLIP_ID))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("rail_edit_back").assertIsDisplayed()
@@ -96,12 +97,15 @@ class StudioUiEditModeRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("rail_edit_split").assertIsEnabled()
 
-        // Split clip → 2 clips, Undo enabled, banner visible
+        // Split clip → 2 clips, Undo enabled, compact header banner visible & dismissible
         composeRule.onNodeWithTag("rail_edit_split").performClick()
         composeRule.waitForIdle()
         assertEquals(2, repo.projects.value.first().videoClips.size)
         composeRule.onNodeWithTag("edit_undo").assertIsEnabled()
         composeRule.onNodeWithTag("edit_changed_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_changed_banner_dismiss").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit_changed_banner").assertDoesNotExist()
     }
 
     @Test
@@ -130,6 +134,8 @@ class StudioUiEditModeRobolectricTest {
         vm.onEvent(DubbingStudioUiEvent.EnterReorderMode)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("studio_export_video_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("studio_export_edited_video_menu_item").assertDoesNotExist()
+        composeRule.onNodeWithTag("studio_share_menu_button").assertDoesNotExist()
         composeRule.onNodeWithTag("reorder_done_button").assertIsDisplayed()
 
         // 1st back → exit reorder mode only

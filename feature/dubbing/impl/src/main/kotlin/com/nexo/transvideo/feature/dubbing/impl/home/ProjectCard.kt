@@ -62,6 +62,7 @@ internal fun ProjectCard(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenEditor: () -> Unit = onOpen,
 ) {
     val palette = NexoTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
@@ -193,6 +194,14 @@ internal fun ProjectCard(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.dubbing_home_open_editor)) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenEditor()
+                        },
+                        modifier = Modifier.testTag("open_editor_${project.id}"),
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.dubbing_home_delete_menu)) },
                         onClick = {

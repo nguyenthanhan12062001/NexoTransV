@@ -479,7 +479,15 @@
     <string name="dubbing_edit_export_video_menu">Export video…</string>
     <string name="dubbing_edit_clip_count_meta">· %1$d clips</string>
     <string name="dubbing_edit_banner_changed_msg">Video changed — re-dub or re-export needed</string>
+    <string name="dubbing_edit_banner_changed_short">Unsaved edits</string>
     <string name="dubbing_edit_banner_reexport">Re-export</string>
+    <string name="dubbing_edit_banner_dismiss_cd">Dismiss edit notice</string>
+    <string name="dubbing_studio_rotate_screen_cd">Toggle portrait / landscape</string>
+    <string name="dubbing_home_open_editor">Edit video</string>
+    <string name="dubbing_studio_open_editor_cd">Open video editor</string>
+    <string name="dubbing_editor_open_dubbing">Dubbing</string>
+    <string name="dubbing_editor_badge">Editor</string>
+    <string name="dubbing_edit_done_cd">Done</string>
     <string name="dubbing_edit_trim_start_cd">Clip start</string>
     <string name="dubbing_edit_trim_end_cd">Clip end</string>
     <string name="dubbing_edit_reorder_hint">Drag clips to reorder · Tap Done to finish</string>

@@ -481,7 +481,12 @@ internal class DubbingStudioEditHandler(
                     .onSuccess { updated ->
                         localState.update { it.copy(lastExportedEditRevision = updated.editRevision) }
                         sendEffect(DubbingStudioEffect.TriggerHaptic)
-                        sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_export_done)))
+                        val galleryRes = dubbingRepository.exportToGallery(projectId)
+                        galleryRes.onSuccess { uri ->
+                            sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_export_ok, listOf(uri))))
+                        }.onFailure {
+                            sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_export_done)))
+                        }
                     }
                     .onFailure { err ->
                         sendEffect(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_edit_export_err)))

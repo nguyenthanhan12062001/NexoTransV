@@ -46,6 +46,9 @@ data object DubbingHomeRoute
 data class DubbingStudioRoute(val projectId: String)
 
 @Serializable
+data class VideoEditorRoute(val projectId: String)
+
+@Serializable
 data class WorkflowSetupRoute(val projectId: String? = null)
 
 interface DubbingRepository {

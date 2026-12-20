@@ -515,7 +515,15 @@
     <string name="dubbing_edit_export_video_menu">Xuất video…</string>
     <string name="dubbing_edit_clip_count_meta">· %1$d clip</string>
     <string name="dubbing_edit_banner_changed_msg">Đã thay đổi video — cần lồng tiếng/xuất lại</string>
+    <string name="dubbing_edit_banner_changed_short">Video đã đổi</string>
     <string name="dubbing_edit_banner_reexport">Xuất lại</string>
+    <string name="dubbing_edit_banner_dismiss_cd">Ẩn thông báo thay đổi</string>
+    <string name="dubbing_studio_rotate_screen_cd">Xoay ngang / dọc</string>
+    <string name="dubbing_home_open_editor">Chỉnh sửa video</string>
+    <string name="dubbing_studio_open_editor_cd">Mở trình chỉnh sửa video</string>
+    <string name="dubbing_editor_open_dubbing">Lồng tiếng</string>
+    <string name="dubbing_editor_badge">Dựng video</string>
+    <string name="dubbing_edit_done_cd">Xong</string>
     <string name="dubbing_edit_trim_start_cd">Đầu clip</string>
     <string name="dubbing_edit_trim_end_cd">Cuối clip</string>
     <string name="dubbing_edit_reorder_hint">Kéo clip để đổi thứ tự · Bấm xong để thoát</string>

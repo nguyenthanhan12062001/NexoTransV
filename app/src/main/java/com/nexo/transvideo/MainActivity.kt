@@ -19,11 +19,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.nexo.transvideo.feature.dubbing.api.DubbingHomeRoute
 import com.nexo.transvideo.feature.dubbing.api.DubbingStudioRoute
+import com.nexo.transvideo.feature.dubbing.api.VideoEditorRoute
 import com.nexo.transvideo.feature.dubbing.api.WorkflowSetupRoute
 import com.nexo.transvideo.feature.dubbing.impl.DubbingHomeScreen
 import com.nexo.transvideo.feature.dubbing.impl.DubbingHomeViewModel
 import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioScreen
 import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioViewModel
+import com.nexo.transvideo.feature.dubbing.impl.StudioMode
 import com.nexo.transvideo.feature.dubbing.impl.workflow.WorkflowSetupScreen
 import com.nexo.transvideo.feature.dubbing.impl.workflow.WorkflowSetupViewModel
 import com.nexo.transvideo.feature.models.api.ModelsRoute
@@ -91,6 +93,9 @@ fun NexoTransVNavHost(container: AppContainer) {
                 onOpenStudio = { projectId ->
                     navController.navigate(DubbingStudioRoute(projectId))
                 },
+                onOpenEditor = { projectId ->
+                    navController.navigate(VideoEditorRoute(projectId))
+                },
                 onManageModels = {
                     navController.navigate(ModelsRoute)
                 },
@@ -117,6 +122,29 @@ fun NexoTransVNavHost(container: AppContainer) {
             }
             DubbingStudioScreen(
                 viewModel = studioViewModel,
+                onBack = { navController.popBackStack() },
+                onOpenModelsManager = { navController.navigate(ModelsRoute) },
+                onOpenWorkflowSetup = {
+                    navController.navigate(WorkflowSetupRoute(projectId = route.projectId))
+                },
+            )
+        }
+
+        composable<VideoEditorRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<VideoEditorRoute>()
+            val editorViewModel: DubbingStudioViewModel = viewModel(
+                key = "editor_${route.projectId}",
+            ) {
+                DubbingStudioViewModel(
+                    projectId = route.projectId,
+                    dubbingRepository = container.dubbingRepository,
+                    modelCatalogRepository = container.modelCatalogRepository,
+                    settingsRepository = container.settingsRepository,
+                    initialMode = StudioMode.EDIT,
+                )
+            }
+            DubbingStudioScreen(
+                viewModel = editorViewModel,
                 onBack = { navController.popBackStack() },
                 onOpenModelsManager = { navController.navigate(ModelsRoute) },
                 onOpenWorkflowSetup = {

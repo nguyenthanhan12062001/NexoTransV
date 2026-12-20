@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,12 +15,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -111,54 +114,88 @@ fun ModelsScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(0.36f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        val headerSection: @Composable () -> Unit = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("models_back_button"),
                 ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("models_back_button"),
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.models_back_cd),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.models_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    NexoChip(
+                        text = stringResource(
+                            if (state.readiness.isAllReady) R.string.models_ready else R.string.models_need_download
+                        ),
+                        colors = if (state.readiness.isAllReady) palette.fitsChip else palette.tightChip,
+                        leadingDotColor = if (state.readiness.isAllReady) palette.fits else palette.tight,
+                    )
+                }
+            }
+        }
+
+        val hardwareCard: @Composable (Boolean) -> Unit = { compact ->
+            NexoCard(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentPadding = PaddingValues(
+                    horizontal = 12.dp,
+                    vertical = if (compact) 8.dp else 12.dp,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (compact) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.models_back_cd),
+                            imageVector = Icons.Default.Memory,
+                            contentDescription = stringResource(R.string.models_hw_cd),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
                         )
-                    }
-                    Column {
                         Text(
-                            text = stringResource(R.string.models_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        NexoChip(
-                            text = stringResource(
-                                if (state.readiness.isAllReady) R.string.models_ready else R.string.models_need_download
-                            ),
-                            colors = if (state.readiness.isAllReady) palette.fitsChip else palette.tightChip,
-                            leadingDotColor = if (state.readiness.isAllReady) palette.fits else palette.tight,
+                            text = buildString {
+                                append(
+                                    stringResource(
+                                        R.string.models_hw_cpu,
+                                        state.hardware.bigCores,
+                                        state.hardware.totalCores,
+                                        state.hardware.recommendedThreads,
+                                    )
+                                )
+                                append(" · ")
+                                append(
+                                    if (state.hardware.gpuSupported) {
+                                        stringResource(R.string.models_hw_gpu, state.hardware.gpuName)
+                                    } else {
+                                        stringResource(R.string.models_hw_no_gpu)
+                                    }
+                                )
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                }
-
-                NexoCard(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    contentPadding = PaddingValues(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                } else {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -196,86 +233,78 @@ fun ModelsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f),
+        val categoryItem: @Composable (ModelCategory, Boolean) -> Unit = { category, compact ->
+            val selected = state.selectedCategory == category
+            val readyForCat = state.packs.any {
+                it.category == category && it.installState == ModelInstallState.INSTALLED
+            }
+            val label = stringResource(category.toLabelRes())
+            Surface(
+                onClick = { viewModel.onEvent(ModelsUiEvent.SelectCategory(category)) },
+                shape = NexoShapes.Control,
+                color = if (selected) {
+                    palette.activeChip.container
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                modifier = (if (compact) Modifier.heightIn(min = 48.dp) else Modifier.fillMaxWidth())
+                    .testTag("category_${category.name.lowercase()}"),
+            ) {
+                Row(
+                    modifier = (if (compact) Modifier else Modifier.fillMaxWidth())
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (compact) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween,
                 ) {
-                    items(ModelCategory.entries) { category ->
-                        val selected = state.selectedCategory == category
-                        val readyForCat = state.packs.any {
-                            it.category == category && it.installState == ModelInstallState.INSTALLED
-                        }
-                        val label = stringResource(category.toLabelRes())
-                        Surface(
-                            onClick = { viewModel.onEvent(ModelsUiEvent.SelectCategory(category)) },
-                            shape = NexoShapes.Control,
-                            color = if (selected) {
-                                palette.activeChip.container
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = if (compact) Modifier else Modifier.weight(1f),
+                    ) {
+                        val iconTint = if (selected) palette.activeChip.content else MaterialTheme.colorScheme.onSurfaceVariant
+                        Icon(
+                            imageVector = when (category) {
+                                ModelCategory.VAD -> Icons.Default.GraphicEq
+                                ModelCategory.VOCAL_SEPARATION -> Icons.Default.GraphicEq
+                                ModelCategory.ASR -> Icons.Default.RecordVoiceOver
+                                ModelCategory.DIARIZATION -> Icons.Default.Groups
+                                ModelCategory.TRANSLATION -> Icons.Default.Translate
+                                ModelCategory.TTS -> Icons.Default.RecordVoiceOver
+                                ModelCategory.OCR -> Icons.Default.Description
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("category_${category.name.lowercase()}"),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    val iconTint = if (selected) palette.activeChip.content else MaterialTheme.colorScheme.onSurfaceVariant
-                                    Icon(
-                                        imageVector = when (category) {
-                                            ModelCategory.VAD -> Icons.Default.GraphicEq
-                                            ModelCategory.VOCAL_SEPARATION -> Icons.Default.GraphicEq
-                                            ModelCategory.ASR -> Icons.Default.RecordVoiceOver
-                                            ModelCategory.DIARIZATION -> Icons.Default.Groups
-                                            ModelCategory.TRANSLATION -> Icons.Default.Translate
-                                            ModelCategory.TTS -> Icons.Default.RecordVoiceOver
-                                            ModelCategory.OCR -> Icons.Default.Description
-                                        },
-                                        contentDescription = label,
-                                        tint = iconTint,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) palette.activeChip.content else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (readyForCat) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = stringResource(R.string.models_installed_cd),
-                                        tint = palette.fits,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
+                            contentDescription = label,
+                            tint = iconTint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) palette.activeChip.content else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = !compact,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (readyForCat) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = stringResource(R.string.models_installed_cd),
+                            tint = palette.fits,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
                 }
             }
+        }
 
+        val packListArea: @Composable (Modifier) -> Unit = { listModifier ->
             if (state.filteredPacks.isEmpty()) {
                 Box(
-                    modifier = Modifier
-                        .weight(0.64f)
-                        .fillMaxHeight(),
+                    modifier = listModifier,
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -286,10 +315,7 @@ fun ModelsScreen(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier
-                        .weight(0.64f)
-                        .fillMaxHeight()
-                        .testTag("models_pack_list"),
+                    modifier = listModifier.testTag("models_pack_list"),
                     contentPadding = PaddingValues(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -305,6 +331,67 @@ fun ModelsScreen(
                             onDelete = { viewModel.onEvent(ModelsUiEvent.DeletePack(pack.id)) },
                         )
                     }
+                }
+            }
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            val isPortrait = maxWidth < 600.dp || maxHeight > maxWidth
+            if (isPortrait) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    headerSection()
+                    hardwareCard(true)
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(ModelCategory.entries) { category ->
+                            categoryItem(category, true)
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    packListArea(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.36f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        headerSection()
+                        hardwareCard(false)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            items(ModelCategory.entries) { category ->
+                                categoryItem(category, false)
+                            }
+                        }
+                    }
+                    packListArea(
+                        Modifier
+                            .weight(0.64f)
+                            .fillMaxHeight(),
+                    )
                 }
             }
         }

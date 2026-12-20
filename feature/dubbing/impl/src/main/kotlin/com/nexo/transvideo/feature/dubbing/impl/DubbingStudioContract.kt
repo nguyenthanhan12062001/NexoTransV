@@ -140,6 +140,7 @@ data class DubbingStudioUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val lastExportedEditRevision: Int = 0,
+    val dismissedReexportRevision: Int? = null,
     val isExportingEditedVideo: Boolean = false,
 ) {
     val isMultiSelectMode: Boolean get() = selectedSegmentIdsForRetranslate.isNotEmpty()
@@ -182,7 +183,9 @@ data class DubbingStudioUiState(
     val needsReexportBanner: Boolean
         get() {
             val proj = project ?: return false
-            return proj.editRevision > lastExportedEditRevision && proj.editRevision > 0
+            return proj.editRevision > lastExportedEditRevision &&
+                proj.editRevision > 0 &&
+                dismissedReexportRevision != proj.editRevision
         }
 
     val activePlayheadSegment: DubSegment?
@@ -313,6 +316,7 @@ sealed interface DubbingStudioUiEvent {
     data object UndoEdit : DubbingStudioUiEvent
     data object RedoEdit : DubbingStudioUiEvent
     data object ExportEditedVideo : DubbingStudioUiEvent
+    data object DismissReexportBanner : DubbingStudioUiEvent
     data class OpenClipTool(val tool: ClipTool?) : DubbingStudioUiEvent
     data class PreviewClipSpeed(val clipId: String, val speed: Float) : DubbingStudioUiEvent
     data class SetClipSpeed(val clipId: String, val speed: Float) : DubbingStudioUiEvent
@@ -401,5 +405,6 @@ internal data class LocalStudioState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val lastExportedEditRevision: Int? = null,
+    val dismissedReexportRevision: Int? = null,
     val isExportingEditedVideo: Boolean = false,
 )

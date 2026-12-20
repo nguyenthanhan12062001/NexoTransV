@@ -34,9 +34,10 @@ class DubbingStudioViewModel(
     private val dubbingRepository: DubbingRepository,
     private val modelCatalogRepository: ModelCatalogRepository,
     private val settingsRepository: SettingsRepository? = null,
+    initialMode: StudioMode = StudioMode.DUB,
 ) : ViewModel() {
 
-    private val localState = MutableStateFlow(LocalStudioState())
+    private val localState = MutableStateFlow(LocalStudioState(studioMode = initialMode))
     private val inFlightThumbBuckets = mutableSetOf<Long>()
     private val inFlightSourceThumbs = mutableSetOf<String>()
     private val _effects = Channel<DubbingStudioEffect>(Channel.BUFFERED)
@@ -122,6 +123,7 @@ class DubbingStudioViewModel(
             canUndo = local.canUndo,
             canRedo = local.canRedo,
             lastExportedEditRevision = local.lastExportedEditRevision ?: (base.project?.editRevision ?: 0),
+            dismissedReexportRevision = local.dismissedReexportRevision,
             isExportingEditedVideo = local.isExportingEditedVideo,
         )
     }.stateIn(
@@ -227,6 +229,10 @@ class DubbingStudioViewModel(
                 it.copy(isProgressMinimized = !it.isProgressMinimized)
             }
             DubbingStudioUiEvent.DismissCompletionSummary -> localState.update { it.copy(completionSummary = null) }
+            DubbingStudioUiEvent.DismissReexportBanner -> {
+                val rev = uiState.value.project?.editRevision ?: return true
+                localState.update { it.copy(dismissedReexportRevision = rev) }
+            }
             DubbingStudioUiEvent.JumpToFirstReviewSegment -> {
                 val reviewSeg = uiState.value.project?.segments?.firstOrNull { it.needsReview }
                     ?: uiState.value.project?.segments?.firstOrNull()
