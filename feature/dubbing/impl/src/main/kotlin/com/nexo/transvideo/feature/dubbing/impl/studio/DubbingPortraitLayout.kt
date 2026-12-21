@@ -75,12 +75,12 @@ internal fun DubbingPortraitLayout(
                 onDubAndExport = {
                     onLaunchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport)
                 },
-                onExportEditedVideo = { onEvent(DubbingStudioUiEvent.ExportEditedVideo) },
+                onExportEditedVideo = { onEvent(DubbingStudioUiEvent.OpenExportScreen) },
                 onReexportBannerAction = {
                     if (project.segments.isNotEmpty()) {
                         onLaunchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport)
                     } else {
-                        onEvent(DubbingStudioUiEvent.ExportEditedVideo)
+                        onEvent(DubbingStudioUiEvent.OpenExportScreen)
                     }
                 },
                 onDismissReexportBanner = { onEvent(DubbingStudioUiEvent.DismissReexportBanner) },
@@ -112,6 +112,7 @@ internal fun DubbingPortraitLayout(
                     onPreviewCrop = {},
                     onCommitCrop = {},
                     playheadMs = state.playheadMs,
+                    isPlaying = state.isPlaying,
                     overlays = project.overlays,
                     selectedOverlayId = state.selectedOverlayId,
                     onSelectOverlay = { onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },

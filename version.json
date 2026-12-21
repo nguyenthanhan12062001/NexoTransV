@@ -3,25 +3,47 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.3.0",
-    "versionCode": 40,
+    "versionName": "2.4.0",
+    "versionCode": 42,
     "status": "draft",
     "releasedAt": "2026-12-21",
-    "tag": "v2.3.0",
+    "tag": "v2.4.0",
     "commitSha": "",
-    "releaseNotes": "v2.3.0: Completed reliability & CapCut-grade timeline Batches 1–5: atomic project.json backups & recovery (B08), strict passthrough whitelist (B02), reversed/keyframe-aware split & trim (B04/B05), stem-preserving dub mix & timeline audio base (B03/B09), full C++ transform/audio-FX/4-slot VFX/dual-FBO transition overlap parity (B01/B06/B07/B10), chunked WavStreamWriter & strict decode error propagation (B11/B12), FIFO async edit serialization & scoped invalidation (B13/B14), background video export (M02), end-to-end image clip support (M01), hidden stubbed smoothSlowMo (M04), 3-way color wheels & 4-channel tone curves (M05), pre-export capability warnings (M06), module splits (M08), and CapCut-grade direct timeline zoom (2–480 px/s) + draggable/trimmable Text, Music & VFX Effects lanes."
+    "releaseNotes": "v2.4.0: Completed CapCut-style Overlay/PIP/Adjustment stack (M03) across Kotlin preview & native C++ GLES3/DSP renderers, fixed POSIX ::close(fd) scope conflicts in video_timeline_renderer.cpp, and shipped the Nexo Export Studio Bento screen with Dark/Light modes, live bitrate/size estimation, animated render monitor, and gallery/share showcase."
   },
   "beta": {
-    "versionName": "2.3.0-beta.1",
-    "versionCode": 41,
-    "baseStableVersionCode": 40,
+    "versionName": "2.5.0-beta.1",
+    "versionCode": 43,
+    "baseStableVersionCode": 42,
     "status": "draft",
     "releasedAt": "2026-12-21",
-    "tag": "beta-v2.3.0-beta.1",
+    "tag": "beta-v2.5.0-beta.1",
     "commitSha": "",
-    "releaseNotes": "Beta v2.3.0-beta.1 aligned with v2.3.0 Batches 1–5 reliability fixes, color wheels & tone curves, pre-export capability warnings, image clips, and CapCut-grade direct timeline editing."
+    "releaseNotes": "Beta v2.5.0-beta.1 built on v2.4.0: CapCut-style Overlay/PIP/Adjustment multi-layer stack (M03), native C++ ::close(fd) fix, and Nexo Export Studio Bento screen."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.4.0",
+      "versionCode": 42,
+      "date": "2026-12-21",
+      "tag": "v2.4.0",
+      "notes": [
+        "M03 CapCut-style Overlay / PIP / Adjustment stack: added OverlayKind.PIP_VIDEO and ADJUSTMENT with layer zIndex ordering, audio speed/volume/mute controls, track-to-overlay/main-track promotion, live multi-PIP preview pool (PipOverlayPreviewSlot), C++ GLES3 dual-PIP and adjustment FBO compositing, and streaming PIP audio mixing.",
+        "Native C++ build fix: resolved POSIX ::close(fd) function resolution conflicts across 6 descriptor cleanup sites in video_timeline_renderer.cpp.",
+        "Nexo Export Studio: designed NexoVideoExportScreen in Studio Bento style (Dark Slate #0D1017/#161B26 and Light mode, Cyan–Electric Violet–Teal accents) with live NexoExportEstimator telemetry, EditEngineCapabilities readiness banner, 2-column Bento parameter cards, animated render progress monitor, and completion showcase."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.5.0-beta.1",
+      "versionCode": 43,
+      "date": "2026-12-21",
+      "tag": "beta-v2.5.0-beta.1",
+      "notes": [
+        "Aligned beta channel (2.5.0-beta.1) on top of v2.4.0 M03 Overlay/PIP/Adjustment stack, native C++ ::close(fd) fix, and Nexo Export Studio Bento screen."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.3.0",

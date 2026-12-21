@@ -97,6 +97,49 @@ internal fun LayerBlendMaskPanelContent(
         modifier = Modifier.fillMaxWidth().testTag("layer_opacity_slider"),
     )
 
+    LayerBlendModeSection(
+        blendMode = clip.blendMode,
+        enabled = enabled,
+        onSelectBlendMode = { onUpdateBlendOpacity(it, clip.opacity) },
+    )
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    LayerMaskAndChromaSections(
+        mask = clip.mask,
+        chromaKey = clip.chromaKey,
+        enabled = enabled,
+        onUpdateMask = onUpdateMask,
+        onUpdateChromaKey = onUpdateChromaKey,
+    )
+
+    if (selectedOverlay != null) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        val hasKf = selectedOverlay.keyframesScale.any { kotlin.math.abs(it.tMs - (playheadMs - selectedOverlay.startMs)) <= 50L }
+        NexoTonalButton(
+            onClick = { onToggleKeyframeAtPlayhead(selectedOverlay) },
+            enabled = enabled,
+            shape = NexoShapes.Control,
+            modifier = Modifier.fillMaxWidth().testTag("overlay_keyframe_toggle_button"),
+        ) {
+            Text(
+                text = stringResource(
+                    if (hasKf) R.string.dubbing_edit_kf_remove else R.string.dubbing_edit_kf_add,
+                    selectedOverlay.keyframesScale.size,
+                ),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LayerBlendModeSection(
+    blendMode: BlendModeKind,
+    enabled: Boolean,
+    onSelectBlendMode: (BlendModeKind) -> Unit,
+) {
     Text(
         text = stringResource(R.string.dubbing_edit_blend_title),
         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -108,19 +151,27 @@ internal fun LayerBlendMaskPanelContent(
     ) {
         BlendModeKind.entries.forEach { mode ->
             FilterChip(
-                selected = clip.blendMode == mode,
+                selected = blendMode == mode,
                 enabled = enabled,
-                onClick = { onUpdateBlendOpacity(mode, clip.opacity) },
+                onClick = { onSelectBlendMode(mode) },
                 label = { Text(mode.displayNameVi, maxLines = 1) },
                 shape = NexoShapes.Control,
                 modifier = Modifier.testTag("blend_mode_${mode.name}"),
             )
         }
     }
+}
 
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-    val mask = clip.mask ?: LayerMask()
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LayerMaskAndChromaSections(
+    mask: LayerMask?,
+    chromaKey: ChromaKeySpec?,
+    enabled: Boolean,
+    onUpdateMask: (LayerMask?) -> Unit,
+    onUpdateChromaKey: (ChromaKeySpec?) -> Unit,
+) {
+    val safeMask = mask ?: LayerMask()
     Text(
         text = stringResource(R.string.dubbing_edit_mask_title),
         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -132,10 +183,10 @@ internal fun LayerBlendMaskPanelContent(
     ) {
         MaskShape.entries.forEach { shape ->
             FilterChip(
-                selected = mask.shape == shape,
+                selected = safeMask.shape == shape,
                 enabled = enabled,
                 onClick = {
-                    onUpdateMask(if (shape == MaskShape.NONE) null else mask.copy(shape = shape))
+                    onUpdateMask(if (shape == MaskShape.NONE) null else safeMask.copy(shape = shape))
                 },
                 label = { Text(shape.displayNameVi, maxLines = 1) },
                 shape = NexoShapes.Control,
@@ -143,7 +194,7 @@ internal fun LayerBlendMaskPanelContent(
             )
         }
     }
-    if (mask.isActive()) {
+    if (safeMask.isActive()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -154,20 +205,20 @@ internal fun LayerBlendMaskPanelContent(
                 style = MaterialTheme.typography.bodySmall,
             )
             Switch(
-                checked = mask.invert,
+                checked = safeMask.invert,
                 enabled = enabled,
-                onCheckedChange = { onUpdateMask(mask.copy(invert = it)) },
+                onCheckedChange = { onUpdateMask(safeMask.copy(invert = it)) },
                 modifier = Modifier.testTag("mask_invert_switch"),
             )
         }
         Text(
-            text = stringResource(R.string.dubbing_edit_mask_feather, (mask.feather * 100).toInt()),
+            text = stringResource(R.string.dubbing_edit_mask_feather, (safeMask.feather * 100).toInt()),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Slider(
-            value = mask.feather.coerceIn(0f, 0.4f),
-            onValueChange = { onUpdateMask(mask.copy(feather = it)) },
+            value = safeMask.feather.coerceIn(0f, 0.4f),
+            onValueChange = { onUpdateMask(safeMask.copy(feather = it)) },
             valueRange = 0f..0.4f,
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().testTag("mask_feather_slider"),
@@ -176,7 +227,7 @@ internal fun LayerBlendMaskPanelContent(
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-    val ck = clip.chromaKey ?: ChromaKeySpec()
+    val ck = chromaKey ?: ChromaKeySpec()
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -239,24 +290,5 @@ internal fun LayerBlendMaskPanelContent(
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().testTag("chroma_spill_slider"),
         )
-    }
-
-    if (selectedOverlay != null) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        val hasKf = selectedOverlay.keyframesScale.any { kotlin.math.abs(it.tMs - (playheadMs - selectedOverlay.startMs)) <= 50L }
-        NexoTonalButton(
-            onClick = { onToggleKeyframeAtPlayhead(selectedOverlay) },
-            enabled = enabled,
-            shape = NexoShapes.Control,
-            modifier = Modifier.fillMaxWidth().testTag("overlay_keyframe_toggle_button"),
-        ) {
-            Text(
-                text = stringResource(
-                    if (hasKf) R.string.dubbing_edit_kf_remove else R.string.dubbing_edit_kf_add,
-                    selectedOverlay.keyframesScale.size,
-                ),
-                maxLines = 1,
-            )
-        }
     }
 }

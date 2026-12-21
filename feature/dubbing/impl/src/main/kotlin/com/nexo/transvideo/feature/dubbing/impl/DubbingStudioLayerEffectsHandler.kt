@@ -28,6 +28,7 @@ internal class DubbingStudioLayerEffectsHandler(
 
     fun updateExportConfig(config: VideoExportConfig) {
         val selId = localState.value.selectedClipId
+        localState.update { it.copy(exportCompletedSuccess = false, exportedGalleryUri = null) }
         val normalized = if (!config.burnInSubtitles && config.burnInBilingual) {
             config.copy(burnInBilingual = false)
         } else {
@@ -57,6 +58,7 @@ internal class DubbingStudioLayerEffectsHandler(
     fun applyExportPlatformPreset(preset: ExportPlatformPreset) {
         if (preset == ExportPlatformPreset.CUSTOM) return
         val selId = localState.value.selectedClipId
+        localState.update { it.copy(exportCompletedSuccess = false, exportedGalleryUri = null) }
         enqueueEditMutation { proj, snapshot ->
             val nextCanvas = proj.canvas.copy(aspect = preset.aspect)
             val nextExport = proj.exportConfig.copy(

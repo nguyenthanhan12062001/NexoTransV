@@ -31,6 +31,37 @@ internal class DubbingStudioOverlayMusicHandler(
     private val enqueueEditMutation: ((DubbingProject, ProjectEditSnapshot) -> DubbingStudioEditHandler.PendingQueuedEdit?) -> Unit,
 ) {
 
+    private val mediaOverlayHelper = DubbingStudioMediaOverlayHelper(
+        projectId = projectId,
+        dubbingRepository = dubbingRepository,
+        localState = localState,
+        undoStack = undoStack,
+        editQueue = editQueue,
+        latestProject = latestProject,
+        currentSnapshot = currentSnapshot,
+        sendEffect = sendEffect,
+        enqueueEditMutation = enqueueEditMutation,
+    )
+
+    fun addMediaOverlay(uriString: String, displayName: String) =
+        mediaOverlayHelper.addMediaOverlay(uriString, displayName)
+
+    fun addAdjustmentOverlay() = mediaOverlayHelper.addAdjustmentOverlay()
+
+    fun splitOverlayAtPlayhead(overlayId: String) =
+        mediaOverlayHelper.splitOverlayAtPlayhead(overlayId)
+
+    fun bringOverlayForward(overlayId: String) =
+        mediaOverlayHelper.bringOverlayForward(overlayId)
+
+    fun sendOverlayBackward(overlayId: String) =
+        mediaOverlayHelper.sendOverlayBackward(overlayId)
+
+    fun promoteOverlayToMainTrack(overlayId: String) =
+        mediaOverlayHelper.promoteOverlayToMainTrack(overlayId)
+
+    fun demoteClipToOverlay() = mediaOverlayHelper.demoteClipToOverlay()
+
     fun addTextOverlay(text: String, x: Float, y: Float) {
         val selId = localState.value.selectedClipId
         val atMs = localState.value.playheadMs

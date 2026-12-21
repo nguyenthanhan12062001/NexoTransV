@@ -1,0 +1,168 @@
+package com.nexo.transvideo.core.common
+
+import com.nexo.transvideo.core.model.BlendModeKind
+import com.nexo.transvideo.core.model.ColorAdjustments
+import com.nexo.transvideo.core.model.DubSegment
+import com.nexo.transvideo.core.model.FloatKeyframe
+import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.OverlayKind
+import com.nexo.transvideo.core.model.VideoClip
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class Batch6OverlayOpsTest {
+
+    @Test
+    fun `trimOverlay scales PIP_VIDEO source bounds by speed and respects maxSourceDurationMs`() {
+        val pip = OverlayItem(
+            id = "pip1",
+            kind = OverlayKind.PIP_VIDEO,
+            sourceId = "src_pip",
+            srcStartMs = 1_000L,
+            srcEndMs = 5_000L,
+            startMs = 2_000L,
+            endMs = 4_000L,
+            speed = 2.0f,
+        )
+
+        // Trim start right by 500ms and extend end to 4500ms -> srcStart=2000, rawSrcEnd=6000 clamped to maxSourceDurationMs=5500 -> end=4250
+        val trimmed = EditOps.trimOverlay(
+            overlays = listOf(pip),
+            overlayId = "pip1",
+            newStartMs = 2_500L,
+            newEndMs = 4_500L,
+            maxTimelineMs = 20_000L,
+            maxSourceDurationMs = 5_500L,
+        ).single()
+        assertEquals(2_500L, trimmed.startMs)
+        assertEquals(2_000L, trimmed.srcStartMs)
+        assertEquals(5_500L, trimmed.srcEndMs)
+        assertEquals(2_500L + 1_750L, trimmed.endMs)
+
+        // Extending start left past srcStartMs=1000ms (@ 2.0x speed = max 500ms timeline lead) is clamped at 1500ms
+        val extended = EditOps.trimOverlay(
+            overlays = listOf(pip),
+            overlayId = "pip1",
+            newStartMs = 0L,
+            newEndMs = 4_000L,
+            maxTimelineMs = 20_000L,
+            maxSourceDurationMs = 10_000L,
+        ).single()
+        assertEquals(1_500L, extended.startMs)
+        assertEquals(0L, extended.srcStartMs)
+    }
+
+    @Test
+    fun `splitOverlay slices timeline, PIP source range, and keyframes cleanly`() {
+        val pip = OverlayItem(
+            id = "pip1",
+            kind = OverlayKind.PIP_VIDEO,
+            sourceId = "src_pip",
+            srcStartMs = 1_000L,
+            srcEndMs = 7_000L,
+            startMs = 1_000L,
+            endMs = 5_000L,
+            speed = 1.5f,
+            keyframesOpacity = listOf(FloatKeyframe(tMs = 500L, value = 0.4f), FloatKeyframe(tMs = 3_500L, value = 1.0f)),
+        )
+        val split = EditOps.splitOverlay(listOf(pip), "pip1", atTimelineMs = 3_000L, rightId = "pip_r")
+        assertEquals(2, split.size)
+        val left = split[0]
+        val right = split[1]
+        assertEquals("pip1", left.id)
+        assertEquals("pip_r", right.id)
+        assertEquals(1_000L, left.startMs)
+        assertEquals(3_000L, left.endMs)
+        assertEquals(3_000L, right.startMs)
+        assertEquals(5_000L, right.endMs)
+        assertEquals(1_000L, left.srcStartMs)
+        assertEquals(4_000L, left.srcEndMs)
+        assertEquals(4_000L, right.srcStartMs)
+        assertEquals(7_000L, right.srcEndMs)
+        assertTrue(left.keyframesOpacity.all { it.tMs in 0L..2_000L })
+        assertTrue(right.keyframesOpacity.all { it.tMs in 0L..2_000L })
+    }
+
+    @Test
+    fun `bringOverlayForward and sendOverlayBackward swap and normalize zIndex`() {
+        val a = OverlayItem(id = "a", kind = OverlayKind.BITMAP, startMs = 0L, endMs = 3_000L, zIndex = 0)
+        val b = OverlayItem(id = "b", kind = OverlayKind.PIP_VIDEO, startMs = 500L, endMs = 4_000L, zIndex = 5)
+        val c = OverlayItem(id = "c", kind = OverlayKind.ADJUSTMENT, startMs = 0L, endMs = 5_000L, zIndex = 9)
+
+        val forwarded = EditOps.bringOverlayForward(listOf(a, b, c), "a")
+        val byId1 = forwarded.associateBy { it.id }
+        assertEquals(0, byId1.getValue("b").zIndex)
+        assertEquals(1, byId1.getValue("a").zIndex)
+        assertEquals(2, byId1.getValue("c").zIndex)
+
+        val backwarded = EditOps.sendOverlayBackward(forwarded, "c")
+        val byId2 = backwarded.associateBy { it.id }
+        assertEquals(0, byId2.getValue("b").zIndex)
+        assertEquals(1, byId2.getValue("c").zIndex)
+        assertEquals(2, byId2.getValue("a").zIndex)
+    }
+
+    @Test
+    fun `demoteClipToOverlay and promoteOverlayToMainTrack convert cleanly with min-2-clip guard`() {
+        val c1 = VideoClip(id = "c1", originId = "o1", sourceId = "main", srcStartMs = 0L, srcEndMs = 4_000L)
+        val c2 = VideoClip(
+            id = "c2",
+            originId = "o2",
+            sourceId = "sec",
+            srcStartMs = 1_000L,
+            srcEndMs = 5_000L,
+            speed = 2.0f,
+            volume = 0.7f,
+            blendMode = BlendModeKind.SCREEN,
+            adjustments = ColorAdjustments(contrast = 0.25f),
+        )
+        val segs = listOf(DubSegment(id = "s1", index = 0, startMs = 0L, endMs = 2_000L, sourceText = "Hi", translatedText = "Xin chào"))
+
+        // Guard: refuses when only 1 clip exists
+        val blocked = EditOps.demoteClipToOverlay(listOf(c1), segs, emptyList(), emptyList(), "c1", isImageSource = false)
+        assertNull(blocked.createdId)
+        assertEquals(1, blocked.edit.clips.size)
+
+        // Demote c2 -> PIP_VIDEO overlay at 4000..6000ms
+        val demoted = EditOps.demoteClipToOverlay(
+            clips = listOf(c1, c2),
+            segments = segs,
+            importedSegments = emptyList(),
+            overlays = emptyList(),
+            clipId = "c2",
+            isImageSource = false,
+            newOverlayId = "ov_demoted",
+        )
+        assertEquals("ov_demoted", demoted.createdId)
+        assertEquals(1, demoted.edit.clips.size)
+        val pip = demoted.overlays.single()
+        assertEquals(OverlayKind.PIP_VIDEO, pip.kind)
+        assertEquals("sec", pip.sourceId)
+        assertEquals(2.0f, pip.speed, 0.001f)
+        assertEquals(BlendModeKind.SCREEN, pip.blendMode)
+        assertNotNull(pip.adjustments)
+
+        // Promote back -> new main clip
+        val promoted = EditOps.promoteOverlayToMainTrack(
+            clips = demoted.edit.clips,
+            segments = demoted.edit.segments,
+            importedSegments = emptyList(),
+            overlays = demoted.overlays,
+            overlayId = "ov_demoted",
+            newClipId = "c2_back",
+            newOriginId = "o2_back",
+        )
+        assertEquals("c2_back", promoted.createdId)
+        assertTrue(promoted.overlays.isEmpty())
+        assertEquals(2, promoted.edit.clips.size)
+        val restored = promoted.edit.clips.first { it.id == "c2_back" }
+        assertEquals("sec", restored.sourceId)
+        assertEquals(2.0f, restored.speed, 0.001f)
+        assertEquals(0.7f, restored.volume, 0.001f)
+        assertEquals(BlendModeKind.SCREEN, restored.blendMode)
+        assertEquals(0.25f, restored.adjustments?.contrast ?: 0f, 0.001f)
+    }
+}

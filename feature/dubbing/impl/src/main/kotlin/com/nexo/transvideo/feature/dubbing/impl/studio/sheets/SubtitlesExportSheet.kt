@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.MovieFilter
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ import com.nexo.transvideo.core.model.ExportContainer
 import com.nexo.transvideo.core.model.ExportPlatformPreset
 import com.nexo.transvideo.core.model.VideoExportConfig
 import com.nexo.transvideo.core.model.VideoExportMode
+import com.nexo.transvideo.core.ui.components.NexoGradientButton
 import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
 import com.nexo.transvideo.core.ui.theme.NexoShapes
@@ -62,6 +64,7 @@ internal fun SubtitlesExportSheet(
     onUpdateExportConfig: (VideoExportConfig) -> Unit = {},
     onApplyPlatformPreset: (ExportPlatformPreset) -> Unit = {},
     onExportAudioOnly: () -> Unit = {},
+    onOpenExportScreen: () -> Unit = {},
 ) {
     StudioRightSheet(
         title = stringResource(R.string.dubbing_sub_export_title),
@@ -164,6 +167,19 @@ internal fun SubtitlesExportSheet(
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
+
+        NexoGradientButton(
+            onClick = {
+                onDismiss()
+                onOpenExportScreen()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("open_nexo_export_screen_button"),
+        ) {
+            Icon(Icons.Default.MovieFilter, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(stringResource(R.string.nexo_export_cta_open_studio), maxLines = 1)
+        }
 
         Text(
             text = stringResource(R.string.dubbing_edit_preset_export_title),

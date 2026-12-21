@@ -91,20 +91,20 @@ object EditEngineCapabilities {
                     detail = "Chế độ dự phòng Media3 sẽ xuất định dạng MP4 thay vì MOV.",
                 )
             }
-        }
 
-        if (plan.overlays.any { it.kind.equals("ADJUSTMENT", ignoreCase = true) }) {
-            warnings += CapabilityWarning(
-                code = CapabilityWarningCode.UNSUPPORTED_ADJUSTMENT_LAYER,
-                detail = "Lớp điều chỉnh (Adjustment Layer) chưa được render trong phiên bản hiện tại.",
-            )
-        }
+            if (plan.overlays.any { it.kind.equals("ADJUSTMENT", ignoreCase = true) }) {
+                warnings += CapabilityWarning(
+                    code = CapabilityWarningCode.UNSUPPORTED_ADJUSTMENT_LAYER,
+                    detail = "Lớp điều chỉnh (Adjustment Layer) chỉ được render trên bộ xuất Native GLES.",
+                )
+            }
 
-        if (plan.overlays.any { it.kind.equals("PIP_VIDEO", ignoreCase = true) }) {
-            warnings += CapabilityWarning(
-                code = CapabilityWarningCode.UNSUPPORTED_PIP_VIDEO_LAYER,
-                detail = "Lớp video phụ (PIP) chưa được render trong phiên bản hiện tại.",
-            )
+            if (plan.overlays.any { it.kind.equals("PIP_VIDEO", ignoreCase = true) }) {
+                warnings += CapabilityWarning(
+                    code = CapabilityWarningCode.UNSUPPORTED_PIP_VIDEO_LAYER,
+                    detail = "Lớp video phủ (PIP) chỉ được render đầy đủ trên bộ xuất Native GLES.",
+                )
+            }
         }
 
         if (plan.clips.any { it.smoothSlowMo || it.speedCurve?.smoothSlowMo == true }) {
@@ -138,8 +138,8 @@ object EditEngineCapabilities {
             supportsMovContainer = isNative,
             supportsMixDub = isNative,
             supportsThumbStrip = isNative,
-            supportsAdjustmentLayer = false,
-            supportsPipVideoLayer = false,
+            supportsAdjustmentLayer = isNative,
+            supportsPipVideoLayer = isNative,
             supportsOpticalFlowSlowMo = false,
             warnings = warnings,
         )

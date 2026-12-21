@@ -33,8 +33,8 @@ class Batch4CapabilitiesAndToneCurveTest {
         assertTrue(report.supportsReverse)
         assertTrue(report.supportsCubeLut3d)
         assertTrue(report.supportsMovContainer)
-        assertFalse(report.supportsAdjustmentLayer)
-        assertFalse(report.supportsPipVideoLayer)
+        assertTrue(report.supportsAdjustmentLayer)
+        assertTrue(report.supportsPipVideoLayer)
         assertFalse(report.supportsOpticalFlowSlowMo)
         assertFalse(report.hasWarnings)
     }
@@ -78,7 +78,7 @@ class Batch4CapabilitiesAndToneCurveTest {
     }
 
     @Test
-    fun `unsupported overlays and optical flow slowmo warn on native engine too`() {
+    fun `native engine handles adjustment and pip overlays while warning on optical flow slowmo and fallback`() {
         val plan = basePlan(
             clips = listOf(
                 EditPlanClip(id = "c1", sourceId = "s1", srcStartUs = 0L, srcEndUs = 2_000_000L, smoothSlowMo = true),
@@ -88,12 +88,17 @@ class Batch4CapabilitiesAndToneCurveTest {
                 EditPlanOverlay(id = "o2", kind = "PIP_VIDEO", content = "", timelineStartUs = 0L, timelineEndUs = 1_000_000L),
             ),
         )
-        val report = EditEngineCapabilities.assess(plan = plan, sdkInt = 34, nativeAvailable = true)
-        val codes = report.warnings.map { it.code }.toSet()
-        assertEquals(EditEngineKind.NATIVE, report.engine)
-        assertTrue(CapabilityWarningCode.UNSUPPORTED_ADJUSTMENT_LAYER in codes)
-        assertTrue(CapabilityWarningCode.UNSUPPORTED_PIP_VIDEO_LAYER in codes)
-        assertTrue(CapabilityWarningCode.UNSUPPORTED_OPTICAL_FLOW_SLOWMO in codes)
+        val nativeReport = EditEngineCapabilities.assess(plan = plan, sdkInt = 34, nativeAvailable = true)
+        val nativeCodes = nativeReport.warnings.map { it.code }.toSet()
+        assertEquals(EditEngineKind.NATIVE, nativeReport.engine)
+        assertFalse(CapabilityWarningCode.UNSUPPORTED_ADJUSTMENT_LAYER in nativeCodes)
+        assertFalse(CapabilityWarningCode.UNSUPPORTED_PIP_VIDEO_LAYER in nativeCodes)
+        assertTrue(CapabilityWarningCode.UNSUPPORTED_OPTICAL_FLOW_SLOWMO in nativeCodes)
+
+        val fallbackReport = EditEngineCapabilities.assess(plan = plan, sdkInt = 34, nativeAvailable = false)
+        val fallbackCodes = fallbackReport.warnings.map { it.code }.toSet()
+        assertTrue(CapabilityWarningCode.UNSUPPORTED_ADJUSTMENT_LAYER in fallbackCodes)
+        assertTrue(CapabilityWarningCode.UNSUPPORTED_PIP_VIDEO_LAYER in fallbackCodes)
     }
 
     @Test

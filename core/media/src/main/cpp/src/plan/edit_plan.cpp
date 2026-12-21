@@ -582,6 +582,10 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
             if (auto* v = ov->get("sourceId")) spec.sourceId = v->asString();
             if (auto* v = ov->get("srcStartUs")) spec.srcStartUs = v->asInt64(0);
             if (auto* v = ov->get("srcEndUs")) spec.srcEndUs = v->asInt64(0);
+            if (auto* v = ov->get("speed")) spec.speed = std::clamp(v->asDouble(1.0), 0.1, 10.0);
+            if (auto* v = ov->get("volume")) spec.volume = std::clamp(v->asDouble(1.0), 0.0, 2.0);
+            if (auto* v = ov->get("muted")) spec.muted = v->asBool(false);
+            if (auto* v = ov->get("zIndex")) spec.zIndex = v->asInt32(0);
             if (auto* v = ov->get("timelineStartUs")) spec.timelineStartUs = v->asInt64(0);
             if (auto* v = ov->get("timelineEndUs")) spec.timelineEndUs = v->asInt64(0);
             if (auto* v = ov->get("centerX")) spec.centerX = v->asDouble(0.5);

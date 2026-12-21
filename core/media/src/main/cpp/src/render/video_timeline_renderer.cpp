@@ -297,7 +297,12 @@ void drainEncoder(
 std::vector<OverlayDrawItem> collectActiveOverlays(const EditPlanSpec& plan, int64_t timelineUs) {
     std::vector<OverlayDrawItem> out;
     for (const auto& ov : plan.overlays) {
-        if (ov.bitmapPath.empty() || ov.bitmapWidth <= 0 || ov.bitmapHeight <= 0) continue;
+        const bool isAdj = (ov.kind == "ADJUSTMENT");
+        const bool isPip = (ov.kind == "PIP_VIDEO");
+        if (!isAdj && !isPip) {
+            if (ov.bitmapPath.empty() || ov.bitmapWidth <= 0 || ov.bitmapHeight <= 0) continue;
+        }
+        if (isPip && ov.sourceId.empty()) continue;
         if (timelineUs >= ov.timelineStartUs && timelineUs <= ov.timelineEndUs) {
             const int64_t localUs = timelineUs - ov.timelineStartUs;
             const int64_t durUs = std::max<int64_t>(1, ov.timelineEndUs - ov.timelineStartUs);
@@ -312,6 +317,7 @@ std::vector<OverlayDrawItem> collectActiveOverlays(const EditPlanSpec& plan, int
 
             OverlayDrawItem item;
             item.id = ov.id;
+            item.kind = ov.kind.empty() ? "TEXT" : ov.kind;
             item.bitmapPath = ov.bitmapPath;
             item.width = ov.bitmapWidth;
             item.height = ov.bitmapHeight;
@@ -322,6 +328,11 @@ std::vector<OverlayDrawItem> collectActiveOverlays(const EditPlanSpec& plan, int
             item.rotationDeg = static_cast<float>(kfRot) + anim.rotationDeg;
             item.opacity = std::clamp(static_cast<float>(kfOpacity) * anim.alpha, 0.0f, 1.0f);
             item.blendMode = ov.blendMode.empty() ? "NORMAL" : ov.blendMode;
+            item.mask = ov.mask;
+            item.chromaKey = ov.chromaKey;
+            item.adjustments = ov.adjustments;
+            item.hasAdjustments = !ov.adjustments.isIdentity();
+            item.zIndex = ov.zIndex;
             out.push_back(std::move(item));
         }
     }
@@ -1049,6 +1060,139 @@ private:
     bool outEos_ = false;
 };
 
+constexpr size_t kMaxConcurrentPip = 2;
+
+struct PipOverlaySlot {
+    GLuint oesTex = 0;
+    SurfaceTextureBridge bridge{};
+    bool bridgeReady = false;
+    ClipSession session{};
+    std::string overlayId;
+    bool openFailed = false;
+
+    void closeSession() {
+        session.close();
+        overlayId.clear();
+        openFailed = false;
+    }
+
+    void releaseAll(JNIEnv* env) {
+        closeSession();
+        if (bridgeReady) {
+            bridge.release(env);
+            bridgeReady = false;
+        }
+    }
+};
+
+const OverlaySpec* findOverlaySpecById(const EditPlanSpec& plan, const std::string& id) {
+    for (const auto& ov : plan.overlays) {
+        if (ov.id == id) return &ov;
+    }
+    return nullptr;
+}
+
+void resolvePipSlotsForTimelineUs(
+    JNIEnv* env,
+    FrameCompositor& compositor,
+    const EditPlanSpec& plan,
+    int32_t outW,
+    int32_t outH,
+    int32_t fps,
+    int64_t timelineUs,
+    std::vector<PipOverlaySlot>& pipSlots,
+    const std::function<bool()>& isCancelled,
+    std::vector<OverlayDrawItem>& activeOverlays) {
+    if (pipSlots.empty()) return;
+
+    // Close slots whose overlay is no longer active at timelineUs.
+    for (auto& slot : pipSlots) {
+        if (slot.overlayId.empty()) continue;
+        bool stillActive = false;
+        for (const auto& item : activeOverlays) {
+            if (item.kind == "PIP_VIDEO" && item.id == slot.overlayId) {
+                stillActive = true;
+                break;
+            }
+        }
+        if (!stillActive) {
+            slot.closeSession();
+        }
+    }
+
+    for (auto& item : activeOverlays) {
+        if (item.kind != "PIP_VIDEO") continue;
+        const OverlaySpec* spec = findOverlaySpecById(plan, item.id);
+        if (!spec || spec->sourceId.empty()) continue;
+
+        PipOverlaySlot* target = nullptr;
+        for (auto& slot : pipSlots) {
+            if (slot.overlayId == item.id) {
+                target = &slot;
+                break;
+            }
+        }
+        if (!target) {
+            for (auto& slot : pipSlots) {
+                if (slot.overlayId.empty()) {
+                    target = &slot;
+                    break;
+                }
+            }
+        }
+        if (!target) continue;  // Exceeds kMaxConcurrentPip concurrent decoders.
+
+        if (!target->bridgeReady) {
+            std::string bridgeErr;
+            target->oesTex = compositor.createExternalOesTexture();
+            if (!target->bridge.init(env, target->oesTex, bridgeErr)) {
+                target->openFailed = true;
+                target->overlayId = item.id;
+                continue;
+            }
+            target->bridgeReady = true;
+            target->session.oesTex = target->oesTex;
+            target->session.bridge = &target->bridge;
+        }
+
+        if (!target->session.isOpen() && !target->openFailed) {
+            ClipSpec syn{};
+            syn.id = "pip_" + spec->id;
+            syn.sourceId = spec->sourceId;
+            syn.speed = std::clamp(spec->speed, 0.1, 10.0);
+            const int64_t ovDurUs = std::max<int64_t>(1, spec->timelineEndUs - spec->timelineStartUs);
+            syn.srcStartUs = std::max<int64_t>(0, spec->srcStartUs);
+            const int64_t minSrcEndUs = syn.srcStartUs + static_cast<int64_t>(std::llround(ovDurUs * syn.speed));
+            syn.srcEndUs = (spec->srcEndUs > syn.srcStartUs) ? spec->srcEndUs : minSrcEndUs;
+
+            Status pipFail = Status::Ok;
+            std::string pipErr;
+            target->overlayId = item.id;
+            if (!target->session.open(env, plan, syn, outW, outH, fps, isCancelled, pipFail, pipErr)) {
+                target->session.close();
+                target->openFailed = true;
+                continue;
+            }
+        }
+
+        if (target->session.isOpen()) {
+            const int64_t localUs = std::max<int64_t>(0, timelineUs - spec->timelineStartUs);
+            Status pipFail = Status::Ok;
+            std::string pipErr;
+            target->session.advanceToOrPast(localUs, pipFail, pipErr);
+            if (target->session.hasFrame) {
+                item.oesTex = target->session.oesTex;
+                item.srcWidth = target->session.srcW;
+                item.srcHeight = target->session.srcH;
+                item.srcRotationDeg = target->session.srcRot;
+                for (int m = 0; m < 16; ++m) {
+                    item.stMatrix[m] = target->session.lastMatrix[m];
+                }
+            }
+        }
+    }
+}
+
 }  // namespace
 
 Status renderVideoTimeline(
@@ -1245,6 +1389,18 @@ Status renderVideoTimeline(
     sessions[1].oesTex = oesTex[1];
     sessions[1].bridge = &stBridge[1];
 
+    bool hasAnyPipOverlay = false;
+    for (const auto& ov : plan.overlays) {
+        if (ov.kind == "PIP_VIDEO" && !ov.sourceId.empty()) {
+            hasAnyPipOverlay = true;
+            break;
+        }
+    }
+    std::vector<PipOverlaySlot> pipSlots;
+    if (hasAnyPipOverlay) {
+        pipSlots.resize(kMaxConcurrentPip);
+    }
+
     int curSlot = 0;
     bool hasCarryFrame = false;
     if (!sessions[0].open(env, plan, plan.clips[0], outW, outH, fps, isCancelled, failStatus, errorOut)) {
@@ -1271,6 +1427,8 @@ Status renderVideoTimeline(
                     capturedBoundary = true;
                     return false;
                 }
+                resolvePipSlotsForTimelineUs(
+                    env, compositor, plan, outW, outH, fps, timelineUs, pipSlots, isCancelled, fp.activeOverlays);
                 compositor.drawFrame(cur.oesTex, cur.lastMatrix, fp, errorOut);
                 if (!errorOut.empty()) return false;
                 compositor.setPresentationTimeNs(fp.presentationTimeNs);
@@ -1336,6 +1494,8 @@ Status renderVideoTimeline(
                                 cur.advanceToOrPast(targetLocalUsA, failStatus, errorOut);
                                 if (!errorOut.empty()) break;
                             }
+                            resolvePipSlotsForTimelineUs(
+                                env, compositor, plan, outW, outH, fps, timelineUs, pipSlots, isCancelled, toFp.activeOverlays);
                             if (cur.isOpen() && cur.hasFrame) {
                                 const int64_t localUsA = soloEndUs + localUsB;
                                 FrameDrawParams fromFp = buildFrameParams(
@@ -1387,6 +1547,10 @@ Status renderVideoTimeline(
         drainEncoder(encoder, muxer, muxerStarted, muxVideoTrack, true);
     }
 
+    for (auto& slot : pipSlots) {
+        slot.releaseAll(env);
+    }
+    pipSlots.clear();
     stBridge[0].release(env);
     stBridge[1].release(env);
     compositor.release();

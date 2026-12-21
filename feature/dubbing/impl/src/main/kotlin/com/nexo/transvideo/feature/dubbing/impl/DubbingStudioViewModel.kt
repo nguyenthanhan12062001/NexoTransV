@@ -139,6 +139,9 @@ class DubbingStudioViewModel(
             pendingOverlays = local.pendingOverlays,
             pendingMusicTracks = local.pendingMusicTracks,
             pendingEffectClips = local.pendingEffectClips,
+            isExportScreenOpen = local.isExportScreenOpen,
+            exportCompletedSuccess = local.exportCompletedSuccess,
+            exportedGalleryUri = local.exportedGalleryUri,
         )
     }.stateIn(
         scope = viewModelScope,

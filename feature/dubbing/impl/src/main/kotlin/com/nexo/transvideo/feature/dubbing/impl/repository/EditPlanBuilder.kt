@@ -163,7 +163,9 @@ internal object EditPlanBuilder {
 
         val userOverlays = project.overlays
             .filterNot { it.trackId.isNotBlank() && it.trackId in hiddenTrackIds }
-            .map { ov ->
+            .withIndex()
+            .sortedWith(compareBy<IndexedValue<com.nexo.transvideo.core.model.OverlayItem>> { it.value.zIndex }.thenBy { it.index })
+            .map { (_, ov) ->
                 val style = ov.textStyle
                 EditPlanOverlay(
                     id = ov.id,
@@ -184,6 +186,10 @@ internal object EditPlanBuilder {
                     sourceId = ov.sourceId,
                     srcStartUs = ov.srcStartMs.coerceAtLeast(0L) * 1_000L,
                     srcEndUs = ov.srcEndMs.coerceAtLeast(0L) * 1_000L,
+                    speed = ov.speed.coerceIn(VideoClip.MIN_SPEED, VideoClip.MAX_SPEED),
+                    volume = ov.volume.coerceIn(0f, 2f),
+                    muted = ov.muted,
+                    zIndex = ov.zIndex,
                     blendMode = ov.blendMode.name,
                     mask = ov.mask?.toPlanMask(),
                     chromaKey = ov.chromaKey?.toPlanChroma(),

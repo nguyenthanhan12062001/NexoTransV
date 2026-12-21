@@ -191,6 +191,76 @@ object OverlayBitmapRasterizer {
         )
     }
 
+    fun rasterizeImageToRgba(
+        imagePath: String,
+        outFile: File,
+        maxDimPx: Int = 1280,
+    ): Result<RasterizedOverlay> = runCatching {
+        val srcFile = File(imagePath)
+        require(srcFile.isFile) { "Image overlay file not found: $imagePath" }
+        val boundsOpts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(srcFile.absolutePath, boundsOpts)
+        val rawW = boundsOpts.outWidth.coerceAtLeast(1)
+        val rawH = boundsOpts.outHeight.coerceAtLeast(1)
+        var sample = 1
+        while ((rawW / sample) > maxDimPx * 2 || (rawH / sample) > maxDimPx * 2) sample *= 2
+        val decodeOpts = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        var bmp = android.graphics.BitmapFactory.decodeFile(srcFile.absolutePath, decodeOpts)
+            ?: error("Failed to decode bitmap overlay: $imagePath")
+        val orient = runCatching {
+            android.media.ExifInterface(srcFile.absolutePath)
+                .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+        if (orient != android.media.ExifInterface.ORIENTATION_NORMAL && orient != android.media.ExifInterface.ORIENTATION_UNDEFINED) {
+            val mat = android.graphics.Matrix()
+            when (orient) {
+                android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> mat.postScale(-1f, 1f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> mat.postRotate(180f)
+                android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> mat.postScale(1f, -1f)
+                android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { mat.postRotate(90f); mat.postScale(-1f, 1f) }
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> mat.postRotate(90f)
+                android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { mat.postRotate(-90f); mat.postScale(-1f, 1f) }
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> mat.postRotate(-90f)
+            }
+            val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, mat, true)
+            if (rotated !== bmp) bmp.recycle()
+            bmp = rotated
+        }
+        val longest = maxOf(bmp.width, bmp.height)
+        if (longest > maxDimPx) {
+            val scale = maxDimPx.toFloat() / longest.toFloat()
+            val dstW = ((bmp.width * scale).toInt() / 2 * 2).coerceAtLeast(2)
+            val dstH = ((bmp.height * scale).toInt() / 2 * 2).coerceAtLeast(2)
+            val scaled = Bitmap.createScaledBitmap(bmp, dstW, dstH, true)
+            if (scaled !== bmp) bmp.recycle()
+            bmp = scaled
+        }
+        val alignedW = (bmp.width + 1) and 1.inv()
+        val alignedH = (bmp.height + 1) and 1.inv()
+        val finalBmp = if (bmp.width != alignedW || bmp.height != alignedH) {
+            val padded = Bitmap.createBitmap(alignedW, alignedH, Bitmap.Config.ARGB_8888)
+            val c = Canvas(padded)
+            c.drawBitmap(bmp, 0f, 0f, null)
+            bmp.recycle()
+            padded
+        } else if (bmp.config != Bitmap.Config.ARGB_8888) {
+            val conv = bmp.copy(Bitmap.Config.ARGB_8888, false)
+            bmp.recycle()
+            conv
+        } else {
+            bmp
+        }
+        val buf = ByteBuffer.allocate(alignedW * alignedH * 4)
+        finalBmp.copyPixelsToBuffer(buf)
+        finalBmp.recycle()
+        outFile.parentFile?.mkdirs()
+        outFile.writeBytes(buf.array())
+        RasterizedOverlay(path = outFile.absolutePath, width = alignedW, height = alignedH)
+    }
+
     fun materializePlanOverlays(
         plan: EditPlan,
         overlaysDir: File,
@@ -200,8 +270,21 @@ object OverlayBitmapRasterizer {
         if (plan.overlays.isEmpty()) return plan
         val canvasMaxW = (plan.canvas.width * 0.88f).toInt().coerceIn(240, 1920)
         val updated = plan.overlays.map { ov ->
-            if (!ov.bitmapPath.isNullOrBlank() && File(ov.bitmapPath).exists()) {
+            if (ov.kind.equals("ADJUSTMENT", ignoreCase = true) || ov.kind.equals("PIP_VIDEO", ignoreCase = true)) {
                 return@map ov
+            }
+            if (!ov.bitmapPath.isNullOrBlank() && File(ov.bitmapPath).exists()) {
+                val isRawRgba = ov.bitmapPath.endsWith(".rgba", ignoreCase = true) && ov.bitmapWidth > 0 && ov.bitmapHeight > 0
+                if (isRawRgba) return@map ov
+                val safeId = ov.id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                val outFile = File(overlaysDir, "${safeId}_img_${revision}.rgba")
+                val maxDim = maxOf(plan.canvas.width, plan.canvas.height).coerceIn(512, 1920)
+                val raster = rasterizeImageToRgba(ov.bitmapPath, outFile, maxDimPx = maxDim).getOrNull()
+                return@map if (raster != null) {
+                    ov.copy(bitmapPath = raster.path, bitmapWidth = raster.width, bitmapHeight = raster.height)
+                } else {
+                    ov
+                }
             }
             if (ov.content.isBlank()) return@map ov
             val safeId = ov.id.replace(Regex("[^a-zA-Z0-9_-]"), "_")

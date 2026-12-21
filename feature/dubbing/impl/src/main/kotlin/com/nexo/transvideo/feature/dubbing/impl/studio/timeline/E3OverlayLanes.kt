@@ -28,6 +28,7 @@ import com.nexo.transvideo.core.model.AudioOverlayTrack
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.EffectInstance
 import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.OverlayKind
 import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.VideoClip
 
@@ -72,7 +73,9 @@ internal fun TextOverlayLaneCanvas(
                         val tappedMs = (latestPlayheadMs + ((offset.x - centerX) / pxPerSec) * 1000f)
                             .toLong()
                             .coerceIn(0L, safeDurationMs)
-                        val hit = latestOverlays.firstOrNull { tappedMs in it.startMs..it.endMs }
+                        val hit = latestOverlays
+                            .sortedByDescending { it.zIndex }
+                            .firstOrNull { tappedMs in it.startMs..it.endMs }
                         if (hit != null) {
                             onSelectOverlay(hit.id)
                         } else {
@@ -88,14 +91,25 @@ internal fun TextOverlayLaneCanvas(
             val cornerPx = 5.dp.toPx()
             val blockH = (size.height - padPx * 2f).coerceAtLeast(14f)
 
-            for (ov in overlays) {
+            for (ov in overlays.sortedBy { it.zIndex }) {
                 val x0 = msToX(ov.startMs)
                 val x1 = msToX(ov.endMs.coerceAtLeast(ov.startMs + 250L))
                 if (x1 < -20f || x0 > size.width + 20f) continue
                 val blockW = (x1 - x0).coerceAtLeast(8f)
                 val isSelected = ov.id == selectedOverlayId
+                val kindFill = when (ov.kind) {
+                    OverlayKind.BITMAP -> Color(0xFF2DD4BF)
+                    OverlayKind.PIP_VIDEO -> Color(0xFF7C5CFF)
+                    OverlayKind.ADJUSTMENT -> Color(0xFFF59E0B)
+                    OverlayKind.TEXT, OverlayKind.STICKER, OverlayKind.SUBTITLE -> blockColor
+                }
+                val kindTextColor = when (ov.kind) {
+                    OverlayKind.BITMAP, OverlayKind.ADJUSTMENT -> Color(0xFF0D1017)
+                    OverlayKind.PIP_VIDEO -> Color.White
+                    OverlayKind.TEXT, OverlayKind.STICKER, OverlayKind.SUBTITLE -> textColor
+                }
                 drawRoundRect(
-                    color = if (isSelected) blockColor.copy(alpha = 0.55f) else blockColor,
+                    color = if (isSelected) kindFill.copy(alpha = 0.72f) else kindFill,
                     topLeft = Offset(x0, padPx),
                     size = Size(blockW, blockH),
                     cornerRadius = CornerRadius(cornerPx, cornerPx),
@@ -110,8 +124,21 @@ internal fun TextOverlayLaneCanvas(
                     )
                 }
                 if (blockW > 26f) {
-                    val label = ov.text.trim().ifBlank { "T" }.replace('\n', ' ')
-                    val maxChars = (blockW / 11f).toInt().coerceIn(3, 24)
+                    val kindTag = when (ov.kind) {
+                        OverlayKind.BITMAP -> "Ảnh "
+                        OverlayKind.PIP_VIDEO -> "PIP "
+                        OverlayKind.ADJUSTMENT -> "Màu "
+                        OverlayKind.TEXT, OverlayKind.STICKER, OverlayKind.SUBTITLE -> ""
+                    }
+                    val fallbackTitle = when (ov.kind) {
+                        OverlayKind.BITMAP -> "Ảnh"
+                        OverlayKind.PIP_VIDEO -> "PIP"
+                        OverlayKind.ADJUSTMENT -> "Chỉnh màu"
+                        OverlayKind.TEXT, OverlayKind.STICKER, OverlayKind.SUBTITLE -> "T"
+                    }
+                    val baseTitle = ov.text.trim().ifBlank { fallbackTitle }.replace('\n', ' ')
+                    val label = "[L${ov.zIndex + 1}] $kindTag$baseTitle"
+                    val maxChars = (blockW / 11f).toInt().coerceIn(3, 28)
                     val snippet = if (label.length > maxChars) label.take(maxChars - 1) + "…" else label
                     drawText(
                         textMeasurer = textMeasurer,
@@ -121,7 +148,7 @@ internal fun TextOverlayLaneCanvas(
                         overflow = TextOverflow.Ellipsis,
                         size = Size((blockW - 12f).coerceAtLeast(8f), blockH),
                         style = TextStyle(
-                            color = textColor,
+                            color = kindTextColor,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),

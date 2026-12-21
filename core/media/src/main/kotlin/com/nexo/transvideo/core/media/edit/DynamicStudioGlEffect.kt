@@ -14,9 +14,13 @@ import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 import com.nexo.transvideo.core.common.AnimationEval
 import com.nexo.transvideo.core.model.ColorAdjustments
+import com.nexo.transvideo.core.model.ColorWheelValue
+import com.nexo.transvideo.core.model.ColorWheels
 import com.nexo.transvideo.core.model.EffectInstance
 import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.MaskShape
+import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.OverlayKind
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.core.media.edit.Media3EffectFactory.toModelFloatKeyframes
 import java.io.IOException
@@ -199,6 +203,7 @@ data class StudioGlFrameState(
             clipStartTimelineMs: Long,
             effects: List<EffectInstance>,
             timelineMs: Long,
+            overlays: List<OverlayItem> = emptyList(),
         ): StudioGlFrameState {
             val ids = IntArray(MAX_STACKED_EFFECTS)
             val intensities = FloatArray(MAX_STACKED_EFFECTS)
@@ -247,7 +252,19 @@ data class StudioGlFrameState(
                 contrast = clip.filter.contrast,
                 saturation = clip.filter.saturation,
             )
-            val adj = clip.adjustments?.takeUnless { it.isIdentity() }
+            val activeAdjOverlays = overlays
+                .filter {
+                    it.kind == OverlayKind.ADJUSTMENT &&
+                        it.adjustments != null &&
+                        !it.adjustments!!.isIdentity() &&
+                        it.opacity > 0.001f &&
+                        timelineMs in it.startMs..it.endMs.coerceAtLeast(it.startMs + 1L)
+                }
+                .sortedBy { it.zIndex }
+            val mergedAdj = activeAdjOverlays.fold(clip.adjustments) { acc, ov ->
+                mergeAdjustmentLayer(acc, ov.adjustments!!, ov.opacity.coerceIn(0f, 1f))
+            }
+            val adj = mergedAdj?.takeUnless { it.isIdentity() }
             val planAdj = adj?.let {
                 EditPlanColorAdjustments(
                     exposure = it.exposure,
@@ -330,6 +347,44 @@ data class StudioGlFrameState(
                 effectIntensities = intensities,
                 effectSpeeds = speeds,
                 effectTimeSec = timelineMs / 1000f,
+            )
+        }
+
+        private fun mergeAdjustmentLayer(
+            base: ColorAdjustments?,
+            layer: ColorAdjustments,
+            opacity: Float,
+        ): ColorAdjustments {
+            val b = base ?: ColorAdjustments()
+            val w = opacity.coerceIn(0f, 1f)
+            fun blendWheel(bw: ColorWheelValue, lw: ColorWheelValue) = ColorWheelValue(
+                r = (bw.r + lw.r * w).coerceIn(-1f, 1f),
+                g = (bw.g + lw.g * w).coerceIn(-1f, 1f),
+                b = (bw.b + lw.b * w).coerceIn(-1f, 1f),
+                luminance = (bw.luminance + lw.luminance * w).coerceIn(-1f, 1f),
+            )
+            return b.copy(
+                exposure = (b.exposure + layer.exposure * w).coerceIn(-2f, 2f),
+                brightness = (b.brightness + layer.brightness * w).coerceIn(-1f, 1f),
+                contrast = (b.contrast + layer.contrast * w).coerceIn(-1f, 1f),
+                saturation = (b.saturation + layer.saturation * w).coerceIn(-1f, 1f),
+                vibrance = (b.vibrance + layer.vibrance * w).coerceIn(-1f, 1f),
+                highlights = (b.highlights + layer.highlights * w).coerceIn(-1f, 1f),
+                shadows = (b.shadows + layer.shadows * w).coerceIn(-1f, 1f),
+                whites = (b.whites + layer.whites * w).coerceIn(-1f, 1f),
+                blacks = (b.blacks + layer.blacks * w).coerceIn(-1f, 1f),
+                temperature = (b.temperature + layer.temperature * w).coerceIn(-1f, 1f),
+                tint = (b.tint + layer.tint * w).coerceIn(-1f, 1f),
+                fade = (b.fade + layer.fade * w).coerceIn(0f, 1f),
+                sharpen = (b.sharpen + layer.sharpen * w).coerceIn(0f, 1f),
+                vignette = (b.vignette + layer.vignette * w).coerceIn(0f, 1f),
+                grain = (b.grain + layer.grain * w).coerceIn(0f, 1f),
+                wheels = ColorWheels(
+                    shadows = blendWheel(b.wheels.shadows, layer.wheels.shadows),
+                    midtones = blendWheel(b.wheels.midtones, layer.wheels.midtones),
+                    highlights = blendWheel(b.wheels.highlights, layer.wheels.highlights),
+                ),
+                curves = if (layer.curves != b.curves && w > 0.25f) layer.curves else b.curves,
             )
         }
 

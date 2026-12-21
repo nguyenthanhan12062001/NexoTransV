@@ -107,6 +107,7 @@ internal fun VideoPreviewPane(
     onPreviewClipTransform: ((clipId: String, posX: Float, posY: Float, scale: Float, rotationDeg: Float) -> Unit)? = null,
     onCommitClipTransform: ((clipId: String, posX: Float, posY: Float, scale: Float, rotationDeg: Float) -> Unit)? = null,
     onToggleClipTransformKeyframe: ((clipId: String) -> Unit)? = null,
+    isPlaying: Boolean = false,
 ) {
     val palette = NexoTheme.colors
     val sourceAspect = remember(project.width, project.height) {
@@ -362,13 +363,18 @@ internal fun VideoPreviewPane(
                 }
             }
 
-            // Interactive Text / Sticker overlays active at current playhead
+            // Interactive overlays active at current playhead (sorted bottom-to-top by zIndex)
             val visibleOverlays = remember(overlays, playheadMs) {
                 overlays.filter { ov ->
                     ov.kind != OverlayKind.SUBTITLE &&
-                        ov.text.isNotBlank() &&
-                        playheadMs in ov.startMs..ov.endMs.coerceAtLeast(ov.startMs + 1L)
-                }
+                        playheadMs in ov.startMs..ov.endMs.coerceAtLeast(ov.startMs + 1L) &&
+                        when (ov.kind) {
+                            OverlayKind.BITMAP -> !ov.imagePath.isNullOrBlank()
+                            OverlayKind.PIP_VIDEO -> !ov.sourceId.isNullOrBlank()
+                            OverlayKind.ADJUSTMENT -> true
+                            else -> ov.text.isNotBlank()
+                        }
+                }.sortedBy { it.zIndex }
             }
             if (visibleOverlays.isNotEmpty()) {
                 InteractivePreviewOverlayLayer(
@@ -378,6 +384,8 @@ internal fun VideoPreviewPane(
                     onSelectOverlay = onSelectOverlay,
                     onUpdateOverlay = onUpdateOverlay,
                     onDeleteOverlay = onDeleteOverlay,
+                    project = project,
+                    isPlaying = isPlaying,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

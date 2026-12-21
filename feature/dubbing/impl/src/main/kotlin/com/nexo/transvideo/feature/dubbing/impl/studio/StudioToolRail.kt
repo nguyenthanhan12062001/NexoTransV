@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Speed
@@ -79,6 +80,7 @@ internal fun StudioToolRail(
     onEditRotateClip: () -> Unit = {},
     onEditFlipClip: () -> Unit = {},
     onEditToggleFreeze: () -> Unit = {},
+    onEditDemoteClipToOverlay: () -> Unit = {},
 ) {
     if (isCollapsed) return
 
@@ -190,6 +192,15 @@ internal fun StudioToolRail(
                     showLabel = showLabels,
                     onClick = { onEditOpenTool(ClipTool.TEXT) },
                     modifier = Modifier.testTag("rail_edit_text"),
+                )
+                NexoRailItem(
+                    icon = Icons.Default.Layers,
+                    label = stringResource(R.string.dubbing_edit_overlay),
+                    selected = activeClipTool == ClipTool.OVERLAY,
+                    enabled = enabled,
+                    showLabel = showLabels,
+                    onClick = { onEditOpenTool(ClipTool.OVERLAY) },
+                    modifier = Modifier.testTag("rail_edit_overlay"),
                 )
                 NexoRailItem(
                     icon = Icons.Default.MusicNote,
@@ -309,6 +320,15 @@ internal fun StudioToolRail(
                     showLabel = showLabels,
                     onClick = onEditDuplicateClip,
                     modifier = Modifier.testTag("rail_edit_duplicate"),
+                )
+                NexoRailItem(
+                    icon = Icons.Default.PictureInPictureAlt,
+                    label = stringResource(R.string.clip_to_overlay),
+                    selected = false,
+                    enabled = enabled && canDeleteClip,
+                    showLabel = showLabels,
+                    onClick = onEditDemoteClipToOverlay,
+                    modifier = Modifier.testTag("rail_edit_demote_to_overlay"),
                 )
                 NexoRailItem(
                     icon = Icons.Default.AcUnit,

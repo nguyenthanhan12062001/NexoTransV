@@ -252,6 +252,13 @@ interface DubbingRepository {
         insertAtTimelineMs: Long? = null,
     ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
 
+    suspend fun addMediaOverlay(
+        projectId: String,
+        mediaUriString: String,
+        displayName: String = "",
+        startMs: Long = 0L,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
     suspend fun exportEditedVideoOnly(
         projectId: String,
     ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))

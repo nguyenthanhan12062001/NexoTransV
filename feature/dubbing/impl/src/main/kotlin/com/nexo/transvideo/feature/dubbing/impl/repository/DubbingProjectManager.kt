@@ -20,7 +20,9 @@ import com.nexo.transvideo.core.model.ExportContainer
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.MediaSource
 import com.nexo.transvideo.core.model.MediaSourceKind
+import android.net.Uri
 import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.OverlayKind
 import com.nexo.transvideo.core.model.PipelinePhase
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.ProjectStage
@@ -597,6 +599,99 @@ internal class DubbingProjectManager(
                     importedSegments = nextImported,
                     durationMs = totalMs,
                     stage = nextStage,
+                    outputVideoPath = null,
+                    editRevision = proj.editRevision + 1,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    suspend fun addMediaOverlay(
+        projectId: String,
+        mediaUriString: String,
+        displayName: String,
+        startMs: Long,
+    ): Result<DubbingProject> = withContext(dispatchers.io) {
+        val meta = mediaProcessor.readVideoMetadata(mediaUriString).getOrElse {
+            return@withContext Result.failure(it)
+        }
+        val sourceId = "src_${UUID.randomUUID().toString().take(8)}"
+        val overlayId = "ov_${UUID.randomUUID().toString().take(8)}"
+        val rawDur = if (meta.isImage) {
+            VideoClip.DEFAULT_IMAGE_DURATION_MS
+        } else {
+            meta.durationMs.coerceAtLeast(VideoClip.MIN_CLIP_DURATION_MS)
+        }
+        if (!meta.isImage && meta.durationMs <= 0L) {
+            return@withContext Result.failure(IllegalArgumentException("Không đọc được thời lượng video phủ."))
+        }
+        var localImagePath: String? = null
+        if (meta.isImage) {
+            val overlaysDir = File(storage.projectDir(projectId), "overlays").apply { mkdirs() }
+            val dst = File(overlaysDir, "img_${sourceId}.bin")
+            val copied = runCatching {
+                val uri = Uri.parse(mediaUriString)
+                val input = if (uri.scheme.equals("content", ignoreCase = true) || uri.scheme.equals("file", ignoreCase = true)) {
+                    context?.contentResolver?.openInputStream(uri)
+                } else {
+                    File(mediaUriString).takeIf { it.isFile }?.inputStream()
+                }
+                input?.use { ins -> dst.outputStream().use { outs -> ins.copyTo(outs) } }
+                dst.isFile && dst.length() > 0L
+            }.getOrDefault(false)
+            localImagePath = if (copied) dst.absolutePath else mediaUriString
+        }
+        val newSource = MediaSource(
+            id = sourceId,
+            uriString = if (meta.isImage && localImagePath != null && File(localImagePath).isFile) {
+                Uri.fromFile(File(localImagePath)).toString()
+            } else {
+                mediaUriString
+            },
+            displayName = displayName.ifBlank { if (meta.isImage) "Ảnh_${sourceId.takeLast(4)}" else "PIP_${sourceId.takeLast(4)}" },
+            durationMs = rawDur,
+            width = meta.width,
+            height = meta.height,
+            hasAudio = if (meta.isImage) false else meta.hasAudioTrack,
+            kind = if (meta.isImage) MediaSourceKind.IMAGE else MediaSourceKind.VIDEO,
+            mimeType = if (meta.isImage) meta.mimeType.ifBlank { "image/jpeg" } else meta.mimeType.ifBlank { "video/mp4" },
+        )
+        state.mutateProjectLocked(projectId) { proj ->
+            val totalMs = TimelineMapper.totalDurationMs(proj.videoClips, proj.durationMs).coerceAtLeast(3_000L)
+            val safeStart = startMs.coerceIn(0L, (totalMs - 200L).coerceAtLeast(0L))
+            val safeEnd = (safeStart + rawDur).coerceAtMost(totalMs).coerceAtLeast(safeStart + 200L)
+            val nextZ = (proj.overlays.maxOfOrNull { it.zIndex } ?: -1) + 1
+            val item = OverlayItem(
+                id = overlayId,
+                kind = if (meta.isImage) OverlayKind.BITMAP else OverlayKind.PIP_VIDEO,
+                text = newSource.displayName,
+                imagePath = localImagePath,
+                sourceId = sourceId,
+                srcStartMs = 0L,
+                srcEndMs = rawDur,
+                startMs = safeStart,
+                endMs = safeEnd,
+                x = 0.5f,
+                y = 0.5f,
+                scale = 0.5f,
+                opacity = 1f,
+                speed = 1f,
+                volume = if (meta.isImage) 0f else 1f,
+                muted = meta.isImage,
+                zIndex = nextZ,
+            )
+            val nextSources = ensureMainSource(proj.mediaSources, proj) + newSource
+            val nextOverlays = EditOps.addOverlay(proj.overlays, item)
+            invalidateDerivedMediaArtifacts(
+                projectId = projectId,
+                outputVideoPath = proj.outputVideoPath,
+                invalidateAudioMix = !meta.isImage && meta.hasAudioTrack,
+            )
+            Result.success(
+                proj.copy(
+                    mediaSources = nextSources,
+                    overlays = nextOverlays,
                     outputVideoPath = null,
                     editRevision = proj.editRevision + 1,
                     updatedAtEpochMs = System.currentTimeMillis(),

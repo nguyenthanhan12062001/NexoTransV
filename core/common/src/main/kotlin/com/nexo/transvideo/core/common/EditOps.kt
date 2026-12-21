@@ -15,6 +15,7 @@ import com.nexo.transvideo.core.model.FloatKeyframe
 import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.NormalizedRect
 import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.OverlayKind
 import com.nexo.transvideo.core.model.SpeedCurve
 import com.nexo.transvideo.core.model.SpeedCurvePoint
 import com.nexo.transvideo.core.model.SpeedCurvePreset
@@ -23,6 +24,13 @@ import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.Track
 import com.nexo.transvideo.core.model.VideoClip
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToLong
+
+data class OverlayTrackMoveResult(
+    val edit: EditResult,
+    val overlays: List<OverlayItem>,
+    val createdId: String? = null,
+)
 
 data class EditResult(
     val clips: List<VideoClip>,
@@ -594,19 +602,45 @@ object EditOps {
         newEndMs: Long,
         maxTimelineMs: Long = Long.MAX_VALUE,
         minDurationMs: Long = 200L,
+        maxSourceDurationMs: Long = Long.MAX_VALUE,
     ): List<OverlayItem> = overlays.map { item ->
         if (item.id != overlayId) return@map item
         val upperBound = if (maxTimelineMs < Long.MAX_VALUE) maxTimelineMs.coerceAtLeast(minDurationMs) else Long.MAX_VALUE
-        val safeStart = newStartMs.coerceIn(0L, (newEndMs - minDurationMs).coerceAtLeast(0L)).coerceAtMost(
+        var safeStart = newStartMs.coerceIn(0L, (newEndMs - minDurationMs).coerceAtLeast(0L)).coerceAtMost(
             (upperBound - minDurationMs).coerceAtLeast(0L)
         )
-        val safeEnd = newEndMs.coerceIn((safeStart + minDurationMs).coerceAtMost(upperBound), upperBound)
+        var safeEnd = newEndMs.coerceIn((safeStart + minDurationMs).coerceAtMost(upperBound), upperBound)
         if (safeStart == item.startMs && safeEnd == item.endMs) return@map item
+        val safeSpeed = item.speed.coerceIn(VideoClip.MIN_SPEED, VideoClip.MAX_SPEED)
+        var nextSrcStart = item.srcStartMs
+        var nextSrcEnd = item.srcEndMs
+        if (item.kind == OverlayKind.PIP_VIDEO && item.srcEndMs > item.srcStartMs) {
+            val origDeltaStart = safeStart - item.startMs
+            val proposedSrcStart = (item.srcStartMs + (origDeltaStart * safeSpeed).roundToLong())
+                .coerceAtLeast(0L)
+            if (proposedSrcStart == 0L && origDeltaStart < 0L) {
+                val maxLeadTl = (item.srcStartMs / safeSpeed).roundToLong()
+                safeStart = (item.startMs - maxLeadTl).coerceAtLeast(0L)
+            }
+            nextSrcStart = (item.srcStartMs + ((safeStart - item.startMs) * safeSpeed).roundToLong())
+                .coerceAtLeast(0L)
+            val rawSrcEnd = nextSrcStart + (((safeEnd - safeStart).coerceAtLeast(minDurationMs)) * safeSpeed).roundToLong()
+            if (maxSourceDurationMs < Long.MAX_VALUE && rawSrcEnd > maxSourceDurationMs) {
+                nextSrcEnd = maxSourceDurationMs
+                val maxTlDur = ((nextSrcEnd - nextSrcStart).coerceAtLeast(1L) / safeSpeed).roundToLong()
+                    .coerceAtLeast(minDurationMs)
+                safeEnd = (safeStart + maxTlDur).coerceAtMost(upperBound)
+            } else {
+                nextSrcEnd = rawSrcEnd.coerceAtLeast(nextSrcStart + 100L)
+            }
+        }
         val deltaStart = safeStart - item.startMs
         val newDur = (safeEnd - safeStart).coerceAtLeast(minDurationMs)
         item.copy(
             startMs = safeStart,
             endMs = safeEnd,
+            srcStartMs = nextSrcStart,
+            srcEndMs = nextSrcEnd,
             anchor = null,
             keyframesX = shiftOrSliceKeyframes(item.keyframesX, deltaStart, newDur, item.x),
             keyframesY = shiftOrSliceKeyframes(item.keyframesY, deltaStart, newDur, item.y),
@@ -615,6 +649,161 @@ object EditOps {
             keyframesOpacity = shiftOrSliceKeyframes(item.keyframesOpacity, deltaStart, newDur, item.opacity),
         )
     }.sortedBy { it.startMs }
+
+    fun normalizeOverlayLayers(overlays: List<OverlayItem>): List<OverlayItem> {
+        val ordered = overlays.withIndex()
+            .sortedWith(compareBy<IndexedValue<OverlayItem>> { it.value.zIndex }.thenBy { it.index })
+            .mapIndexed { newZ, indexed -> indexed.value.id to newZ }
+            .toMap()
+        return overlays.map { it.copy(zIndex = ordered[it.id] ?: it.zIndex) }
+    }
+
+    fun bringOverlayForward(overlays: List<OverlayItem>, overlayId: String): List<OverlayItem> {
+        val ordered = overlays.withIndex()
+            .sortedWith(compareBy<IndexedValue<OverlayItem>> { it.value.zIndex }.thenBy { it.index })
+            .map { it.value }
+            .toMutableList()
+        val idx = ordered.indexOfFirst { it.id == overlayId }
+        if (idx < 0 || idx >= ordered.lastIndex) return normalizeOverlayLayers(overlays)
+        val tmp = ordered[idx]
+        ordered[idx] = ordered[idx + 1]
+        ordered[idx + 1] = tmp
+        return ordered.mapIndexed { z, item -> item.copy(zIndex = z) }.sortedBy { it.startMs }
+    }
+
+    fun sendOverlayBackward(overlays: List<OverlayItem>, overlayId: String): List<OverlayItem> {
+        val ordered = overlays.withIndex()
+            .sortedWith(compareBy<IndexedValue<OverlayItem>> { it.value.zIndex }.thenBy { it.index })
+            .map { it.value }
+            .toMutableList()
+        val idx = ordered.indexOfFirst { it.id == overlayId }
+        if (idx <= 0) return normalizeOverlayLayers(overlays)
+        val tmp = ordered[idx]
+        ordered[idx] = ordered[idx - 1]
+        ordered[idx - 1] = tmp
+        return ordered.mapIndexed { z, item -> item.copy(zIndex = z) }.sortedBy { it.startMs }
+    }
+
+    fun demoteClipToOverlay(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        overlays: List<OverlayItem>,
+        clipId: String,
+        isImageSource: Boolean,
+        imagePath: String? = null,
+        newOverlayId: String = nextId("ov"),
+    ): OverlayTrackMoveResult {
+        if (clips.size <= 1) {
+            return OverlayTrackMoveResult(EditResult(clips, segments, importedSegments), overlays, null)
+        }
+        val idx = clips.indexOfFirst { it.id == clipId }
+        if (idx < 0) {
+            return OverlayTrackMoveResult(EditResult(clips, segments, importedSegments), overlays, null)
+        }
+        val target = clips[idx]
+        val startMs = TimelineMapper.clipStartMs(clips, idx)
+        val durMs = target.timelineDurationMs.coerceAtLeast(200L)
+        val nextZ = (overlays.maxOfOrNull { it.zIndex } ?: -1) + 1
+        val kind = if (isImageSource) OverlayKind.BITMAP else OverlayKind.PIP_VIDEO
+        val ov = OverlayItem(
+            id = newOverlayId,
+            kind = kind,
+            imagePath = if (isImageSource) imagePath else null,
+            sourceId = target.sourceId,
+            srcStartMs = target.srcStartMs,
+            srcEndMs = target.srcEndMs,
+            startMs = startMs,
+            endMs = startMs + durMs,
+            x = target.posX.coerceIn(0.05f, 0.95f),
+            y = target.posY.coerceIn(0.05f, 0.95f),
+            scale = (target.scale * 0.5f).coerceIn(0.2f, 2f),
+            rotationDegrees = target.transformRotationDeg,
+            opacity = target.opacity,
+            speed = target.safeSpeed,
+            volume = target.volume,
+            muted = target.volume <= 0.001f,
+            blendMode = target.blendMode,
+            mask = target.mask,
+            chromaKey = target.chromaKey,
+            adjustments = target.adjustments,
+            animIn = target.animIn,
+            animOut = target.animOut,
+            animLoop = target.animLoop,
+            keyframesX = target.keyframesX,
+            keyframesY = target.keyframesY,
+            keyframesScale = target.keyframesScale,
+            keyframesRotation = target.keyframesRotation,
+            keyframesOpacity = target.keyframesOpacity,
+            zIndex = nextZ,
+        )
+        val editRes = deleteClip(clips, segments, importedSegments, clipId)
+        val totalAfter = TimelineMapper.totalDurationMs(editRes.clips).coerceAtLeast(durMs)
+        val clampedStart = ov.startMs.coerceIn(0L, (totalAfter - durMs).coerceAtLeast(0L))
+        val clampedOv = ov.copy(startMs = clampedStart, endMs = clampedStart + durMs)
+        return OverlayTrackMoveResult(
+            edit = editRes,
+            overlays = addOverlay(overlays, clampedOv),
+            createdId = clampedOv.id,
+        )
+    }
+
+    fun promoteOverlayToMainTrack(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        overlays: List<OverlayItem>,
+        overlayId: String,
+        newClipId: String = nextId("clip"),
+        newOriginId: String = nextId("orig"),
+    ): OverlayTrackMoveResult {
+        val ov = overlays.firstOrNull { it.id == overlayId }
+            ?: return OverlayTrackMoveResult(EditResult(clips, segments, importedSegments), overlays, null)
+        val srcId = ov.sourceId?.takeIf { it.isNotBlank() }
+            ?: return OverlayTrackMoveResult(EditResult(clips, segments, importedSegments), overlays, null)
+        if (ov.kind != OverlayKind.PIP_VIDEO && ov.kind != OverlayKind.BITMAP) {
+            return OverlayTrackMoveResult(EditResult(clips, segments, importedSegments), overlays, null)
+        }
+        val safeSrcStart = ov.srcStartMs.coerceAtLeast(0L)
+        val minDur = VideoClip.MIN_CLIP_DURATION_MS
+        val ovDur = (ov.endMs - ov.startMs).coerceAtLeast(minDur)
+        val safeSrcEnd = if (ov.srcEndMs > safeSrcStart) ov.srcEndMs else safeSrcStart + ovDur
+        val clip = VideoClip(
+            id = newClipId,
+            originId = newOriginId,
+            sourceId = srcId,
+            srcStartMs = safeSrcStart,
+            srcEndMs = safeSrcEnd.coerceAtLeast(safeSrcStart + minDur),
+            speed = if (ov.kind == OverlayKind.PIP_VIDEO) ov.speed.coerceIn(VideoClip.MIN_SPEED, VideoClip.MAX_SPEED) else 1f,
+            volume = if (ov.kind == OverlayKind.BITMAP || ov.muted) 0f else ov.volume.coerceIn(0f, 2f),
+            blendMode = ov.blendMode,
+            opacity = ov.opacity.coerceIn(0f, 1f),
+            mask = ov.mask,
+            chromaKey = ov.chromaKey,
+            adjustments = ov.adjustments,
+            animIn = ov.animIn,
+            animOut = ov.animOut,
+            animLoop = ov.animLoop,
+            posX = ov.x,
+            posY = ov.y,
+            scale = 1f,
+            transformRotationDeg = ov.rotationDegrees,
+            keyframesX = ov.keyframesX,
+            keyframesY = ov.keyframesY,
+            keyframesScale = ov.keyframesScale,
+            keyframesRotation = ov.keyframesRotation,
+            keyframesOpacity = ov.keyframesOpacity,
+        )
+        val pos = TimelineMapper.timelineToSource(clips, ov.startMs)
+        val insertIndex = (pos.clipIndex + 1).coerceIn(0, clips.size)
+        val editRes = addClip(clips, segments, importedSegments, clip, insertIndex)
+        val nextOverlays = deleteOverlay(overlays, overlayId)
+        return OverlayTrackMoveResult(
+            edit = editRes,
+            overlays = nextOverlays,
+            createdId = clip.id,
+        )
+    }
 
     fun setSpeedCurve(
         clips: List<VideoClip>,
@@ -827,6 +1016,29 @@ object EditOps {
         )
     }.sortedBy { it.startMs }
 
+    fun splitOverlay(
+        overlays: List<OverlayItem>,
+        overlayId: String,
+        atTimelineMs: Long,
+        minDurationMs: Long = 100L,
+        rightId: String = nextId("ov"),
+    ): List<OverlayItem> {
+        val out = mutableListOf<OverlayItem>()
+        for (item in overlays) {
+            if (item.id == overlayId &&
+                atTimelineMs - item.startMs >= minDurationMs &&
+                item.endMs - atTimelineMs >= minDurationMs
+            ) {
+                val (left, right) = splitSingleOverlay(item, atTimelineMs, rightId)
+                out.add(left)
+                out.add(right)
+            } else {
+                out.add(item)
+            }
+        }
+        return out.sortedBy { it.startMs }
+    }
+
     fun splitAllOverlays(
         overlays: List<OverlayItem>,
         atTimelineMs: Long,
@@ -835,13 +1047,51 @@ object EditOps {
         val out = mutableListOf<OverlayItem>()
         for (item in overlays) {
             if (atTimelineMs - item.startMs >= minDurationMs && item.endMs - atTimelineMs >= minDurationMs) {
-                out.add(item.copy(endMs = atTimelineMs))
-                out.add(item.copy(id = nextId("ov"), startMs = atTimelineMs))
+                val (left, right) = splitSingleOverlay(item, atTimelineMs, nextId("ov"))
+                out.add(left)
+                out.add(right)
             } else {
                 out.add(item)
             }
         }
         return out.sortedBy { it.startMs }
+    }
+
+    private fun splitSingleOverlay(
+        item: OverlayItem,
+        atTimelineMs: Long,
+        rightId: String,
+    ): Pair<OverlayItem, OverlayItem> {
+        val leftDur = (atTimelineMs - item.startMs).coerceAtLeast(1L)
+        val rightDur = (item.endMs - atTimelineMs).coerceAtLeast(1L)
+        val safeSpeed = item.speed.coerceIn(VideoClip.MIN_SPEED, VideoClip.MAX_SPEED)
+        val isPip = item.kind == OverlayKind.PIP_VIDEO && item.srcEndMs > item.srcStartMs
+        val splitSrcMs = if (isPip) {
+            (item.srcStartMs + (leftDur * safeSpeed).roundToLong()).coerceIn(item.srcStartMs, item.srcEndMs)
+        } else {
+            item.srcEndMs
+        }
+        val left = item.copy(
+            endMs = atTimelineMs,
+            srcEndMs = if (isPip) splitSrcMs else item.srcEndMs,
+            keyframesX = shiftOrSliceKeyframes(item.keyframesX, 0L, leftDur, item.x),
+            keyframesY = shiftOrSliceKeyframes(item.keyframesY, 0L, leftDur, item.y),
+            keyframesScale = shiftOrSliceKeyframes(item.keyframesScale, 0L, leftDur, item.scale),
+            keyframesRotation = shiftOrSliceKeyframes(item.keyframesRotation, 0L, leftDur, item.rotationDegrees),
+            keyframesOpacity = shiftOrSliceKeyframes(item.keyframesOpacity, 0L, leftDur, item.opacity),
+        )
+        val right = item.copy(
+            id = rightId,
+            startMs = atTimelineMs,
+            srcStartMs = if (isPip) splitSrcMs else item.srcStartMs,
+            anchor = null,
+            keyframesX = shiftOrSliceKeyframes(item.keyframesX, leftDur, rightDur, item.x),
+            keyframesY = shiftOrSliceKeyframes(item.keyframesY, leftDur, rightDur, item.y),
+            keyframesScale = shiftOrSliceKeyframes(item.keyframesScale, leftDur, rightDur, item.scale),
+            keyframesRotation = shiftOrSliceKeyframes(item.keyframesRotation, leftDur, rightDur, item.rotationDegrees),
+            keyframesOpacity = shiftOrSliceKeyframes(item.keyframesOpacity, leftDur, rightDur, item.opacity),
+        )
+        return left to right
     }
 
     fun shiftLinkedOverlays(

@@ -133,6 +133,12 @@ internal fun ClipToolPanel(
     onSplitMusicTrackAtPlayhead: (String) -> Unit = {},
     onMoveMusicTrack: (String, Long) -> Unit = { _, _ -> },
     onTrimMusicTrackEnd: (String, Long) -> Unit = { _, _ -> },
+    onAddMediaOverlayClick: () -> Unit = {},
+    onAddAdjustmentOverlay: () -> Unit = {},
+    onSplitOverlayAtPlayhead: (String) -> Unit = {},
+    onBringOverlayForward: (String) -> Unit = {},
+    onSendOverlayBackward: (String) -> Unit = {},
+    onPromoteOverlayToMainTrack: (String) -> Unit = {},
 ) {
     val titleRes = when (tool) {
         ClipTool.SPEED -> R.string.dubbing_edit_speed
@@ -147,6 +153,7 @@ internal fun ClipToolPanel(
         ClipTool.EFFECTS -> R.string.dubbing_edit_effects
         ClipTool.LAYER_MASK -> R.string.dubbing_edit_layer_mask
         ClipTool.COLOR_GRADE -> R.string.dubbing_edit_color_grade
+        ClipTool.OVERLAY -> R.string.dubbing_edit_overlay
     }
 
     StudioDockedPanel(
@@ -304,6 +311,26 @@ internal fun ClipToolPanel(
                     onImportLutClick = onImportLutClick,
                 )
             }
+            ClipTool.OVERLAY -> OverlayToolsPanel(
+                overlays = overlays,
+                selectedOverlayId = selectedOverlayId,
+                totalDurationMs = totalDurationMs,
+                playheadMs = playheadMs,
+                enabled = enabled,
+                onSelectOverlay = onSelectOverlay,
+                onAddMediaOverlayClick = onAddMediaOverlayClick,
+                onAddAdjustmentOverlay = onAddAdjustmentOverlay,
+                onAddTextOverlay = onAddTextOverlay,
+                onAddSticker = onAddSticker,
+                onUpdateOverlay = onUpdateOverlay,
+                onDeleteOverlay = onDeleteOverlay,
+                onSplitOverlayAtPlayhead = onSplitOverlayAtPlayhead,
+                onBringOverlayForward = onBringOverlayForward,
+                onSendOverlayBackward = onSendOverlayBackward,
+                onPromoteOverlayToMainTrack = onPromoteOverlayToMainTrack,
+                onToggleKeyframeAtPlayhead = onToggleKeyframeAtPlayhead,
+                onImportLutClick = onImportLutClick,
+            )
         }
     }
 }

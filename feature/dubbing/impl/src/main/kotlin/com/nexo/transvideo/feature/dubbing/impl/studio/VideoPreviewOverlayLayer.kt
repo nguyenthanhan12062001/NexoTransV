@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexo.transvideo.core.common.AnimationEval
+import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.OverlayKind
 import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.feature.dubbing.impl.R
 import kotlin.math.abs
@@ -78,6 +80,8 @@ internal fun InteractivePreviewOverlayLayer(
     onUpdateOverlay: (OverlayItem) -> Unit,
     onDeleteOverlay: (String) -> Unit,
     modifier: Modifier = Modifier,
+    project: DubbingProject? = null,
+    isPlaying: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val latestOnSelect by rememberUpdatedState(onSelectOverlay)
@@ -88,13 +92,22 @@ internal fun InteractivePreviewOverlayLayer(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
+        val containerMaxWidth = maxWidth
+        val containerMaxHeight = maxHeight
         val wPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val deleteBtnPx = with(density) { 48.dp.toPx() }
         val snapStrokePx = with(density) { 1.25.dp.toPx() }
         val selectionColor = Color(0xFF00E5FF)
 
+        val activePipIds = remember(visibleOverlays) {
+            visibleOverlays.filter { it.kind == OverlayKind.PIP_VIDEO }.take(2).map { it.id }.toSet()
+        }
+
         visibleOverlays.forEach { ov ->
+            if (ov.kind == OverlayKind.ADJUSTMENT && ov.id != selectedOverlayId) {
+                return@forEach
+            }
             val localMs = (playheadMs - ov.startMs).coerceAtLeast(0L)
             val durationMs = (ov.endMs - ov.startMs).coerceAtLeast(1L)
             val anim = AnimationEval.evalPresetAnimation(
@@ -243,21 +256,61 @@ internal fun InteractivePreviewOverlayLayer(
                         }
                     )
                     .clip(NexoShapes.Control)
-                    .background(Color(ov.bgColorArgb))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .background(
+                        when (ov.kind) {
+                            OverlayKind.BITMAP, OverlayKind.PIP_VIDEO, OverlayKind.ADJUSTMENT -> Color.Transparent
+                            else -> Color(ov.bgColorArgb)
+                        }
+                    )
+                    .then(
+                        when (ov.kind) {
+                            OverlayKind.BITMAP, OverlayKind.PIP_VIDEO, OverlayKind.ADJUSTMENT -> Modifier
+                            else -> Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        }
+                    )
                     .testTag("preview_overlay_item_${ov.id}"),
             ) {
-                Text(
-                    text = displayText,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = ov.fontSizeSp.coerceIn(10f, 34f).sp,
-                    ),
-                    color = Color(ov.colorArgb),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                when (ov.kind) {
+                    OverlayKind.BITMAP -> {
+                        BitmapOverlayPreviewContent(
+                            imagePath = ov.imagePath,
+                            contentDescription = ov.text.ifBlank { stringResource(R.string.overlay_kind_image) },
+                            maxWidthDp = (containerMaxWidth * 0.65f).coerceAtLeast(64.dp),
+                            maxHeightDp = (containerMaxHeight * 0.65f).coerceAtLeast(64.dp),
+                        )
+                    }
+                    OverlayKind.PIP_VIDEO -> {
+                        val srcUri = if (ov.id in activePipIds) {
+                            ov.sourceId?.let { project?.resolveSourceUri(it) }
+                        } else {
+                            null
+                        }
+                        PipVideoOverlayPreviewContent(
+                            overlay = ov,
+                            sourceUriString = srcUri,
+                            playheadMs = playheadMs,
+                            isPlaying = isPlaying,
+                            boxWidthDp = (containerMaxWidth * 0.42f).coerceAtLeast(96.dp),
+                            boxHeightDp = (containerMaxHeight * 0.42f).coerceAtLeast(72.dp),
+                        )
+                    }
+                    OverlayKind.ADJUSTMENT -> {
+                        AdjustmentOverlaySelectedBadge(opacity = effOpacity)
+                    }
+                    else -> {
+                        Text(
+                            text = displayText,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = ov.fontSizeSp.coerceIn(10f, 34f).sp,
+                            ),
+                            color = Color(ov.colorArgb),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
             if (isSelected && boxSize.width > 0) {

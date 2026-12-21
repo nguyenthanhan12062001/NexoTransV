@@ -51,6 +51,7 @@ import com.nexo.transvideo.feature.dubbing.impl.QuotaExhaustedBanner
 import com.nexo.transvideo.feature.dubbing.impl.QuotaRetryOrigin
 import com.nexo.transvideo.feature.dubbing.impl.R
 import com.nexo.transvideo.feature.dubbing.impl.SegmentEditDialog
+import com.nexo.transvideo.feature.dubbing.impl.studio.export.NexoVideoExportScreen
 import com.nexo.transvideo.feature.dubbing.impl.studio.sheets.SubtitlesExportSheet
 import com.nexo.transvideo.feature.dubbing.impl.studio.sheets.VoicesAndDictSheet
 import java.io.File
@@ -149,9 +150,9 @@ internal fun BoxScope.StudioFloatingOverlaysAndDialogs(
         }
     }
 
-    // Full Processing Overlay when active and not minimized
+    // Full Processing Overlay when active and not minimized (export screen hosts its own live render monitor)
     state.progress?.let { progress ->
-        if (!state.isProgressMinimized) {
+        if (!state.isProgressMinimized && !state.isExportScreenOpen) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -267,6 +268,7 @@ internal fun BoxScope.StudioFloatingOverlaysAndDialogs(
             onUpdateExportConfig = { onEvent(DubbingStudioUiEvent.UpdateExportConfig(it)) },
             onApplyPlatformPreset = { onEvent(DubbingStudioUiEvent.ApplyExportPlatformPreset(it)) },
             onExportAudioOnly = { onEvent(DubbingStudioUiEvent.ExportEditedAudioOnly) },
+            onOpenExportScreen = { onEvent(DubbingStudioUiEvent.OpenExportScreen) },
         )
     }
 
@@ -285,6 +287,35 @@ internal fun BoxScope.StudioFloatingOverlaysAndDialogs(
                     )
                 )
             },
+        )
+    }
+
+    if (state.isExportScreenOpen) {
+        NexoVideoExportScreen(
+            project = project,
+            clips = state.displayVideoClips,
+            thumbnails = state.thumbnails,
+            sourceThumbnails = state.sourceThumbnails,
+            showHevcOption = showHevcOption,
+            isExportingEditedVideo = state.isExportingEditedVideo,
+            progress = state.progress,
+            exportCompletedSuccess = state.exportCompletedSuccess,
+            exportedGalleryUri = state.exportedGalleryUri,
+            onApplyPlatformPreset = { onEvent(DubbingStudioUiEvent.ApplyExportPlatformPreset(it)) },
+            onUpdateExportConfig = { onEvent(DubbingStudioUiEvent.UpdateExportConfig(it)) },
+            onStartExport = { onEvent(DubbingStudioUiEvent.ExportEditedVideo) },
+            onExportAudioOnly = { onEvent(DubbingStudioUiEvent.ExportEditedAudioOnly) },
+            onMinimize = {
+                onEvent(DubbingStudioUiEvent.CloseExportScreen)
+                if (!state.isProgressMinimized) {
+                    onEvent(DubbingStudioUiEvent.ToggleProgressMinimized)
+                }
+            },
+            onCancel = { onEvent(DubbingStudioUiEvent.CancelPipeline) },
+            onShareVideo = { onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
+            onSaveGallery = { onEvent(DubbingStudioUiEvent.ExportToGallery) },
+            onShareSrt = { onEvent(DubbingStudioUiEvent.ShareSrtSubtitle) },
+            onClose = { onEvent(DubbingStudioUiEvent.CloseExportScreen) },
         )
     }
 

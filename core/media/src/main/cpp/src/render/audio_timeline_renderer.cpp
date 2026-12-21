@@ -497,6 +497,79 @@ Status renderAudioTimeline(
         }
     }
 
+    // Decode & stage optional PIP_VIDEO overlay audio tracks one at a time.
+    for (size_t o = 0; o < plan.overlays.size(); ++o) {
+        if (isCancelled && isCancelled()) {
+            errorOut = "Cancelled";
+            return Status::Cancelled;
+        }
+        const auto& ov = plan.overlays[o];
+        if (ov.kind != "PIP_VIDEO" || ov.sourceId.empty() || ov.muted || ov.volume <= 0.0001) {
+            continue;
+        }
+        const SourceSpec* src = findSource(plan, ov.sourceId);
+        if (!src || src->mimeType.rfind("image/", 0) == 0) {
+            continue;
+        }
+        const int64_t ovDurUs = std::max<int64_t>(0, ov.timelineEndUs - ov.timelineStartUs);
+        if (ovDurUs <= 0) continue;
+
+        DecodedAudio pipAudio;
+        std::string pipErr;
+        const int64_t pipSrcStartUs = std::max<int64_t>(0, ov.srcStartUs);
+        const int64_t pipSrcEndUs = (ov.srcEndUs > pipSrcStartUs) ? ov.srcEndUs : 0;
+        const Status pst = decodeAudioRange(
+            src->uriString, src->fd, pipSrcStartUs, pipSrcEndUs, pipAudio, isCancelled, pipErr);
+        if (pst == Status::Cancelled) {
+            errorOut = "Cancelled";
+            return Status::Cancelled;
+        }
+        // Gracefully skip video-only PIP containers without an audio stream.
+        if (pst != Status::Ok || pipAudio.samples.empty()) {
+            continue;
+        }
+
+        std::vector<float> chFixed = convertChannels(pipAudio.samples, pipAudio.channels, targetCh);
+        pipAudio.samples.clear();
+        pipAudio.samples.shrink_to_fit();
+        std::vector<float> resampled = (pipAudio.sampleRate != targetRate)
+            ? resampleLinear(chFixed, targetCh, pipAudio.sampleRate, targetRate)
+            : std::move(chFixed);
+        std::vector<float> stretched;
+        if (std::abs(ov.speed - 1.0) > 0.01) {
+            stretched = timeStretchWsola(resampled, targetCh, targetRate, std::clamp(ov.speed, 0.1, 10.0));
+        } else {
+            stretched = std::move(resampled);
+        }
+        std::vector<KeyframeNative> emptyKf;
+        applyGainKeyframesAndFades(
+            stretched,
+            targetCh,
+            targetRate,
+            static_cast<float>(std::clamp(ov.volume, 0.0, 2.0)),
+            emptyKf,
+            false,
+            0,
+            0);
+
+        const size_t startFrame = static_cast<size_t>(std::max<int64_t>(0, (ov.timelineStartUs * targetRate) / 1'000'000));
+        const size_t expectedOvFrames = static_cast<size_t>(std::max<int64_t>(1, (ovDurUs * targetRate) / 1'000'000));
+        const size_t decodedFrames = stretched.size() / static_cast<size_t>(targetCh);
+        const size_t usableFrames = std::min(expectedOvFrames, decodedFrames);
+        const size_t clampedFrames = (startFrame < totalFrames)
+            ? std::min(usableFrames, totalFrames - startFrame)
+            : 0;
+        if (clampedFrames > 0) {
+            const std::string partPath = outWavPath + ".p" + std::to_string(o) + ".f32";
+            if (!writeTempFloatSpan(partPath, stretched, clampedFrames)) {
+                std::remove(partPath.c_str());
+                errorOut = "Failed to stage PIP overlay audio temp chunk";
+                return Status::IoError;
+            }
+            spanGuard.spans.push_back({partPath, startFrame, clampedFrames});
+        }
+    }
+
     // Stream mix in bounded 4-second chunks -> apply soft limiter -> write PCM16 via WavStreamWriter.
     const std::string tmpWav = outWavPath + ".tmp";
     WavStreamWriter writer;

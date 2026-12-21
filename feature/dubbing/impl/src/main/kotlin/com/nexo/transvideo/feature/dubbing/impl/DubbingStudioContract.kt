@@ -69,6 +69,7 @@ enum class ClipTool {
     EFFECTS,
     LAYER_MASK,
     COLOR_GRADE,
+    OVERLAY,
 }
 
 const val VIRTUAL_MAIN_CLIP_ID = "main_1"
@@ -154,6 +155,9 @@ data class DubbingStudioUiState(
     val pendingOverlays: List<OverlayItem>? = null,
     val pendingMusicTracks: List<AudioOverlayTrack>? = null,
     val pendingEffectClips: List<EffectInstance>? = null,
+    val isExportScreenOpen: Boolean = false,
+    val exportCompletedSuccess: Boolean = false,
+    val exportedGalleryUri: String? = null,
 ) {
     val displayOverlays: List<OverlayItem>
         get() = pendingOverlays ?: project?.overlays.orEmpty()
@@ -421,6 +425,15 @@ sealed interface DubbingStudioUiEvent {
     data class PreviewTrimEffectClip(val effectId: String, val newStartMs: Long, val newEndMs: Long) : DubbingStudioUiEvent
     data object CommitEffectEdit : DubbingStudioUiEvent
     data class AddMediaBatchFromUris(val items: List<Pair<String, String>>) : DubbingStudioUiEvent
+    data class AddMediaOverlay(val uriString: String, val displayName: String = "") : DubbingStudioUiEvent
+    data object AddAdjustmentOverlay : DubbingStudioUiEvent
+    data class SplitOverlayAtPlayhead(val overlayId: String) : DubbingStudioUiEvent
+    data class BringOverlayForward(val overlayId: String) : DubbingStudioUiEvent
+    data class SendOverlayBackward(val overlayId: String) : DubbingStudioUiEvent
+    data class PromoteOverlayToMainTrack(val overlayId: String) : DubbingStudioUiEvent
+    data object DemoteClipToOverlay : DubbingStudioUiEvent
+    data object OpenExportScreen : DubbingStudioUiEvent
+    data object CloseExportScreen : DubbingStudioUiEvent
 }
 
 sealed interface DubbingStudioEffect {
@@ -475,4 +488,7 @@ internal data class LocalStudioState(
     val pendingOverlays: List<OverlayItem>? = null,
     val pendingMusicTracks: List<AudioOverlayTrack>? = null,
     val pendingEffectClips: List<EffectInstance>? = null,
+    val isExportScreenOpen: Boolean = false,
+    val exportCompletedSuccess: Boolean = false,
+    val exportedGalleryUri: String? = null,
 )

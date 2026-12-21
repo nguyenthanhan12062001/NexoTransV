@@ -721,4 +721,59 @@
     <string name="dubbing_export_warn_engine_media3">Bộ xuất hiện tại: Media3 dự phòng</string>
     <string name="dubbing_export_warn_continue">Vẫn xuất video</string>
     <string name="dubbing_export_warn_cancel">Quay lại chỉnh</string>
+
+    <!-- Batch 6: M03 CapCut-style Overlay -->
+    <string name="dubbing_edit_overlay">Lớp phủ</string>
+    <string name="overlay_kind_image">Ảnh</string>
+    <string name="overlay_kind_pip">Video PIP</string>
+    <string name="overlay_kind_adjustment">Lớp chỉnh màu</string>
+    <string name="overlay_kind_text">Chữ</string>
+    <string name="overlay_kind_sticker">Nhãn dán</string>
+    <string name="overlay_add_media">Thêm ảnh / video</string>
+    <string name="overlay_add_adjustment">Lớp chỉnh màu</string>
+    <string name="overlay_empty_title">Chưa có lớp phủ nào</string>
+    <string name="overlay_empty_subtitle">Chèn ảnh, video PIP, lớp chỉnh màu, chữ hoặc nhãn dán chồng lên trục chính.</string>
+    <string name="overlay_layer_label">Lớp L%1$d</string>
+    <string name="overlay_layer_up">Đưa lên trên</string>
+    <string name="overlay_layer_down">Đưa xuống dưới</string>
+    <string name="overlay_to_main_track">→ Track chính</string>
+    <string name="clip_to_overlay">→ Lớp phủ</string>
+    <string name="overlay_split">Tách</string>
+    <string name="overlay_speed_label">Tốc độ: %.2fx</string>
+    <string name="overlay_volume_label">Âm lượng: %1$d%%</string>
+    <string name="overlay_mute">Tắt tiếng</string>
+    <string name="overlay_unmute">Bật tiếng</string>
+    <string name="overlay_opacity_pct">Độ mờ: %1$d%%</string>
+    <string name="overlay_section_transform">Vị trí &amp; Hiển thị</string>
+    <string name="overlay_section_color">Chỉnh màu</string>
+    <string name="overlay_section_mask_chroma">Mặt nạ &amp; Phông xanh</string>
+    <string name="overlay_picker_title">Chọn Ảnh / Video làm Lớp phủ</string>
+    <string name="overlay_demote_min_clip_err">Cần ít nhất 2 clip trên track chính để chuyển thành lớp phủ.</string>
+    <string name="overlay_promote_done">Đã chuyển lớp phủ lên track chính.</string>
+    <string name="overlay_demote_done">Đã chuyển clip xuống làm lớp phủ (PIP).</string>
+
+    <!-- Nexo Brand Video Export Screen -->
+    <string name="nexo_export_studio_title">Nexo Export Studio</string>
+    <string name="nexo_export_engine_native">Native GLES3</string>
+    <string name="nexo_export_engine_media3">Media3 Fallback</string>
+    <string name="nexo_export_hero_ready_sub">Sẵn sàng kết xuất chất lượng cao chuẩn studio</string>
+    <string name="nexo_export_est_size_label">Dung lượng dự kiến</string>
+    <string name="nexo_export_est_size_value">~%1$.1f MB</string>
+    <string name="nexo_export_actual_size_value">%1$.1f MB</string>
+    <string name="nexo_export_bitrate_value">%1$.1f Mbps</string>
+    <string name="nexo_export_section_presets">Mẫu nền tảng</string>
+    <string name="nexo_export_section_quality">Độ phân giải &amp; Khung hình</string>
+    <string name="nexo_export_section_encoding">Bộ mã hóa &amp; Tệp</string>
+    <string name="nexo_export_section_extras">Phụ đề &amp; Âm thanh</string>
+    <string name="nexo_export_readiness_ok">Sẵn sàng xuất nguyên vẹn hiệu ứng, PIP và chỉnh màu</string>
+    <string name="nexo_export_readiness_warn">%1$d lưu ý tương thích khi xuất (%2$s)</string>
+    <string name="nexo_export_cta_start">Xuất video ngay</string>
+    <string name="nexo_export_cta_open_studio">Mở Nexo Export Studio</string>
+    <string name="nexo_export_rendering_title">Đang kết xuất video Nexo</string>
+    <string name="nexo_export_rendering_keep_open">Giữ màn hình hoặc thu nhỏ để chạy nền an toàn.</string>
+    <string name="nexo_export_done_title">Xuất bản thành công!</string>
+    <string name="nexo_export_done_gallery_saved">Đã lưu tự động vào Thư viện (Movies/NexoTransV)</string>
+    <string name="nexo_export_done_ready_local">Tệp đã sẵn sàng để lưu Thư viện hoặc chia sẻ ngay.</string>
+    <string name="nexo_export_done_action_done">Xong · Về Studio</string>
+    <string name="nexo_export_back_cd">Đóng màn hình xuất</string>
 </resources>

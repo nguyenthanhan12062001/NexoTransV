@@ -60,6 +60,7 @@ internal fun VideoEditorScreenLayout(
     useGlPreviewEffects: Boolean = false,
 ) {
     var showMediaPicker by remember { mutableStateOf(false) }
+    var showOverlayPicker by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isPortrait = maxHeight > maxWidth
@@ -94,8 +95,8 @@ internal fun VideoEditorScreenLayout(
                 onDubAndExport = {
                     onLaunchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport)
                 },
-                onExportEditedVideo = { onEvent(DubbingStudioUiEvent.ExportEditedVideo) },
-                onReexportBannerAction = { onEvent(DubbingStudioUiEvent.ExportEditedVideo) },
+                onExportEditedVideo = { onEvent(DubbingStudioUiEvent.OpenExportScreen) },
+                onReexportBannerAction = { onEvent(DubbingStudioUiEvent.OpenExportScreen) },
                 onDismissReexportBanner = { onEvent(DubbingStudioUiEvent.DismissReexportBanner) },
                 onSaveGallery = { onEvent(DubbingStudioUiEvent.ExportToGallery) },
                 onShareVideo = { onEvent(DubbingStudioUiEvent.ShareOutputVideo) },
@@ -129,6 +130,7 @@ internal fun VideoEditorScreenLayout(
                     },
                     onCommitCrop = { onEvent(DubbingStudioUiEvent.CommitClipPropertyEdit) },
                     playheadMs = state.playheadMs,
+                    isPlaying = state.isPlaying,
                     overlays = project.overlays,
                     selectedOverlayId = state.selectedOverlayId,
                     onSelectOverlay = { onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
@@ -257,6 +259,12 @@ internal fun VideoEditorScreenLayout(
                     onSplitMusicTrackAtPlayhead = { onEvent(DubbingStudioUiEvent.SplitMusicTrackAtPlayhead(it)) },
                     onMoveMusicTrack = { id, startMs -> onEvent(DubbingStudioUiEvent.MoveMusicTrack(id, startMs)) },
                     onTrimMusicTrackEnd = { id, durMs -> onEvent(DubbingStudioUiEvent.TrimMusicTrackEnd(id, durMs)) },
+                    onAddMediaOverlayClick = { showOverlayPicker = true },
+                    onAddAdjustmentOverlay = { onEvent(DubbingStudioUiEvent.AddAdjustmentOverlay) },
+                    onSplitOverlayAtPlayhead = { onEvent(DubbingStudioUiEvent.SplitOverlayAtPlayhead(it)) },
+                    onBringOverlayForward = { onEvent(DubbingStudioUiEvent.BringOverlayForward(it)) },
+                    onSendOverlayBackward = { onEvent(DubbingStudioUiEvent.SendOverlayBackward(it)) },
+                    onPromoteOverlayToMainTrack = { onEvent(DubbingStudioUiEvent.PromoteOverlayToMainTrack(it)) },
                 )
             } else {
                 MultiTrackTimeline(
@@ -379,6 +387,7 @@ internal fun VideoEditorScreenLayout(
                 onClearMultiSelectClips = { onEvent(DubbingStudioUiEvent.ClearClipMultiSelect) },
                 onEditExtractAudio = { onEvent(DubbingStudioUiEvent.ExtractSelectedClipAudio()) },
                 onEditSetCoverFrame = { onEvent(DubbingStudioUiEvent.SetCoverFrameAtPlayhead) },
+                onEditDemoteClipToOverlay = { onEvent(DubbingStudioUiEvent.DemoteClipToOverlay) },
             )
         }
     }
@@ -390,6 +399,18 @@ internal fun VideoEditorScreenLayout(
                 showMediaPicker = false
                 if (items.isNotEmpty()) {
                     onEvent(DubbingStudioUiEvent.AddMediaBatchFromUris(items))
+                }
+            },
+        )
+    }
+
+    if (showOverlayPicker) {
+        StudioMediaPickerDialog(
+            onDismiss = { showOverlayPicker = false },
+            onConfirmSelection = { items ->
+                showOverlayPicker = false
+                items.forEach { (uri, name) ->
+                    onEvent(DubbingStudioUiEvent.AddMediaOverlay(uriString = uri, displayName = name))
                 }
             },
         )

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
@@ -117,6 +118,7 @@ internal fun CapCutBottomToolbar(
     onClearMultiSelectClips: () -> Unit = {},
     onEditExtractAudio: () -> Unit = {},
     onEditSetCoverFrame: () -> Unit = {},
+    onEditDemoteClipToOverlay: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -276,6 +278,14 @@ internal fun CapCutBottomToolbar(
                         enabled = enabled,
                         onClick = { onEditOpenTool(ClipTool.TEXT) },
                         modifier = Modifier.testTag("rail_edit_text"),
+                    )
+                    CapCutToolItem(
+                        icon = Icons.Default.Layers,
+                        label = stringResource(R.string.dubbing_edit_overlay),
+                        selected = activeClipTool == ClipTool.OVERLAY,
+                        enabled = enabled,
+                        onClick = { onEditOpenTool(ClipTool.OVERLAY) },
+                        modifier = Modifier.testTag("rail_edit_overlay"),
                     )
                     CapCutToolItem(
                         icon = Icons.Default.MusicNote,
@@ -477,6 +487,14 @@ internal fun CapCutBottomToolbar(
                         enabled = enabled,
                         onClick = onEditDuplicateClip,
                         modifier = Modifier.testTag("rail_edit_duplicate"),
+                    )
+                    CapCutToolItem(
+                        icon = Icons.Default.PictureInPictureAlt,
+                        label = stringResource(R.string.clip_to_overlay),
+                        selected = false,
+                        enabled = enabled && canDeleteClip,
+                        onClick = onEditDemoteClipToOverlay,
+                        modifier = Modifier.testTag("rail_edit_demote_to_overlay"),
                     )
                     CapCutToolItem(
                         icon = Icons.Default.AutoAwesome,

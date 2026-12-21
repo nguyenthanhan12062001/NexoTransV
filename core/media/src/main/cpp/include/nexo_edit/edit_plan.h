@@ -245,6 +245,10 @@ struct OverlaySpec {
     std::string sourceId;
     int64_t srcStartUs = 0;
     int64_t srcEndUs = 0;
+    double speed = 1.0;
+    double volume = 1.0;
+    bool muted = false;
+    int32_t zIndex = 0;
     int64_t timelineStartUs = 0;
     int64_t timelineEndUs = 0;
     double centerX = 0.5;

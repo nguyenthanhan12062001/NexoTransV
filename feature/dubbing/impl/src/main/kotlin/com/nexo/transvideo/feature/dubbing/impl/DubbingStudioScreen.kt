@@ -318,12 +318,12 @@ fun DubbingStudioScreen(
                                         onDubAndExport = {
                                             pickers.launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport)
                                         },
-                                        onExportEditedVideo = { viewModel.onEvent(DubbingStudioUiEvent.ExportEditedVideo) },
+                                        onExportEditedVideo = { viewModel.onEvent(DubbingStudioUiEvent.OpenExportScreen) },
                                         onReexportBannerAction = {
                                             if (project.segments.isNotEmpty()) {
                                                 pickers.launchWithNotificationPrompt(DubbingStudioUiEvent.StartPhase2DubAndExport)
                                             } else {
-                                                viewModel.onEvent(DubbingStudioUiEvent.ExportEditedVideo)
+                                                viewModel.onEvent(DubbingStudioUiEvent.OpenExportScreen)
                                             }
                                         },
                                         onDismissReexportBanner = { viewModel.onEvent(DubbingStudioUiEvent.DismissReexportBanner) },
@@ -357,6 +357,7 @@ fun DubbingStudioScreen(
                                                 onPreviewCrop = {},
                                                 onCommitCrop = {},
                                                 playheadMs = state.playheadMs,
+                                                isPlaying = state.isPlaying,
                                                 overlays = project.overlays,
                                                 selectedOverlayId = state.selectedOverlayId,
                                                 onSelectOverlay = { viewModel.onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },

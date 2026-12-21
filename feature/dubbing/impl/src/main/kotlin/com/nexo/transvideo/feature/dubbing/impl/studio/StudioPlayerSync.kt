@@ -180,10 +180,12 @@ internal fun rememberSyncedStudioPlayer(
 
     // Push frame uniforms atomically with zero pipeline reset or frame drop.
     val currentEffects = project?.effectClips.orEmpty()
+    val currentOverlays = project?.overlays.orEmpty()
     LaunchedEffect(
         activeClipInfo?.first,
         activeClipInfo?.second,
         currentEffects,
+        currentOverlays,
         state.playheadMs,
     ) {
         val info = activeClipInfo
@@ -193,6 +195,7 @@ internal fun rememberSyncedStudioPlayer(
                 clipStartTimelineMs = info?.second ?: 0L,
                 effects = currentEffects,
                 timelineMs = state.playheadMs,
+                overlays = currentOverlays,
             )
         )
     }
@@ -281,6 +284,7 @@ internal fun rememberSyncedStudioPlayer(
     }
 
     val latestEffects by rememberUpdatedState(project?.effectClips.orEmpty())
+    val latestOverlays by rememberUpdatedState(project?.overlays.orEmpty())
     LaunchedEffect(state.isPlaying, exoPlayer) {
         val player = exoPlayer ?: return@LaunchedEffect
         var virtualFreezePosMs = state.playheadMs
@@ -348,7 +352,9 @@ internal fun rememberSyncedStudioPlayer(
                     val m = TimelineMapper.timelineToSource(clipsNow, pos)
                     val c = clipsNow.getOrNull(m.clipIndex)
                     val cStart = TimelineMapper.clipStartMs(clipsNow, m.clipIndex)
-                    liveGlStateRef.set(StudioGlFrameState.fromClipAndEffects(c, cStart, latestEffects, pos))
+                    liveGlStateRef.set(
+                        StudioGlFrameState.fromClipAndEffects(c, cStart, latestEffects, pos, latestOverlays)
+                    )
                 }
                 viewModel.onEvent(DubbingStudioUiEvent.UpdatePlayheadFromPlayer(pos))
             }

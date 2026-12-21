@@ -18,6 +18,7 @@ namespace nexo::edit {
 
 struct OverlayDrawItem {
     std::string id;
+    std::string kind = "TEXT";
     std::string bitmapPath;
     int32_t width = 0;
     int32_t height = 0;
@@ -28,6 +29,21 @@ struct OverlayDrawItem {
     float rotationDeg = 0.0f;
     float opacity = 1.0f;
     std::string blendMode = "NORMAL";
+    MaskSpec mask{};
+    ChromaKeySpecNative chromaKey{};
+    ColorAdjustmentsNative adjustments{};
+    bool hasAdjustments = false;
+    GLuint oesTex = 0;
+    float stMatrix[16] = {
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f
+    };
+    int32_t srcWidth = 0;
+    int32_t srcHeight = 0;
+    int32_t srcRotationDeg = 0;
+    int32_t zIndex = 0;
 };
 
 struct FrameDrawParams {
@@ -112,6 +128,11 @@ private:
         float extraRotDeg,
         float alpha);
     void drawOverlayQuad(GLuint tex, const OverlayDrawItem& item, int32_t canvasW, int32_t canvasH);
+    void drawPipOesOverlay(const OverlayDrawItem& item, const CanvasSpec& canvas, int64_t ptsNs);
+    void uploadCurveLutIfNeeded(const ColorAdjustmentsNative& adj, GLuint program, int texUnit);
+    bool ensureAdjFbo(std::string& errorOut);
+    void destroyAdjFbo();
+    void applyAdjustmentPass(const OverlayDrawItem& item, int64_t ptsNs, bool sceneAlreadyInAdjFbo);
     bool ensureTransitionFbos(std::string& errorOut);
     void destroyTransitionFbos();
     void drawClipToFbo(GLuint fbo, GLuint oesTex, const float stMatrix[16], const FrameDrawParams& params);
@@ -127,12 +148,17 @@ private:
     GLuint oesProgram_ = 0;
     GLuint overlayProgram_ = 0;
     GLuint transitionProgram_ = 0;
+    GLuint adjProgram_ = 0;
     GLuint fromFbo_ = 0;
     GLuint fromTex_ = 0;
     GLuint toFbo_ = 0;
     GLuint toTex_ = 0;
     int32_t fboWidth_ = 0;
     int32_t fboHeight_ = 0;
+    GLuint adjFbo_ = 0;
+    GLuint adjTex_ = 0;
+    int32_t adjFboWidth_ = 0;
+    int32_t adjFboHeight_ = 0;
     GLuint vao_ = 0;
     GLuint vbo_ = 0;
     std::vector<GLuint> createdOesTextures_;

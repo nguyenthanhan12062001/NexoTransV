@@ -50,9 +50,15 @@
 
 ## Đợt 4B — Kiến trúc lõi & Trước khi phát hành `[PENDING]`
 - [ ] **P01–P05** — Engine xem trước có đồng hồ timeline riêng, decoder theo lớp, dùng chung compositor & audio mixer với khâu xuất
-- [ ] **M03** — `PIP_VIDEO` và `ADJUSTMENT` trên timeline đa track
+- [x] **M03** — Hỗ trợ đầy đủ Lớp phủ (Overlay) kiểu CapCut (`BITMAP`, `PIP_VIDEO`, `ADJUSTMENT`, `TEXT`, `STICKER`): xếp lớp `zIndex` (Lên/Xuống), chuyển đổi hai chiều `Track chính ↔ Lớp phủ` (`demoteClipToOverlay` / `promoteOverlayToMainTrack`), mixer âm thanh & compositor GLES3 C++ (`kMaxConcurrentPip = 2`, `adjFbo_`), preview WYSIWYG (`PipOverlayPreviewSlot` + `DynamicStudioGlEffect`), `OverlayToolsPanel` phong cách Studio Bento, và hiển thị phân lớp màu trên timeline đa track
 - [ ] **M07** — Khi phát hành Play Store: bỏ quyền đọc media rộng, quay về Photo Picker (xem `chuyphathanh.md` §5)
 - [ ] **Gap tự do trên Video track chính** — Chưa giả lập vì cần đổi đồng bộ `TimelineMapper`, `EditPlanBuilder` và compositor C++ end-to-end
+
+---
+
+## Đợt 7 — Nexo Export Studio & Nâng phiên bản (`v2.4.0` / `2.5.0-beta.1`) `[DONE]`
+- [x] **Nexo Video Export Screen** — Tạo `studio/export/{NexoExportEstimator,NexoExportVisualComponents,NexoVideoExportScreen}.kt`: thiết kế Studio Bento (Dark Slate `#0D1017`/`#161B26`/`#1D2433` & Light `#F4F6FB`/`#FFFFFF`, viền mảnh `1.dp`, màu nhấn Cyan–Electric Violet `#7C5CFF` & Teal `#2DD4BF`), Hero Card `24.dp` kèm ước tính dung lượng/bitrate (`NexoExportEstimator`), `EditEngineCapabilities` readiness card, lưới Bento 2 cột (`Mẫu nền tảng`, `Độ phân giải & FPS`, `Codec & Định dạng`, `Chế độ & Phụ đề`), monitor tiến trình kết xuất + thu nhỏ/hủy, và panel hoàn tất lưu Thư viện/chia sẻ; nối vào `StudioOverlaysHost.kt`, `DubbingStudioScreen.kt`, `VideoEditorScreenLayout.kt`, `DubbingPortraitLayout.kt`, `SubtitlesExportSheet.kt`, và thêm `NexoVideoExportScreenTest.kt`
+- [x] **Nâng phiên bản (`version.json`)** — Tăng `stable` lên `2.4.0` (`versionCode = 42`, tag `v2.4.0`) và `beta` lên `2.5.0-beta.1` (`versionCode = 43`, `baseStableVersionCode = 42`, tag `beta-v2.5.0-beta.1`, tách biệt hoàn toàn prefix với stable); cập nhật `NexoTransVAppRobolectricTest.kt` và `docs/CODEBASE_MAP.md`
 
 ---
 
@@ -80,3 +86,10 @@
 - **Đợt 5 (2026-12-21):**
   - Chạy toàn bộ 11 module Gradle (`:buildSrc:test`, `:core:model:test`, `:core:common:test`, `:core:media:testDebugUnitTest`, `:core:speech:testDebugUnitTest`, `:core:translate:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:models:impl:testDebugUnitTest`, `:feature:dubbing:impl:testDebugUnitTest`, `:feature:settings:impl:testDebugUnitTest`, `:app:testDebugUnitTest`): **300/300 test PASS** (`FAIL=0 ERR=0 SKIP=0`), thêm `Batch5TimelineDirectEditTest` (5 test thuần Kotlin) và `Batch5DirectLaneGesturesTest` (2 test Robolectric/Compose).
   - Không thay đổi C++ trong Đợt 5; không build APK trong container theo quy tắc.
+- **Đợt 6 — Overlay `M03` (2026-12-21):**
+  - Chạy toàn bộ 11 module Gradle (`:app:testDebugUnitTest` 2, `:buildSrc:test` 11, `:core:common:test` 73, `:core:media:testDebugUnitTest` 43, `:core:model:test` 5, `:core:speech:testDebugUnitTest` 39, `:core:translate:testDebugUnitTest` 17, `:core:ui:testDebugUnitTest` 3, `:feature:dubbing:impl:testDebugUnitTest` 87, `:feature:models:impl:testDebugUnitTest` 19, `:feature:settings:impl:testDebugUnitTest` 8): **307/307 test PASS** (`FAIL=0 ERR=0 SKIP=0`), thêm `Batch6OverlayOpsTest` và `Batch6OverlayUiTest` cùng cập nhật `Batch4CapabilitiesAndToneCurveTest`.
+  - Kiểm tra tĩnh C++ (`STATIC_CPP_OK`): 41 file `.cpp`/`.h` (`CMakeLists.txt` không sót file, `balance_errors=[]`, `inc_errors=[]`, `jni_parity=24==14 diff=set()`).
+  - **Giới hạn môi trường:** Container không có NDK/`g++`/`cmake`/ADB nên shader GLES3 (`adjFbo_`, `drawPipOesOverlay`, `kOverlayFragmentShader`) và renderer audio/video C++ mới được kiểm tra tĩnh, chưa biên dịch/chạy NDK thực tế. Không build APK trong container theo quy tắc.
+- **Đợt 7 — Nexo Export Studio & Nâng phiên bản `v2.4.0` / `2.5.0-beta.1` (2026-12-21):**
+  - Chạy toàn bộ 11 module Gradle (`:buildSrc:test`, `:core:model:test`, `:core:common:test`, `:core:media:testDebugUnitTest`, `:core:speech:testDebugUnitTest`, `:core:translate:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:models:impl:testDebugUnitTest`, `:feature:dubbing:impl:testDebugUnitTest`, `:feature:settings:impl:testDebugUnitTest`, `:app:testDebugUnitTest`): **312/312 test PASS** (`FAIL=0 ERR=0 SKIP=0`), gồm 5 test mới trong `NexoVideoExportScreenTest` (nâng `:feature:dubbing:impl` lên 92 test) và cập nhật `BuildConfig.VERSION_NAME`/`VERSION_CODE` trong `NexoTransVAppRobolectricTest`.
+  - Không build APK/chạy emulator trong container theo quy tắc.

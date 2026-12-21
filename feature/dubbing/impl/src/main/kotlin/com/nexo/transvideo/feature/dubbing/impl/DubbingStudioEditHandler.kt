@@ -151,7 +151,8 @@ internal class DubbingStudioEditHandler(
                         tool != ClipTool.BACKGROUND &&
                         tool != ClipTool.TEXT &&
                         tool != ClipTool.MUSIC &&
-                        tool != ClipTool.EFFECTS
+                        tool != ClipTool.EFFECTS &&
+                        tool != ClipTool.OVERLAY
                 }
                 it.copy(
                     studioMode = StudioMode.EDIT,
@@ -169,7 +170,8 @@ internal class DubbingStudioEditHandler(
                         tool == ClipTool.MUSIC ||
                         tool == ClipTool.FILTER ||
                         tool == ClipTool.EFFECTS ||
-                        tool == ClipTool.COLOR_GRADE
+                        tool == ClipTool.COLOR_GRADE ||
+                        tool == ClipTool.OVERLAY
                 }
                 it.copy(
                     selectedClipId = null,
@@ -193,6 +195,19 @@ internal class DubbingStudioEditHandler(
             is DubbingStudioUiEvent.AddClipFromUri -> handleAddClipFromUri(event.uriString, event.displayName)
             DubbingStudioUiEvent.UndoEdit -> handleUndoEdit()
             DubbingStudioUiEvent.RedoEdit -> handleRedoEdit()
+            DubbingStudioUiEvent.OpenExportScreen -> localState.update {
+                it.copy(
+                    isExportScreenOpen = true,
+                    exportCompletedSuccess = false,
+                    exportedGalleryUri = null,
+                )
+            }
+            DubbingStudioUiEvent.CloseExportScreen -> localState.update {
+                it.copy(
+                    isExportScreenOpen = false,
+                    exportCompletedSuccess = false,
+                )
+            }
             DubbingStudioUiEvent.ExportEditedVideo -> launchExportEditedVideo(skipCapabilityCheck = false)
             DubbingStudioUiEvent.ConfirmExportWithWarnings -> launchExportEditedVideo(skipCapabilityCheck = true)
             DubbingStudioUiEvent.DismissExportWarning -> localState.update { it.copy(pendingExportWarning = null) }
@@ -211,12 +226,32 @@ internal class DubbingStudioEditHandler(
             DubbingStudioUiEvent.ToggleFreezeSelectedClip -> handleToggleFreezeSelectedClip()
             is DubbingStudioUiEvent.SetCanvasSpec -> handleSetCanvasSpec(event.canvas)
             is DubbingStudioUiEvent.SelectOverlay -> localState.update {
+                val targetTool = if (event.overlayId != null) {
+                    val ov = currentState().displayOverlays.firstOrNull { o -> o.id == event.overlayId }
+                    if (ov?.kind == com.nexo.transvideo.core.model.OverlayKind.BITMAP ||
+                        ov?.kind == com.nexo.transvideo.core.model.OverlayKind.PIP_VIDEO ||
+                        ov?.kind == com.nexo.transvideo.core.model.OverlayKind.ADJUSTMENT
+                    ) {
+                        ClipTool.OVERLAY
+                    } else {
+                        ClipTool.TEXT
+                    }
+                } else {
+                    it.activeClipTool
+                }
                 it.copy(
                     studioMode = StudioMode.EDIT,
                     selectedOverlayId = event.overlayId,
-                    activeClipTool = if (event.overlayId != null) ClipTool.TEXT else it.activeClipTool,
+                    activeClipTool = targetTool,
                 )
             }
+            is DubbingStudioUiEvent.AddMediaOverlay -> overlayMusicHandler.addMediaOverlay(event.uriString, event.displayName)
+            DubbingStudioUiEvent.AddAdjustmentOverlay -> overlayMusicHandler.addAdjustmentOverlay()
+            is DubbingStudioUiEvent.SplitOverlayAtPlayhead -> overlayMusicHandler.splitOverlayAtPlayhead(event.overlayId)
+            is DubbingStudioUiEvent.BringOverlayForward -> overlayMusicHandler.bringOverlayForward(event.overlayId)
+            is DubbingStudioUiEvent.SendOverlayBackward -> overlayMusicHandler.sendOverlayBackward(event.overlayId)
+            is DubbingStudioUiEvent.PromoteOverlayToMainTrack -> overlayMusicHandler.promoteOverlayToMainTrack(event.overlayId)
+            DubbingStudioUiEvent.DemoteClipToOverlay -> overlayMusicHandler.demoteClipToOverlay()
             is DubbingStudioUiEvent.AddTextOverlay -> overlayMusicHandler.addTextOverlay(event.text, event.x, event.y)
             is DubbingStudioUiEvent.UpdateOverlay -> overlayMusicHandler.updateOverlay(event.item)
             is DubbingStudioUiEvent.DeleteOverlay -> overlayMusicHandler.deleteOverlay(event.overlayId)
@@ -729,9 +764,15 @@ internal class DubbingStudioEditHandler(
             try {
                 dubbingRepository.exportEditedVideoOnly(projectId)
                     .onSuccess { updated ->
-                        localState.update { it.copy(lastExportedEditRevision = updated.editRevision) }
                         sendEffect(DubbingStudioEffect.TriggerHaptic)
                         val galleryRes = dubbingRepository.exportToGallery(projectId)
+                        localState.update {
+                            it.copy(
+                                lastExportedEditRevision = updated.editRevision,
+                                exportCompletedSuccess = true,
+                                exportedGalleryUri = galleryRes.getOrNull(),
+                            )
+                        }
                         galleryRes.onSuccess { uri ->
                             sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_msg_export_ok, listOf(uri))))
                         }.onFailure {

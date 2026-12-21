@@ -324,4 +324,6 @@ data class OverlayItem(
     val keyframesOpacity: List<FloatKeyframe> = emptyList(),
     val anchor: TimelineAnchor? = null,
     val adjustments: ColorAdjustments? = null,
+    val zIndex: Int = 0,
+    val muted: Boolean = false,
 )

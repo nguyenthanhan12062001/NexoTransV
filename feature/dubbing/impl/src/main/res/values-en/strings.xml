@@ -681,4 +681,59 @@
     <string name="dubbing_export_warn_engine_media3">Active engine: Media3 fallback</string>
     <string name="dubbing_export_warn_continue">Export anyway</string>
     <string name="dubbing_export_warn_cancel">Back to edit</string>
+
+    <!-- Batch 6: M03 CapCut-style Overlay -->
+    <string name="dubbing_edit_overlay">Overlay</string>
+    <string name="overlay_kind_image">Image</string>
+    <string name="overlay_kind_pip">PIP Video</string>
+    <string name="overlay_kind_adjustment">Adjustment</string>
+    <string name="overlay_kind_text">Text</string>
+    <string name="overlay_kind_sticker">Sticker</string>
+    <string name="overlay_add_media">Add photo / video</string>
+    <string name="overlay_add_adjustment">Adjustment layer</string>
+    <string name="overlay_empty_title">No overlays yet</string>
+    <string name="overlay_empty_subtitle">Add photos, PIP videos, adjustment layers, text, or stickers above the main track.</string>
+    <string name="overlay_layer_label">Layer L%1$d</string>
+    <string name="overlay_layer_up">Bring forward</string>
+    <string name="overlay_layer_down">Send backward</string>
+    <string name="overlay_to_main_track">→ Main track</string>
+    <string name="clip_to_overlay">→ Overlay</string>
+    <string name="overlay_split">Split</string>
+    <string name="overlay_speed_label">Speed: %.2fx</string>
+    <string name="overlay_volume_label">Volume: %1$d%%</string>
+    <string name="overlay_mute">Mute</string>
+    <string name="overlay_unmute">Unmute</string>
+    <string name="overlay_opacity_pct">Opacity: %1$d%%</string>
+    <string name="overlay_section_transform">Opacity &amp; Blend</string>
+    <string name="overlay_section_color">Color adjust</string>
+    <string name="overlay_section_mask_chroma">Mask &amp; Chroma</string>
+    <string name="overlay_picker_title">Pick Photo / Video Overlay</string>
+    <string name="overlay_demote_min_clip_err">At least 2 clips are required on the main track to move one to overlay.</string>
+    <string name="overlay_promote_done">Moved overlay to main track.</string>
+    <string name="overlay_demote_done">Moved clip to overlay (PIP).</string>
+
+    <!-- Nexo Brand Video Export Screen -->
+    <string name="nexo_export_studio_title">Nexo Export Studio</string>
+    <string name="nexo_export_engine_native">Native GLES3</string>
+    <string name="nexo_export_engine_media3">Media3 Fallback</string>
+    <string name="nexo_export_hero_ready_sub">Ready for studio-grade rendering</string>
+    <string name="nexo_export_est_size_label">Estimated size</string>
+    <string name="nexo_export_est_size_value">~%1$.1f MB</string>
+    <string name="nexo_export_actual_size_value">%1$.1f MB</string>
+    <string name="nexo_export_bitrate_value">%1$.1f Mbps</string>
+    <string name="nexo_export_section_presets">Platform presets</string>
+    <string name="nexo_export_section_quality">Resolution &amp; Frame rate</string>
+    <string name="nexo_export_section_encoding">Encoder &amp; Container</string>
+    <string name="nexo_export_section_extras">Subtitles &amp; Audio</string>
+    <string name="nexo_export_readiness_ok">All effects, PIP overlays, and color grading preserved</string>
+    <string name="nexo_export_readiness_warn">%1$d compatibility note(s) on export (%2$s)</string>
+    <string name="nexo_export_cta_start">Export Video Now</string>
+    <string name="nexo_export_cta_open_studio">Open Nexo Export Studio</string>
+    <string name="nexo_export_rendering_title">Rendering Nexo Video</string>
+    <string name="nexo_export_rendering_keep_open">Keep open or minimize for safe background rendering.</string>
+    <string name="nexo_export_done_title">Export Complete!</string>
+    <string name="nexo_export_done_gallery_saved">Saved to Gallery (Movies/NexoTransV)</string>
+    <string name="nexo_export_done_ready_local">File ready to save to Gallery or share immediately.</string>
+    <string name="nexo_export_done_action_done">Done · Back to Studio</string>
+    <string name="nexo_export_back_cd">Close export screen</string>
 </resources>

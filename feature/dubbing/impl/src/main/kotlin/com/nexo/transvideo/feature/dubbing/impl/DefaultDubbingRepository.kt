@@ -431,6 +431,14 @@ class DefaultDubbingRepository(
     ): Result<DubbingProject> =
         projectManager.addMediaSourceAndClip(projectId, videoUriString, displayName, insertAtTimelineMs)
 
+    override suspend fun addMediaOverlay(
+        projectId: String,
+        mediaUriString: String,
+        displayName: String,
+        startMs: Long,
+    ): Result<DubbingProject> =
+        projectManager.addMediaOverlay(projectId, mediaUriString, displayName, startMs)
+
     override suspend fun exportEditedVideoOnly(projectId: String): Result<DubbingProject> =
         projectManager.exportEditedVideoOnly(projectId)
 

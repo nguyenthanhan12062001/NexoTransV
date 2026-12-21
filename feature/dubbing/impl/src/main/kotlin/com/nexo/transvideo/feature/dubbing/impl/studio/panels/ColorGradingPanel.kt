@@ -124,7 +124,23 @@ internal fun ColorGradingPanelContent(
     onSetAdjustments: (ColorAdjustments?) -> Unit,
     onImportLutClick: () -> Unit,
 ) {
-    val adj = clip.adjustments ?: ColorAdjustments()
+    ColorGradingPanelContent(
+        adjustments = clip.adjustments,
+        enabled = enabled,
+        onSetAdjustments = onSetAdjustments,
+        onImportLutClick = onImportLutClick,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ColorGradingPanelContent(
+    adjustments: ColorAdjustments?,
+    enabled: Boolean,
+    onSetAdjustments: (ColorAdjustments?) -> Unit,
+    onImportLutClick: () -> Unit,
+) {
+    val adj = adjustments ?: ColorAdjustments()
     var activeTab by remember { mutableStateOf(ColorGradeTab.BASIC) }
 
     FlowRow(
