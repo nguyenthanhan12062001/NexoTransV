@@ -439,20 +439,20 @@ public:
             const int syncFd = dup(srcFd);
             if (syncFd >= 0) {
                 scanSyncSamplesFd(syncFd, off, len, syncPtsUs_, syncErr);
-                close(syncFd);
+                ::close(syncFd);
                 lseek(srcFd, static_cast<off_t>(off), SEEK_SET);
             }
         }
 
         extractor_ = AMediaExtractor_new();
         if (!extractor_ || AMediaExtractor_setDataSourceFd(extractor_, srcFd, off, len) != AMEDIA_OK) {
-            close(srcFd);
+            ::close(srcFd);
             close();
             errorOut = "Failed to open source extractor";
             failStatus = Status::IoError;
             return false;
         }
-        close(srcFd);
+        ::close(srcFd);
 
         int32_t videoTrack = -1;
         const char* mime = nullptr;
@@ -760,7 +760,7 @@ private:
         Status& failStatus,
         std::string& errorOut) {
         if (!env_ || !bridge) {
-            close(srcFd);
+            ::close(srcFd);
             failStatus = Status::GlError;
             errorOut = "Missing JNIEnv or SurfaceTextureBridge for image clip";
             return false;
@@ -780,7 +780,7 @@ private:
             if (bmpCls) env_->DeleteLocalRef(bmpCls);
             if (matCls) env_->DeleteLocalRef(matCls);
             if (exifCls) env_->DeleteLocalRef(exifCls);
-            close(srcFd);
+            ::close(srcFd);
             failStatus = Status::Unsupported;
             errorOut = "Missing Android Bitmap/PFD classes for image clip";
             return false;
@@ -793,7 +793,7 @@ private:
         if (!pfd || env_->ExceptionCheck()) {
             if (env_->ExceptionCheck()) env_->ExceptionClear();
             if (pfd) env_->DeleteLocalRef(pfd);
-            close(srcFd);
+            ::close(srcFd);
             env_->DeleteLocalRef(pfdCls);
             env_->DeleteLocalRef(bfCls);
             env_->DeleteLocalRef(optsCls);
