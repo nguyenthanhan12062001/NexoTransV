@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Subtitles
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.ExportCodec
+import com.nexo.transvideo.core.model.ExportContainer
 import com.nexo.transvideo.core.model.ExportPlatformPreset
 import com.nexo.transvideo.core.model.VideoExportConfig
 import com.nexo.transvideo.core.model.VideoExportMode
@@ -59,6 +61,7 @@ internal fun SubtitlesExportSheet(
     showHevcOption: Boolean = false,
     onUpdateExportConfig: (VideoExportConfig) -> Unit = {},
     onApplyPlatformPreset: (ExportPlatformPreset) -> Unit = {},
+    onExportAudioOnly: () -> Unit = {},
 ) {
     StudioRightSheet(
         title = stringResource(R.string.dubbing_sub_export_title),
@@ -207,8 +210,11 @@ internal fun SubtitlesExportSheet(
         ) {
             listOf(
                 0 to stringResource(R.string.dubbing_export_res_orig),
+                480 to stringResource(R.string.dubbing_export_res_480),
                 720 to stringResource(R.string.dubbing_export_res_720),
                 1080 to stringResource(R.string.dubbing_export_res_1080),
+                1440 to stringResource(R.string.dubbing_export_res_2k),
+                2160 to stringResource(R.string.dubbing_export_res_4k),
             ).forEach { (height, label) ->
                 FilterChip(
                     selected = exportConfig.maxHeight == height,
@@ -226,6 +232,7 @@ internal fun SubtitlesExportSheet(
         ) {
             listOf(
                 0 to stringResource(R.string.dubbing_export_fps_orig),
+                24 to stringResource(R.string.dubbing_export_fps_24),
                 30 to stringResource(R.string.dubbing_export_fps_30),
                 60 to stringResource(R.string.dubbing_export_fps_60),
             ).forEach { (fps, label) ->
@@ -257,6 +264,18 @@ internal fun SubtitlesExportSheet(
                     label = { Text(stringResource(R.string.dubbing_export_codec_hevc_beta), maxLines = 1) },
                     shape = NexoShapes.Control,
                     modifier = Modifier.testTag("export_codec_${ExportCodec.HEVC.name}"),
+                )
+            }
+            listOf(
+                ExportContainer.MP4 to stringResource(R.string.dubbing_export_container_mp4),
+                ExportContainer.MOV to stringResource(R.string.dubbing_export_container_mov),
+            ).forEach { (container, label) ->
+                FilterChip(
+                    selected = exportConfig.container == container,
+                    onClick = { onUpdateExportConfig(exportConfig.copy(container = container)) },
+                    label = { Text(label, maxLines = 1) },
+                    shape = NexoShapes.Control,
+                    modifier = Modifier.testTag("export_container_${container.name}"),
                 )
             }
         }
@@ -294,6 +313,18 @@ internal fun SubtitlesExportSheet(
             ) {
                 Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text(stringResource(R.string.dubbing_export_save_srt))
+            }
+
+            NexoTonalButton(
+                onClick = onExportAudioOnly,
+                shape = NexoShapes.Control,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("export_audio_only_button"),
+            ) {
+                Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.dubbing_export_audio_only))
             }
 
             Row(

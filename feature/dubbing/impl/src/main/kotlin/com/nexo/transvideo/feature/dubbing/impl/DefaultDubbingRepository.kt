@@ -119,6 +119,7 @@ class DefaultDubbingRepository(
         settingsRepository = settingsRepository,
         state = state,
         videoEditGateway = videoEditGateway,
+        context = context,
     )
 
     private val subtitleExportManager = DubbingSubtitleExportManager(
@@ -425,6 +426,19 @@ class DefaultDubbingRepository(
 
     override suspend fun exportEditedVideoOnly(projectId: String): Result<DubbingProject> =
         projectManager.exportEditedVideoOnly(projectId)
+
+    override suspend fun exportEditedAudioOnly(projectId: String): Result<String> =
+        projectManager.exportEditedAudioOnly(projectId)
+
+    override suspend fun extractClipAudio(
+        projectId: String,
+        clipId: String,
+        linkToClip: Boolean,
+    ): Result<DubbingProject> =
+        projectManager.extractClipAudio(projectId, clipId, linkToClip)
+
+    override suspend fun setCoverFrame(projectId: String, frameMs: Long): Result<DubbingProject> =
+        projectManager.setCoverFrame(projectId, frameMs)
 
     override suspend fun detectMusicBeatMarkers(
         projectId: String,

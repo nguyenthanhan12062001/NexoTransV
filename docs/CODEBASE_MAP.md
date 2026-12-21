@@ -260,13 +260,13 @@
 - `:app` — `DubbingPipelineServiceRobolectricTest.kt`, `NexoTransVAppRobolectricTest.kt`
 - `:buildSrc` — `GitVersionValidatorTest.kt`
 - `:core:model` — `EditModelsSerializationTest.kt`
-- `:core:common` — `AnchorTimeAlignerTest.kt`, `AsrSegmentRefinerTest.kt`, `DictionaryJsonCodecTest.kt`, `MajorUpgradesTest.kt`, `TimelineMapperAndEditOpsTest.kt`, `TranslationQualityEvalTest.kt`, `VietnameseTtsNormalizerTest.kt`
+- `:core:common` — `AnchorTimeAlignerTest.kt`, `AsrSegmentRefinerTest.kt`, `DictionaryJsonCodecTest.kt`, `MajorUpgradesTest.kt`, `Phase1TimelineSyncAndBatchTest.kt`, `TimelineMapperAndEditOpsTest.kt`, `TranslationQualityEvalTest.kt`, `VietnameseTtsNormalizerTest.kt`
 - `:core:media` — `edit/Media3EffectFactoryTest.kt`, `MediaRemuxHelperTest.kt`, `PcmAudioResamplerTest.kt`, `RoutingVideoEditGatewayTest.kt`, `StreamingAudioEngineTest.kt`, `src/main/cpp/test/host_tests.cpp` *(host C++ tests via CMake/CTest; not executed in container lacking `cmake`/`g++`)*
 - `:core:speech` — `PaddleOcrAndVoiceCatalogTest.kt`, `RemoteNativeGatewaysTest.kt` (incl. IPC `9–12`), `SpleeterStftProcessorTest.kt`, `vieneu/VieNeuTurboComponentsTest.kt`
 - `:core:translate` — `OfflineLlamaTranslationEngineTest.kt`, `GeminiTranslationEngineTest.kt`, `KiloTranslationEngineTest.kt`
 - `:core:ui` — `theme/SegmentVisualStateTest.kt`
 - `:feature:models:impl` — `DefaultModelCatalogRepositoryTest.kt`, `DefaultModelCatalogTtsAndOcrTest.kt`, `ModelsScreenRobolectricTest.kt`
-- `:feature:dubbing:impl` — `AsrPcmSanityTest.kt`, `CapCutUpgradesTest.kt`, `ClipToolEditRobolectricTest.kt`, `DefaultDubbingRepositoryBackgroundTest.kt`, `DubbingHomeRobolectricTest.kt`, `DubbingSpeedAndCoverTest.kt`, `DubbingStudioRobolectricTest.kt`, `E3OverlayEffectsRobolectricTest.kt`, `EditModeViewModelTest.kt`, `MultiTrackTimelineSubtitleTest.kt`, `NanoVoiceCloningFeatureTest.kt`, `SelectiveRetranslateTest.kt`, `StudioUiEditModeRobolectricTest.kt`, `SubtitleWorkflowRepositoryTest.kt`, `VoiceFavoritesTest.kt`, `WorkflowSetupTest.kt`
+- `:feature:dubbing:impl` — `AsrPcmSanityTest.kt`, `CapCutUpgradesTest.kt`, `ClipToolEditRobolectricTest.kt`, `DefaultDubbingRepositoryBackgroundTest.kt`, `DubbingHomeRobolectricTest.kt`, `DubbingSpeedAndCoverTest.kt`, `DubbingStudioRobolectricTest.kt`, `E3OverlayEffectsRobolectricTest.kt`, `EditModeViewModelTest.kt`, `MultiTrackTimelineSubtitleTest.kt`, `NanoVoiceCloningFeatureTest.kt`, `Phase1EditorUpgradesTest.kt`, `SelectiveRetranslateTest.kt`, `StudioUiEditModeRobolectricTest.kt`, `SubtitleWorkflowRepositoryTest.kt`, `VoiceFavoritesTest.kt`, `WorkflowSetupTest.kt`
 - `:feature:settings:impl` — `DataStoreSettingsRepositoryTest.kt`, `OnlineTranslationSettingsTest.kt`, `SettingsScreenRobolectricTest.kt`
 
 ---

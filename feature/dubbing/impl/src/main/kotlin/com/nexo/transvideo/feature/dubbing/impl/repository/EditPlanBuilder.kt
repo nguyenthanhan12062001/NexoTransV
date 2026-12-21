@@ -262,9 +262,10 @@ internal object EditPlanBuilder {
                     uriString = mt.uriString,
                     startUs = mt.startMs.coerceAtLeast(0L) * 1_000L,
                     durationUs = mt.durationMs.coerceAtLeast(0L) * 1_000L,
-                    volume = mt.volume.coerceIn(0f, 2f),
+                    volume = if (mt.muted) 0f else mt.volume.coerceIn(0f, 2f),
                     fadeInUs = mt.fadeInMs.coerceAtLeast(0L) * 1_000L,
                     fadeOutUs = mt.fadeOutMs.coerceAtLeast(0L) * 1_000L,
+                    volumeKeyframes = mt.keyframesVolume.toPlanKeyframes(),
                 )
             }
         }
@@ -298,6 +299,7 @@ internal object EditPlanBuilder {
                 bitrateBps = bitrate,
                 codec = project.exportConfig.codec.name,
                 codecName = preferredCodecName,
+                container = project.exportConfig.container.name,
                 maxHeight = project.exportConfig.maxHeight.coerceAtLeast(0),
                 mode = project.exportConfig.mode.name,
                 burnInSubtitles = project.exportConfig.burnInSubtitles,
@@ -322,7 +324,8 @@ internal object EditPlanBuilder {
                     it.blendMode != BlendModeKind.NORMAL ||
                     it.mask?.isActive() == true ||
                     it.chromaKey?.enabled == true ||
-                    it.adjustments?.isIdentity() == false
+                    it.adjustments?.isIdentity() == false ||
+                    it.volumeKeyframes.isNotEmpty()
             }
 
     fun mainSourceDurationMs(project: DubbingProject): Long =

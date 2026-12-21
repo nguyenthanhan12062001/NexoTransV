@@ -1,5 +1,6 @@
 package com.nexo.transvideo.feature.dubbing.impl.repository
 
+import android.content.Context
 import com.nexo.transvideo.core.common.AnchorTimeAligner
 import com.nexo.transvideo.core.common.BeatDetector
 import com.nexo.transvideo.core.common.DispatcherProvider
@@ -15,6 +16,7 @@ import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.ExportContainer
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.MediaSource
 import com.nexo.transvideo.core.model.OverlayItem
@@ -44,7 +46,16 @@ internal class DubbingProjectManager(
     private val settingsRepository: SettingsRepository?,
     private val state: DubbingStateCoordinator,
     private val videoEditGateway: VideoEditGateway? = null,
+    private val context: Context? = null,
 ) {
+    private val phase1Ops = DubbingPhase1MediaOps(
+        context = context,
+        storage = storage,
+        mediaProcessor = mediaProcessor,
+        dispatchers = dispatchers,
+        state = state,
+        videoEditGateway = videoEditGateway,
+    )
     private val thumbnailSemaphore = Semaphore(2)
 
     suspend fun createProjectFromVideo(
@@ -385,9 +396,12 @@ internal class DubbingProjectManager(
         overlays = snapshot.overlays,
         musicTracks = snapshot.musicTracks,
         exportConfig = snapshot.exportConfig,
+        tracks = snapshot.tracks,
         markers = snapshot.markers,
         effectClips = snapshot.effectClips,
         mainTrackMagnet = snapshot.mainTrackMagnet,
+        coverFrameMs = snapshot.coverFrameMs,
+        subtitleTextStyle = snapshot.subtitleTextStyle,
     )
 
     suspend fun detectMusicBeatMarkers(
@@ -529,7 +543,8 @@ internal class DubbingProjectManager(
             val proj = state.findProject(projectId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
             val workDir = storage.projectDir(projectId).apply { mkdirs() }
-            val outputMp4 = File(workDir, "NexoTransV_${proj.id}.mp4")
+            val ext = if (proj.exportConfig.container == ExportContainer.MOV) "mov" else "mp4"
+            val outputMp4 = File(workDir, "NexoTransV_${proj.id}.$ext")
             // Preserve the dubbed mix track when present so exporting never strips dubbed audio.
             val dubbedMixWav = listOf(
                 File(workDir, "dubbed_mix.wav"),
@@ -602,6 +617,18 @@ internal class DubbingProjectManager(
                 Result.failure(t)
             }
         }
+
+    suspend fun extractClipAudio(
+        projectId: String,
+        clipId: String,
+        linkToClip: Boolean = true,
+    ): Result<DubbingProject> = phase1Ops.extractClipAudio(projectId, clipId, linkToClip)
+
+    suspend fun exportEditedAudioOnly(projectId: String): Result<String> =
+        phase1Ops.exportEditedAudioOnly(projectId)
+
+    suspend fun setCoverFrame(projectId: String, frameMs: Long): Result<DubbingProject> =
+        phase1Ops.setCoverFrame(projectId, frameMs)
 
     private fun ensureMainSource(sources: List<MediaSource>, proj: DubbingProject): List<MediaSource> {
         if (sources.any { it.id == MAIN_SOURCE_ID }) return sources

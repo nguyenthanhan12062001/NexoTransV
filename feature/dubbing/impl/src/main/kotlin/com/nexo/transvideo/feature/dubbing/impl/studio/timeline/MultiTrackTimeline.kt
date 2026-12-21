@@ -135,6 +135,7 @@ internal fun MultiTrackTimeline(
     onSelectMusicTrack: (String) -> Unit = {},
     markers: List<TimelineMarker> = emptyList(),
     mainTrackMagnet: Boolean = true,
+    selectedClipIds: Set<String> = emptySet(),
 ) {
     val safeDurationMs = durationMs.coerceAtLeast(1_000L)
     val palette = NexoTheme.colors
@@ -507,6 +508,7 @@ internal fun MultiTrackTimeline(
                         horizontalScrubModifier = horizontalScrubModifier,
                         markers = markers,
                         mainTrackMagnet = mainTrackMagnet,
+                        selectedClipIds = selectedClipIds,
                     )
                 }
 

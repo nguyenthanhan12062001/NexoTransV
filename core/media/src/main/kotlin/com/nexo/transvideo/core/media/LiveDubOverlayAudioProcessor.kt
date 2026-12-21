@@ -22,6 +22,7 @@ data class LiveDubOverlayClip(
     val sampleRate: Int,
     val samplesMono: FloatArray,
     val volume: Float = 1.0f,
+    val isVoiceDub: Boolean = true,
 ) {
     val endMs: Long get() = startMs + maxDurationMs.coerceAtLeast(1L)
 
@@ -31,6 +32,7 @@ data class LiveDubOverlayClip(
             startMs: Long,
             maxDurationMs: Long,
             volume: Float = 1.0f,
+            isVoiceDub: Boolean = true,
         ): LiveDubOverlayClip? {
             val file = File(wavPath)
             if (!file.exists() || file.length() <= 44L) return null
@@ -55,6 +57,7 @@ data class LiveDubOverlayClip(
                 sampleRate = info.sampleRate,
                 samplesMono = mono,
                 volume = volume,
+                isVoiceDub = isVoiceDub,
             )
         }
     }
@@ -118,15 +121,15 @@ class LiveDubOverlayAudioProcessor(
 
         for (f in 0 until frames) {
             val posMs = basePosMs + (f.toLong() * 1_000L) / sampleRate
-            var dubSample = 0f
+            var overlaySample = 0f
             var hasActiveDub = false
             for (clip in clips) {
                 if (posMs in clip.startMs until clip.endMs && clip.samplesMono.isNotEmpty()) {
                     val relMs = (posMs - clip.startMs).toDouble()
                     val srcIdx = ((relMs * clip.sampleRate.toDouble()) / 1_000.0).toInt()
                     if (srcIdx in clip.samplesMono.indices) {
-                        dubSample += clip.samplesMono[srcIdx] * clip.volume
-                        hasActiveDub = true
+                        overlaySample += clip.samplesMono[srcIdx] * clip.volume
+                        if (clip.isVoiceDub) hasActiveDub = true
                     }
                 }
             }
@@ -137,7 +140,7 @@ class LiveDubOverlayAudioProcessor(
             }
             for (c in 0 until ch) {
                 val orig = inBuf.short.toFloat() / 32768f
-                val mixed = (orig * origGain + dubSample).coerceIn(-1f, 1f)
+                val mixed = (orig * origGain + overlaySample).coerceIn(-1f, 1f)
                 outBuf.putShort((mixed * 32767f).roundToInt().toShort())
             }
         }

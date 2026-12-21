@@ -111,6 +111,78 @@ internal object MediaPcmDecoder {
         return out
     }
 
+    /**
+     * Decodes `[startMs, endMs]` from [uriString] into interleaved stereo floats `[L0, R0, ...]` at [targetSampleRate].
+     */
+    fun decodeRangeToStereoPcm(
+        context: Context,
+        uriString: String,
+        startMs: Long,
+        endMs: Long,
+        targetSampleRate: Int = 48_000,
+    ): FloatArray {
+        val safeStartMs = startMs.coerceAtLeast(0L)
+        val safeEndMs = endMs.coerceAtLeast(safeStartMs + 100L)
+        if (safeStartMs == 0L) {
+            return decodeToStereoPcm(
+                context = context,
+                uriString = uriString,
+                targetSampleRate = targetSampleRate,
+                maxDurationMs = safeEndMs,
+            )
+        }
+        val safeTargetRate = targetSampleRate.coerceIn(8_000, 96_000)
+        val maxFrames = (((safeEndMs - safeStartMs).coerceAtLeast(100L) * safeTargetRate) / 1_000L)
+            .coerceIn(1L, safeTargetRate * 600L)
+            .toInt()
+        val leftList = ArrayList<Float>(safeTargetRate * 4)
+        val rightList = ArrayList<Float>(safeTargetRate * 4)
+        var detectedSr = 0
+        decodeAudioFramesStereo(
+            context = context,
+            uriString = uriString,
+            maxDurationMs = safeEndMs,
+            startMs = safeStartMs,
+        ) { sr, l, r ->
+            detectedSr = sr
+            if (leftList.size < maxFrames * 2) {
+                leftList.add(l)
+                rightList.add(r)
+                true
+            } else {
+                false
+            }
+        }
+        if (leftList.isEmpty()) return FloatArray(0)
+        val srcSr = if (detectedSr > 0) detectedSr else safeTargetRate
+        val srcFrames = leftList.size
+        val dstFrames = if (srcSr == safeTargetRate) {
+            minOf(srcFrames, maxFrames)
+        } else {
+            ((srcFrames.toDouble() * safeTargetRate.toDouble()) / srcSr.toDouble())
+                .roundToInt()
+                .coerceIn(1, maxFrames)
+        }
+        val out = FloatArray(dstFrames * 2)
+        if (srcSr == safeTargetRate) {
+            for (i in 0 until dstFrames) {
+                out[i * 2] = leftList[i]
+                out[i * 2 + 1] = rightList[i]
+            }
+        } else {
+            val step = srcSr.toDouble() / safeTargetRate.toDouble()
+            for (i in 0 until dstFrames) {
+                val srcPos = i * step
+                val i0 = srcPos.toInt().coerceIn(0, srcFrames - 1)
+                val i1 = (i0 + 1).coerceAtMost(srcFrames - 1)
+                val frac = (srcPos - i0).toFloat()
+                out[i * 2] = leftList[i0] + (leftList[i1] - leftList[i0]) * frac
+                out[i * 2 + 1] = rightList[i0] + (rightList[i1] - rightList[i0]) * frac
+            }
+        }
+        return out
+    }
+
     private fun readWavAsStereoFloats(
         wavFile: File,
         targetSampleRate: Int,
@@ -178,6 +250,7 @@ internal object MediaPcmDecoder {
         context: Context,
         uriString: String,
         maxDurationMs: Long,
+        startMs: Long = 0L,
         onFrame: (sampleRate: Int, left: Float, right: Float) -> Boolean,
     ) {
         val uri = Uri.parse(uriString)
@@ -194,6 +267,9 @@ internal object MediaPcmDecoder {
             } ?: throw IllegalStateException("Không tìm thấy track âm thanh trong nguồn: $uriString")
 
             extractor.selectTrack(audioTrackIndex)
+            if (startMs > 0L) {
+                extractor.seekTo(startMs * 1_000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            }
             val format = extractor.getTrackFormat(audioTrackIndex)
             val mime = format.getString(MediaFormat.KEY_MIME)
                 ?: throw IllegalStateException("Không xác định được định dạng âm thanh.")
@@ -211,6 +287,7 @@ internal object MediaPcmDecoder {
             var sawOutputEos = false
             var checkedFormat = false
             val maxUs = maxDurationMs.coerceAtLeast(1_000L) * 1_000L
+            val minUs = startMs.coerceAtLeast(0L) * 1_000L
 
             while (!sawOutputEos) {
                 if (!sawInputEos) {
@@ -246,7 +323,7 @@ internal object MediaPcmDecoder {
                     }
                     val outBuf = codec.getOutputBuffer(outIdx)
                     var shouldStop = false
-                    if (outBuf != null && bufferInfo.size > 0) {
+                    if (outBuf != null && bufferInfo.size > 0 && (minUs == 0L || bufferInfo.presentationTimeUs + 40_000L >= minUs)) {
                         outBuf.position(bufferInfo.offset)
                         outBuf.limit(bufferInfo.offset + bufferInfo.size)
                         val pcmBb = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN)

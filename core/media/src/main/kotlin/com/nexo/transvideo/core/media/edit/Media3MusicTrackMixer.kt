@@ -1,8 +1,10 @@
 package com.nexo.transvideo.core.media.edit
 
 import android.content.Context
+import com.nexo.transvideo.core.common.AnimationEval
 import com.nexo.transvideo.core.media.MediaPcmDecoder
 import com.nexo.transvideo.core.media.WavFileUtil
+import com.nexo.transvideo.core.media.edit.Media3EffectFactory.toModelFloatKeyframes
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -77,9 +79,14 @@ internal object Media3MusicTrackMixer {
                 .toInt()
                 .coerceIn(0, maxUsableFrames)
             val baseVol = track.volume.coerceIn(0f, 2f)
+            val volKeyframes = track.volumeKeyframes.toModelFloatKeyframes()
 
             for (i in 0 until maxUsableFrames) {
-                var gain = baseVol
+                var gain = if (volKeyframes.isNotEmpty()) {
+                    AnimationEval.evalFloat(baseVol, volKeyframes, (i.toLong() * 1_000L) / TARGET_SAMPLE_RATE).coerceIn(0f, 2f)
+                } else {
+                    baseVol
+                }
                 if (fadeInFrames > 0 && i < fadeInFrames) {
                     gain *= i.toFloat() / fadeInFrames.toFloat()
                 }

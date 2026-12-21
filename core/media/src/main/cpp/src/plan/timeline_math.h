@@ -17,6 +17,7 @@ constexpr int64_t kMaxTimelineDurationUs = std::numeric_limits<int64_t>::max(); 
 double clampSpeed(double speed);
 int64_t clipSourceDurationUs(const ClipSpec& clip);
 int64_t clipTimelineDurationUs(const ClipSpec& clip);
+int64_t sourceOffsetUsToTimelineUs(const ClipSpec& clip, int64_t srcOffsetUs);
 std::vector<int64_t> clipStartOffsetsUs(const std::vector<ClipSpec>& clips);
 int64_t totalTimelineDurationUs(const std::vector<ClipSpec>& clips);
 

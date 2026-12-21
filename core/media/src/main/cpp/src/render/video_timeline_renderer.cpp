@@ -18,6 +18,7 @@
 
 #include "gl/frame_compositor.h"
 #include "media/media_helpers.h"
+#include "plan/timeline_math.h"
 
 namespace nexo::edit {
 namespace {
@@ -28,16 +29,20 @@ using SignalEndOfInputStreamFn = media_status_t (*)(AMediaCodec*);
 bool canUsePassthrough(const EditPlanSpec& plan) {
     if (plan.video.mode == "REENCODE") return false;
     if (plan.video.codec != "H264") return false;
+    if (plan.video.container != "MP4") return false;
     if (plan.clips.size() != 1) return false;
     if (!plan.overlays.empty()) return false;
+    if (!plan.effects.empty()) return false;
     if (!plan.musicTracks.empty()) return false;
     if (!plan.video.audioWavOverridePath.empty()) return false;
     const auto& c = plan.clips[0];
     if (std::abs(c.speed - 1.0) > 0.005) return false;
+    if (c.speedCurve.isActive() || c.reversed) return false;
     if (c.rotationDeg != 0 || c.flipH || c.flipV || c.hasCrop) return false;
     if (c.freezeAtSrcUs >= 0 && c.freezeHoldUs > 0) return false;
     if (!c.filter.isIdentity()) return false;
     if (c.transitionIn.isEnabled()) return false;
+    if (!c.volumeKeyframes.empty()) return false;
     if (c.muted || std::abs(c.volume - 1.0) > 0.005 || c.fadeInUs > 0 || c.fadeOutUs > 0) return false;
     return true;
 }
@@ -195,6 +200,43 @@ std::vector<OverlayDrawItem> collectActiveOverlays(const EditPlanSpec& plan, int
         }
     }
     return out;
+}
+
+FrameDrawParams buildFrameParams(
+    const EditPlanSpec& plan,
+    const ClipSpec& clip,
+    int32_t srcW,
+    int32_t srcH,
+    int32_t srcRot,
+    int64_t localUs,
+    int64_t timelineUs) {
+    FrameDrawParams fp;
+    fp.srcWidth = srcW;
+    fp.srcHeight = srcH;
+    fp.srcRotationDeg = srcRot;
+    fp.clipRotationDeg = clip.rotationDeg;
+    fp.flipH = clip.flipH;
+    fp.flipV = clip.flipV;
+    fp.hasCrop = clip.hasCrop;
+    fp.crop = clip.crop;
+    fp.canvas = plan.canvas;
+    fp.filter = clip.filter;
+    fp.adjustments = clip.adjustments;
+    fp.mask = clip.mask;
+    fp.chromaKey = clip.chromaKey;
+    fp.blendMode = clip.blendMode;
+    fp.opacity = static_cast<float>(clip.opacity);
+    fp.transition = clip.transitionIn;
+    if (clip.transitionIn.isEnabled() && localUs < clip.transitionIn.durationUs) {
+        fp.transitionProgress = std::clamp(
+            static_cast<float>(localUs) / static_cast<float>(clip.transitionIn.durationUs),
+            0.0f, 1.0f);
+    } else {
+        fp.transitionProgress = 1.0f;
+    }
+    fp.presentationTimeNs = timelineUs * 1000LL;
+    fp.activeOverlays = collectActiveOverlays(plan, timelineUs);
+    return fp;
 }
 
 }  // namespace
@@ -382,6 +424,17 @@ Status renderVideoTimeline(
             break;
         }
 
+        std::vector<int64_t> syncPtsUs;
+        if (clip.reversed) {
+            std::string syncErr;
+            const int syncFd = dup(srcFd);
+            if (syncFd >= 0) {
+                scanSyncSamplesFd(syncFd, off, len, syncPtsUs, syncErr);
+                close(syncFd);
+                lseek(srcFd, static_cast<off_t>(off), SEEK_SET);
+            }
+        }
+
         AMediaExtractor* extractor = AMediaExtractor_new();
         if (!extractor || AMediaExtractor_setDataSourceFd(extractor, srcFd, off, len) != AMEDIA_OK) {
             if (extractor) AMediaExtractor_delete(extractor);
@@ -431,89 +484,252 @@ Status renderVideoTimeline(
         }
 
         AMediaExtractor_selectTrack(extractor, static_cast<size_t>(videoTrack));
-        if (clip.srcStartUs > 0) {
-            AMediaExtractor_seekTo(extractor, clip.srcStartUs, AMEDIAEXTRACTOR_SEEK_PREVIOUS_SYNC);
+        const bool isFreezeHold = (clip.freezeAtSrcUs >= 0 && clip.freezeHoldUs > 0);
+        const int64_t seekTargetUs = isFreezeHold ? clip.freezeAtSrcUs : clip.srcStartUs;
+        if (seekTargetUs > 0) {
+            AMediaExtractor_seekTo(extractor, seekTargetUs, AMEDIAEXTRACTOR_SEEK_PREVIOUS_SYNC);
         }
 
-        bool inEos = false;
-        bool outEos = false;
-        const double clipSpeed = std::max(0.1, clip.speed);
+        if (isFreezeHold) {
+            bool inEos = false;
+            bool outEos = false;
+            bool haveFrozenFrame = false;
+            float frozenMatrix[16]{};
 
-        while (!outEos) {
-            if (isCancelled && isCancelled()) {
-                errorOut = "Cancelled";
-                break;
-            }
-            if (!inEos) {
-                const ssize_t inIdx = AMediaCodec_dequeueInputBuffer(decoder, 10000);
-                if (inIdx >= 0) {
-                    size_t sz = 0;
-                    uint8_t* buf = AMediaCodec_getInputBuffer(decoder, static_cast<size_t>(inIdx), &sz);
-                    const ssize_t readSz = buf ? AMediaExtractor_readSampleData(extractor, buf, sz) : -1;
-                    const int64_t pts = AMediaExtractor_getSampleTime(extractor);
-                    if (readSz < 0 || pts > clip.srcEndUs) {
-                        AMediaCodec_queueInputBuffer(decoder, static_cast<size_t>(inIdx), 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
-                        inEos = true;
-                    } else {
-                        AMediaCodec_queueInputBuffer(decoder, static_cast<size_t>(inIdx), 0, static_cast<size_t>(readSz), static_cast<uint64_t>(std::max<int64_t>(0, pts)), 0);
-                        AMediaExtractor_advance(extractor);
-                    }
+            while (!outEos && !haveFrozenFrame) {
+                if (isCancelled && isCancelled()) {
+                    errorOut = "Cancelled";
+                    failStatus = Status::Cancelled;
+                    break;
                 }
-            }
-
-            AMediaCodecBufferInfo info{};
-            const ssize_t outIdx = AMediaCodec_dequeueOutputBuffer(decoder, &info, 10000);
-            if (outIdx >= 0) {
-                if ((info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0) {
-                    outEos = true;
-                }
-                const bool render = info.size > 0 && info.presentationTimeUs >= clip.srcStartUs && info.presentationTimeUs <= clip.srcEndUs;
-                AMediaCodec_releaseOutputBuffer(decoder, static_cast<size_t>(outIdx), render);
-                if (render) {
-                    float stMatrix[16];
-                    if (stBridge.updateAndGetMatrix(env, stMatrix)) {
-                        const int64_t localUs = static_cast<int64_t>(
-                            std::llround(static_cast<double>(info.presentationTimeUs - clip.srcStartUs) / clipSpeed));
-                        const int64_t timelineUs = timelineCursorUs + localUs;
-
-                        FrameDrawParams fp;
-                        fp.srcWidth = srcW;
-                        fp.srcHeight = srcH;
-                        fp.srcRotationDeg = srcRot;
-                        fp.clipRotationDeg = clip.rotationDeg;
-                        fp.flipH = clip.flipH;
-                        fp.flipV = clip.flipV;
-                        fp.hasCrop = clip.hasCrop;
-                        fp.crop = clip.crop;
-                        fp.canvas = plan.canvas;
-                        fp.filter = clip.filter;
-                        fp.transition = clip.transitionIn;
-                        if (clip.transitionIn.isEnabled() && localUs < clip.transitionIn.durationUs) {
-                            fp.transitionProgress = std::clamp(
-                                static_cast<float>(localUs) / static_cast<float>(clip.transitionIn.durationUs),
-                                0.0f, 1.0f);
+                if (!inEos) {
+                    const ssize_t inIdx = AMediaCodec_dequeueInputBuffer(decoder, 10000);
+                    if (inIdx >= 0) {
+                        size_t sz = 0;
+                        uint8_t* buf = AMediaCodec_getInputBuffer(decoder, static_cast<size_t>(inIdx), &sz);
+                        const ssize_t readSz = buf ? AMediaExtractor_readSampleData(extractor, buf, sz) : -1;
+                        const int64_t pts = AMediaExtractor_getSampleTime(extractor);
+                        if (readSz < 0 || pts > clip.freezeAtSrcUs + 500'000) {
+                            AMediaCodec_queueInputBuffer(decoder, static_cast<size_t>(inIdx), 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
+                            inEos = true;
                         } else {
-                            fp.transitionProgress = 1.0f;
+                            AMediaCodec_queueInputBuffer(decoder, static_cast<size_t>(inIdx), 0, static_cast<size_t>(readSz), static_cast<uint64_t>(std::max<int64_t>(0, pts)), 0);
+                            AMediaExtractor_advance(extractor);
                         }
-                        fp.presentationTimeNs = timelineUs * 1000LL;
-                        fp.activeOverlays = collectActiveOverlays(plan, timelineUs);
+                    }
+                }
+                AMediaCodecBufferInfo info{};
+                const ssize_t outIdx = AMediaCodec_dequeueOutputBuffer(decoder, &info, 10000);
+                if (outIdx >= 0) {
+                    if ((info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outEos = true;
+                    }
+                    const bool targetReached = info.size > 0 && (info.presentationTimeUs >= clip.freezeAtSrcUs || outEos);
+                    AMediaCodec_releaseOutputBuffer(decoder, static_cast<size_t>(outIdx), targetReached);
+                    if (targetReached) {
+                        haveFrozenFrame = stBridge.updateAndGetMatrix(env, frozenMatrix);
+                    }
+                }
+            }
 
-                        compositor.drawFrame(oesTex, stMatrix, fp, errorOut);
-                        compositor.setPresentationTimeNs(fp.presentationTimeNs);
-                        compositor.swapBuffers();
-                        drainEncoder(encoder, muxer, muxerStarted, muxVideoTrack, false);
+            if (haveFrozenFrame && errorOut.empty()) {
+                const int64_t totalFreezeFrames = std::max<int64_t>(1, (clip.freezeHoldUs * fps) / 1'000'000LL);
+                for (int64_t fi = 0; fi < totalFreezeFrames; ++fi) {
+                    if (isCancelled && isCancelled()) {
+                        errorOut = "Cancelled";
+                        failStatus = Status::Cancelled;
+                        break;
+                    }
+                    const int64_t localUs = (fi * clip.freezeHoldUs) / totalFreezeFrames;
+                    const int64_t timelineUs = timelineCursorUs + localUs;
+                    FrameDrawParams fp = buildFrameParams(plan, clip, srcW, srcH, srcRot, localUs, timelineUs);
+                    compositor.drawFrame(oesTex, frozenMatrix, fp, errorOut);
+                    if (!errorOut.empty()) break;
+                    compositor.setPresentationTimeNs(fp.presentationTimeNs);
+                    compositor.swapBuffers();
+                    drainEncoder(encoder, muxer, muxerStarted, muxVideoTrack, false);
+                    if (onProgress) {
+                        onProgress(std::clamp(static_cast<float>(timelineUs) / static_cast<float>(totalDurUs), 0.0f, 0.99f), "gl_freeze");
+                    }
+                }
+            }
+        } else if (clip.reversed) {
+            constexpr size_t kMaxReverseFrames = 300;
+            std::vector<int64_t> framePts;
+            bool inEos = false;
+            bool outEos = false;
+            bool limitExceeded = false;
 
-                        if (onProgress) {
-                            onProgress(std::clamp(static_cast<float>(timelineUs) / static_cast<float>(totalDurUs), 0.0f, 0.99f), "gl_encode");
+            while (!outEos) {
+                if (isCancelled && isCancelled()) {
+                    errorOut = "Cancelled";
+                    failStatus = Status::Cancelled;
+                    break;
+                }
+                if (!inEos) {
+                    const ssize_t inIdx = AMediaCodec_dequeueInputBuffer(decoder, 10000);
+                    if (inIdx >= 0) {
+                        size_t sz = 0;
+                        uint8_t* buf = AMediaCodec_getInputBuffer(decoder, static_cast<size_t>(inIdx), &sz);
+                        const ssize_t readSz = buf ? AMediaExtractor_readSampleData(extractor, buf, sz) : -1;
+                        const int64_t pts = AMediaExtractor_getSampleTime(extractor);
+                        if (readSz < 0 || pts > clip.srcEndUs) {
+                            AMediaCodec_queueInputBuffer(decoder, static_cast<size_t>(inIdx), 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
+                            inEos = true;
+                        } else {
+                            AMediaCodec_queueInputBuffer(decoder, static_cast<size_t>(inIdx), 0, static_cast<size_t>(readSz), static_cast<uint64_t>(std::max<int64_t>(0, pts)), 0);
+                            AMediaExtractor_advance(extractor);
+                        }
+                    }
+                }
+                AMediaCodecBufferInfo info{};
+                const ssize_t outIdx = AMediaCodec_dequeueOutputBuffer(decoder, &info, 10000);
+                if (outIdx >= 0) {
+                    if ((info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outEos = true;
+                    }
+                    if (info.size > 0 && info.presentationTimeUs >= clip.srcStartUs && info.presentationTimeUs <= clip.srcEndUs) {
+                        framePts.push_back(info.presentationTimeUs);
+                        if (framePts.size() > kMaxReverseFrames) {
+                            limitExceeded = true;
+                            outEos = true;
+                        }
+                    }
+                    AMediaCodec_releaseOutputBuffer(decoder, static_cast<size_t>(outIdx), false);
+                }
+            }
+
+            if (errorOut.empty() && limitExceeded) {
+                errorOut = "Reverse clip exceeds 300-frame native cache limit";
+                failStatus = Status::Unsupported;
+            } else if (errorOut.empty() && !framePts.empty()) {
+                for (size_t ri = framePts.size(); ri > 0; --ri) {
+                    if (isCancelled && isCancelled()) {
+                        errorOut = "Cancelled";
+                        failStatus = Status::Cancelled;
+                        break;
+                    }
+                    const int64_t targetPts = framePts[ri - 1];
+                    int64_t seekPts = clip.srcStartUs;
+                    if (!syncPtsUs.empty()) {
+                        auto it = std::upper_bound(syncPtsUs.begin(), syncPtsUs.end(), targetPts);
+                        if (it != syncPtsUs.begin()) {
+                            seekPts = *(--it);
+                        }
+                    }
+                    AMediaCodec_flush(decoder);
+                    AMediaExtractor_seekTo(extractor, seekPts, AMEDIAEXTRACTOR_SEEK_PREVIOUS_SYNC);
+
+                    bool fInEos = false;
+                    bool fOutEos = false;
+                    bool renderedFrame = false;
+                    while (!fOutEos && !renderedFrame) {
+                        if (!fInEos) {
+                            const ssize_t inIdx = AMediaCodec_dequeueInputBuffer(decoder, 10000);
+                            if (inIdx >= 0) {
+                                size_t sz = 0;
+                                uint8_t* buf = AMediaCodec_getInputBuffer(decoder, static_cast<size_t>(inIdx), &sz);
+                                const ssize_t readSz = buf ? AMediaExtractor_readSampleData(extractor, buf, sz) : -1;
+                                const int64_t pts = AMediaExtractor_getSampleTime(extractor);
+                                if (readSz < 0 || pts > targetPts + 200'000) {
+                                    AMediaCodec_queueInputBuffer(decoder, static_cast<size_t>(inIdx), 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
+                                    fInEos = true;
+                                } else {
+                                    AMediaCodec_queueInputBuffer(decoder, static_cast<size_t>(inIdx), 0, static_cast<size_t>(readSz), static_cast<uint64_t>(std::max<int64_t>(0, pts)), 0);
+                                    AMediaExtractor_advance(extractor);
+                                }
+                            }
+                        }
+                        AMediaCodecBufferInfo info{};
+                        const ssize_t outIdx = AMediaCodec_dequeueOutputBuffer(decoder, &info, 10000);
+                        if (outIdx >= 0) {
+                            if ((info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                fOutEos = true;
+                            }
+                            const bool match = info.size > 0 && info.presentationTimeUs >= targetPts;
+                            AMediaCodec_releaseOutputBuffer(decoder, static_cast<size_t>(outIdx), match);
+                            if (match) {
+                                renderedFrame = true;
+                                float stMatrix[16];
+                                if (stBridge.updateAndGetMatrix(env, stMatrix)) {
+                                    const int64_t revSrcOffset = std::max<int64_t>(0, clip.srcEndUs - targetPts);
+                                    const int64_t localUs = sourceOffsetUsToTimelineUs(clip, revSrcOffset);
+                                    const int64_t timelineUs = timelineCursorUs + localUs;
+                                    FrameDrawParams fp = buildFrameParams(plan, clip, srcW, srcH, srcRot, localUs, timelineUs);
+                                    compositor.drawFrame(oesTex, stMatrix, fp, errorOut);
+                                    if (errorOut.empty()) {
+                                        compositor.setPresentationTimeNs(fp.presentationTimeNs);
+                                        compositor.swapBuffers();
+                                        drainEncoder(encoder, muxer, muxerStarted, muxVideoTrack, false);
+                                        if (onProgress) {
+                                            onProgress(std::clamp(static_cast<float>(timelineUs) / static_cast<float>(totalDurUs), 0.0f, 0.99f), "gl_reverse");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!errorOut.empty()) break;
+                }
+            }
+        } else {
+            bool inEos = false;
+            bool outEos = false;
+
+            while (!outEos) {
+                if (isCancelled && isCancelled()) {
+                    errorOut = "Cancelled";
+                    failStatus = Status::Cancelled;
+                    break;
+                }
+                if (!inEos) {
+                    const ssize_t inIdx = AMediaCodec_dequeueInputBuffer(decoder, 10000);
+                    if (inIdx >= 0) {
+                        size_t sz = 0;
+                        uint8_t* buf = AMediaCodec_getInputBuffer(decoder, static_cast<size_t>(inIdx), &sz);
+                        const ssize_t readSz = buf ? AMediaExtractor_readSampleData(extractor, buf, sz) : -1;
+                        const int64_t pts = AMediaExtractor_getSampleTime(extractor);
+                        if (readSz < 0 || pts > clip.srcEndUs) {
+                            AMediaCodec_queueInputBuffer(decoder, static_cast<size_t>(inIdx), 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
+                            inEos = true;
+                        } else {
+                            AMediaCodec_queueInputBuffer(decoder, static_cast<size_t>(inIdx), 0, static_cast<size_t>(readSz), static_cast<uint64_t>(std::max<int64_t>(0, pts)), 0);
+                            AMediaExtractor_advance(extractor);
+                        }
+                    }
+                }
+
+                AMediaCodecBufferInfo info{};
+                const ssize_t outIdx = AMediaCodec_dequeueOutputBuffer(decoder, &info, 10000);
+                if (outIdx >= 0) {
+                    if ((info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outEos = true;
+                    }
+                    const bool render = info.size > 0 && info.presentationTimeUs >= clip.srcStartUs && info.presentationTimeUs <= clip.srcEndUs;
+                    AMediaCodec_releaseOutputBuffer(decoder, static_cast<size_t>(outIdx), render);
+                    if (render) {
+                        float stMatrix[16];
+                        if (stBridge.updateAndGetMatrix(env, stMatrix)) {
+                            const int64_t srcOffset = std::max<int64_t>(0, info.presentationTimeUs - clip.srcStartUs);
+                            const int64_t localUs = sourceOffsetUsToTimelineUs(clip, srcOffset);
+                            const int64_t timelineUs = timelineCursorUs + localUs;
+
+                            FrameDrawParams fp = buildFrameParams(plan, clip, srcW, srcH, srcRot, localUs, timelineUs);
+                            compositor.drawFrame(oesTex, stMatrix, fp, errorOut);
+                            compositor.setPresentationTimeNs(fp.presentationTimeNs);
+                            compositor.swapBuffers();
+                            drainEncoder(encoder, muxer, muxerStarted, muxVideoTrack, false);
+
+                            if (onProgress) {
+                                onProgress(std::clamp(static_cast<float>(timelineUs) / static_cast<float>(totalDurUs), 0.0f, 0.99f), "gl_encode");
+                            }
                         }
                     }
                 }
             }
         }
 
-        const int64_t clipOutDurUs = static_cast<int64_t>(
-            std::llround(static_cast<double>(std::max<int64_t>(0, clip.srcEndUs - clip.srcStartUs)) / clipSpeed));
-        timelineCursorUs += clipOutDurUs + std::max<int64_t>(0, clip.freezeHoldUs);
+        timelineCursorUs += clipTimelineDurationUs(clip);
 
         AMediaCodec_stop(decoder);
         AMediaCodec_delete(decoder);

@@ -227,6 +227,13 @@ internal fun VideoEditorScreenLayout(
                     onToggleKeyframeAtPlayhead = { onEvent(DubbingStudioUiEvent.ToggleOverlayKeyframeAtPlayhead(it)) },
                     isDetectingBeats = state.isDetectingBeats,
                     onDetectBeats = { onEvent(DubbingStudioUiEvent.DetectMusicBeats(it)) },
+                    selectedClipStartMs = run {
+                        val idx = state.displayVideoClips.indexOfFirst { it.id == state.selectedClipId }
+                        if (idx >= 0) com.nexo.transvideo.core.common.TimelineMapper.clipStartMs(state.displayVideoClips, idx) else 0L
+                    },
+                    onToggleClipVolumeKeyframeAtPlayhead = { onEvent(DubbingStudioUiEvent.ToggleClipVolumeKeyframeAtPlayhead(it)) },
+                    onSetFreezeHoldMs = { id, holdMs -> onEvent(DubbingStudioUiEvent.SetClipFreezeHoldMs(id, holdMs)) },
+                    onToggleMusicAnchor = { onEvent(DubbingStudioUiEvent.ToggleMusicTrackAnchor(it)) },
                 )
             } else {
                 MultiTrackTimeline(
@@ -255,7 +262,13 @@ internal fun VideoEditorScreenLayout(
                     isReorderMode = state.isReorderMode,
                     sourceThumbnails = state.sourceThumbnails,
                     onRequestSourceThumbnail = onRequestSourceThumbnail,
-                    onSelectClip = { onEvent(DubbingStudioUiEvent.SelectClip(it)) },
+                    onSelectClip = {
+                        if (state.isClipMultiSelectMode) {
+                            onEvent(DubbingStudioUiEvent.ToggleClipMultiSelect(it))
+                        } else {
+                            onEvent(DubbingStudioUiEvent.SelectClip(it))
+                        }
+                    },
                     onEnterReorderMode = { onEvent(DubbingStudioUiEvent.EnterReorderMode) },
                     onExitReorderMode = { onEvent(DubbingStudioUiEvent.ExitReorderMode) },
                     onMoveClip = { fromIdx, toIdx -> onEvent(DubbingStudioUiEvent.MoveClip(fromIdx, toIdx)) },
@@ -271,6 +284,7 @@ internal fun VideoEditorScreenLayout(
                     onSelectMusicTrack = { onEvent(DubbingStudioUiEvent.SelectMusicTrack(it)) },
                     markers = project.markers,
                     mainTrackMagnet = project.mainTrackMagnet,
+                    selectedClipIds = state.selectedClipIds,
                 )
             }
 
@@ -294,6 +308,15 @@ internal fun VideoEditorScreenLayout(
                 onEditRotateClip = { onEvent(DubbingStudioUiEvent.RotateSelectedClip) },
                 onEditFlipClip = { onEvent(DubbingStudioUiEvent.ToggleFlipSelectedClipH) },
                 onEditToggleFreeze = { onEvent(DubbingStudioUiEvent.ToggleFreezeSelectedClip) },
+                isMultiSelectClipsActive = state.isClipMultiSelectMode,
+                selectedClipIdsCount = state.selectedClipIds.size,
+                onToggleMultiSelectClips = { onEvent(DubbingStudioUiEvent.ToggleClipMultiSelectMode) },
+                onBatchDeleteClips = { onEvent(DubbingStudioUiEvent.BatchDeleteSelectedClips) },
+                onBatchMuteClips = { onEvent(DubbingStudioUiEvent.BatchSetSelectedClipsVolume(0f)) },
+                onBatchSpeed2xClips = { onEvent(DubbingStudioUiEvent.BatchSetSelectedClipsSpeed(2.0f)) },
+                onClearMultiSelectClips = { onEvent(DubbingStudioUiEvent.ClearClipMultiSelect) },
+                onEditExtractAudio = { onEvent(DubbingStudioUiEvent.ExtractSelectedClipAudio()) },
+                onEditSetCoverFrame = { onEvent(DubbingStudioUiEvent.SetCoverFrameAtPlayhead) },
             )
         }
     }

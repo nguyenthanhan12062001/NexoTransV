@@ -34,9 +34,12 @@ data class ProjectEditSnapshot(
     val overlays: List<OverlayItem>,
     val musicTracks: List<AudioOverlayTrack> = emptyList(),
     val exportConfig: VideoExportConfig = VideoExportConfig(),
+    val tracks: List<com.nexo.transvideo.core.model.Track> = emptyList(),
     val markers: List<com.nexo.transvideo.core.model.TimelineMarker> = emptyList(),
     val effectClips: List<com.nexo.transvideo.core.model.EffectInstance> = emptyList(),
     val mainTrackMagnet: Boolean = true,
+    val coverFrameMs: Long = 0L,
+    val subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec? = null,
 )
 
 @Serializable
@@ -225,9 +228,12 @@ interface DubbingRepository {
         overlays = snapshot.overlays,
         musicTracks = snapshot.musicTracks,
         exportConfig = snapshot.exportConfig,
+        tracks = snapshot.tracks,
         markers = snapshot.markers,
         effectClips = snapshot.effectClips,
         mainTrackMagnet = snapshot.mainTrackMagnet,
+        coverFrameMs = snapshot.coverFrameMs,
+        subtitleTextStyle = snapshot.subtitleTextStyle,
     )
 
     suspend fun addMediaSourceAndClip(
@@ -239,6 +245,21 @@ interface DubbingRepository {
 
     suspend fun exportEditedVideoOnly(
         projectId: String,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun exportEditedAudioOnly(
+        projectId: String,
+    ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun extractClipAudio(
+        projectId: String,
+        clipId: String,
+        linkToClip: Boolean = true,
+    ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun setCoverFrame(
+        projectId: String,
+        frameMs: Long,
     ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
 
     suspend fun detectMusicBeatMarkers(

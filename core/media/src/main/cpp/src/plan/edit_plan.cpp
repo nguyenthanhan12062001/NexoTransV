@@ -241,6 +241,21 @@ private:
     }
 };
 
+void parseKeyframeArray(const JsonValue* arrVal, std::vector<KeyframeNative>& out) {
+    if (!arrVal || arrVal->type != JsonValue::Type::Array) return;
+    for (const auto& item : arrVal->arrVal) {
+        if (!item || item->type != JsonValue::Type::Object) continue;
+        KeyframeNative kf;
+        if (auto* v = item->get("tUs")) kf.tUs = std::max<int64_t>(0, v->asInt64(0));
+        if (auto* v = item->get("value")) kf.value = v->asDouble(1.0);
+        if (auto* v = item->get("easing")) kf.easing = v->asString("LINEAR");
+        out.push_back(std::move(kf));
+    }
+    std::sort(out.begin(), out.end(), [](const KeyframeNative& a, const KeyframeNative& b) {
+        return a.tUs < b.tUs;
+    });
+}
+
 }  // namespace
 
 ValidationResult validatePlan(const EditPlanSpec& plan, int32_t targetFps) {
@@ -284,6 +299,11 @@ ValidationResult validatePlan(const EditPlanSpec& plan, int32_t targetFps) {
         }
         if (clip.transitionIn.durationUs < 0) {
             return {Status::InvalidPlan, "Clip transition duration must be non-negative"};
+        }
+        for (const auto& kf : clip.volumeKeyframes) {
+            if (kf.value < 0.0 || !std::isfinite(kf.value)) {
+                return {Status::InvalidPlan, "Clip volumeKeyframe value must be non-negative and finite"};
+            }
         }
     }
 
@@ -437,6 +457,7 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
                 if (auto* v = adj->get("lutSize")) spec.adjustments.lutSize = v->asInt32(0);
                 if (auto* v = adj->get("lutIntensity")) spec.adjustments.lutIntensity = v->asDouble(1.0);
             }
+            parseKeyframeArray(c->get("volumeKeyframes"), spec.volumeKeyframes);
             out.clips.push_back(std::move(spec));
         }
     } else {
@@ -491,6 +512,7 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
             if (auto* v = m->get("volume")) spec.volume = v->asDouble(0.6);
             if (auto* v = m->get("fadeInUs")) spec.fadeInUs = v->asInt64(0);
             if (auto* v = m->get("fadeOutUs")) spec.fadeOutUs = v->asInt64(0);
+            parseKeyframeArray(m->get("volumeKeyframes"), spec.volumeKeyframes);
             out.musicTracks.push_back(std::move(spec));
         }
     }
@@ -508,6 +530,7 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
         if (auto* v = video->get("bitrateBps")) out.video.bitrateBps = v->asInt32(6'000'000);
         if (auto* v = video->get("codec")) out.video.codec = v->asString("H264");
         if (auto* v = video->get("codecName")) out.video.codecName = v->asString();
+        if (auto* v = video->get("container")) out.video.container = v->asString("MP4");
         if (auto* v = video->get("mode")) out.video.mode = v->asString("AUTO");
         if (auto* v = video->get("burnInSubtitles")) out.video.burnInSubtitles = v->asBool(false);
         if (auto* v = video->get("audioWavOverridePath")) out.video.audioWavOverridePath = v->asString();

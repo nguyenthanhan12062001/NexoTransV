@@ -39,10 +39,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nexo.transvideo.core.common.EditOps
 import com.nexo.transvideo.core.model.AudioOverlayTrack
 import com.nexo.transvideo.core.model.ClipFilter
 import com.nexo.transvideo.core.model.ClipTransition
 import com.nexo.transvideo.core.model.FilterPreset
+import com.nexo.transvideo.core.model.FloatKeyframe
 import com.nexo.transvideo.core.model.OverlayItem
 import com.nexo.transvideo.core.model.TransitionKind
 import com.nexo.transvideo.core.model.VideoClip
@@ -52,6 +54,7 @@ import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.feature.dubbing.impl.R
 import com.nexo.transvideo.feature.dubbing.impl.studio.panels.TextStyleTemplatesSection
 import java.util.Locale
+import kotlin.math.abs
 
 private val TEXT_SWATCH_COLORS = listOf(
     "white" to 0xFFFFFFFF.toInt(),
@@ -213,6 +216,7 @@ internal fun TextOverlayPanelContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MusicPanelContent(
     musicTracks: List<AudioOverlayTrack>,
@@ -224,6 +228,8 @@ internal fun MusicPanelContent(
     onDeleteTrack: (String) -> Unit,
     isDetectingBeats: Boolean = false,
     onDetectBeats: (String) -> Unit = {},
+    playheadMs: Long = 0L,
+    onToggleAnchor: (String) -> Unit = {},
 ) {
     val active = musicTracks.firstOrNull { it.id == selectedTrackId } ?: musicTracks.firstOrNull()
 
@@ -358,6 +364,76 @@ internal fun MusicPanelContent(
                 .fillMaxWidth()
                 .testTag("music_fade_out_slider"),
         )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FilterChip(
+                selected = active.anchor != null,
+                enabled = enabled,
+                onClick = { onToggleAnchor(active.id) },
+                label = {
+                    Text(
+                        text = stringResource(
+                            if (active.anchor != null) {
+                                R.string.dubbing_edit_music_anchor_on
+                            } else {
+                                R.string.dubbing_edit_music_anchor_off
+                            }
+                        ),
+                        maxLines = 1,
+                    )
+                },
+                shape = NexoShapes.Control,
+                modifier = Modifier.testTag("music_anchor_toggle_button"),
+            )
+            FilterChip(
+                selected = active.muted,
+                enabled = enabled,
+                onClick = { onUpdateTrack(active.copy(muted = !active.muted)) },
+                label = {
+                    Text(
+                        text = stringResource(
+                            if (active.muted) R.string.dubbing_edit_music_unmute else R.string.dubbing_edit_music_mute
+                        ),
+                        maxLines = 1,
+                    )
+                },
+                shape = NexoShapes.Control,
+                modifier = Modifier.testTag("music_mute_toggle_button"),
+            )
+        }
+
+        val relMusicMs = (playheadMs - active.startMs).coerceAtLeast(0L)
+        val hasVolKf = active.keyframesVolume.any { abs(it.tMs - relMusicMs) <= 50L }
+        NexoTonalButton(
+            onClick = {
+                val nextKfs = if (hasVolKf) {
+                    EditOps.deleteFloatKeyframe(active.keyframesVolume, relMusicMs, toleranceMs = 50L)
+                } else {
+                    EditOps.addOrUpdateFloatKeyframe(
+                        active.keyframesVolume,
+                        FloatKeyframe(tMs = relMusicMs, value = active.volume.coerceIn(0f, 1.5f)),
+                        toleranceMs = 50L,
+                    )
+                }
+                onUpdateTrack(active.copy(keyframesVolume = nextKfs))
+            },
+            enabled = enabled,
+            shape = NexoShapes.Control,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("music_volume_keyframe_button"),
+        ) {
+            Text(
+                text = stringResource(
+                    if (hasVolKf) R.string.dubbing_edit_clip_kf_remove else R.string.dubbing_edit_clip_kf_add,
+                    active.keyframesVolume.size,
+                ),
+                maxLines = 1,
+            )
+        }
 
         NexoTonalButton(
             onClick = { onDetectBeats(active.id) },

@@ -1,5 +1,6 @@
 package com.nexo.transvideo.core.common
 
+import com.nexo.transvideo.core.model.AudioOverlayTrack
 import com.nexo.transvideo.core.model.BlendModeKind
 import com.nexo.transvideo.core.model.ChromaKeySpec
 import com.nexo.transvideo.core.model.ClipFilter
@@ -12,6 +13,7 @@ import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.NormalizedRect
 import com.nexo.transvideo.core.model.OverlayItem
 import com.nexo.transvideo.core.model.SpeedCurve
+import com.nexo.transvideo.core.model.TimelineAnchor
 import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.Track
 import com.nexo.transvideo.core.model.VideoClip
@@ -250,8 +252,23 @@ object EditOps {
         importedSegments: List<DubSegment>,
         clipId: String,
         freeze: Boolean,
+        freezeHoldMs: Long = 0L,
     ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
-        it.copy(freezeFrame = freeze)
+        it.copy(
+            freezeFrame = freeze,
+            freezeHoldMs = if (!freeze) 0L else if (freezeHoldMs > 0L) freezeHoldMs.coerceIn(VideoClip.MIN_CLIP_DURATION_MS, 30_000L) else it.freezeHoldMs,
+        )
+    }
+
+    fun setFreezeHoldMs(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        holdMs: Long,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        val clamped = holdMs.coerceIn(VideoClip.MIN_CLIP_DURATION_MS, 30_000L)
+        it.copy(freezeFrame = true, freezeHoldMs = clamped)
     }
 
     fun setFilter(
@@ -508,6 +525,110 @@ object EditOps {
             }
         }.sortedBy { it.startMs }
     }
+
+    fun setClipVolumeKeyframes(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        keyframes: List<FloatKeyframe>,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        it.copy(volumeKeyframes = keyframes.sortedBy { kf -> kf.tMs })
+    }
+
+    fun batchDeleteClips(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipIds: Set<String>,
+    ): EditResult {
+        if (clipIds.isEmpty() || clips.size <= 1) return EditResult(clips, segments, importedSegments)
+        val remaining = clips.filterNot { it.id in clipIds }
+        val safeRemaining = if (remaining.isEmpty()) listOf(clips.first()) else remaining
+        return finish(clips, safeRemaining, segments, importedSegments)
+    }
+
+    fun batchSetSpeed(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipIds: Set<String>,
+        speed: Float,
+    ): EditResult {
+        if (clipIds.isEmpty()) return EditResult(clips, segments, importedSegments)
+        val clamped = speed.coerceIn(VideoClip.MIN_SPEED, VideoClip.MAX_SPEED)
+        val newClips = clips.map { c -> if (c.id in clipIds) c.copy(speed = clamped) else c }
+        return finish(clips, newClips, segments, importedSegments)
+    }
+
+    fun batchSetVolume(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipIds: Set<String>,
+        volume: Float,
+    ): EditResult {
+        if (clipIds.isEmpty()) return EditResult(clips, segments, importedSegments)
+        val clamped = volume.coerceIn(0f, 2f)
+        val newClips = clips.map { c -> if (c.id in clipIds) c.copy(volume = clamped) else c }
+        return finish(clips, newClips, segments, importedSegments)
+    }
+
+    fun extractAudioFromClip(
+        clips: List<VideoClip>,
+        musicTracks: List<AudioOverlayTrack>,
+        clipId: String,
+        wavPathOrUri: String,
+        trackId: String = nextId("ext_aud"),
+        linkToClip: Boolean = true,
+        muteSourceClip: Boolean = true,
+    ): ExtractClipAudioResult {
+        val idx = clips.indexOfFirst { it.id == clipId }
+        if (idx < 0 || wavPathOrUri.isBlank()) {
+            return ExtractClipAudioResult(clips, musicTracks, null)
+        }
+        val clip = clips[idx]
+        val clipStartMs = TimelineMapper.clipStartMs(clips, idx)
+        val clipDurMs = clip.timelineDurationMs.coerceAtLeast(VideoClip.MIN_CLIP_DURATION_MS)
+        val newTrack = AudioOverlayTrack(
+            id = trackId,
+            uriString = wavPathOrUri,
+            displayName = "Tách âm (${idx + 1})",
+            startMs = clipStartMs,
+            durationMs = clipDurMs,
+            volume = clip.volume.coerceIn(0f, 2f).let { if (it <= 0.01f) 1f else it },
+            fadeInMs = clip.fadeInMs,
+            fadeOutMs = clip.fadeOutMs,
+            anchor = if (linkToClip) TimelineAnchor(clipId = clip.id, offsetMs = 0L) else null,
+            sourceClipId = clip.id,
+        )
+        val updatedClips = if (muteSourceClip) {
+            clips.toMutableList().apply { set(idx, clip.copy(volume = 0f)) }
+        } else {
+            clips
+        }
+        return ExtractClipAudioResult(
+            clips = updatedClips,
+            musicTracks = (musicTracks + newTrack).sortedBy { it.startMs },
+            extractedTrack = newTrack,
+        )
+    }
+
+    fun syncDependents(
+        oldClips: List<VideoClip>,
+        newClips: List<VideoClip>,
+        overlays: List<OverlayItem>,
+        musicTracks: List<AudioOverlayTrack>,
+        markers: List<TimelineMarker>,
+        effectClips: List<EffectInstance>,
+    ): TimelineSyncResult = TimelineSyncOps.syncDependents(
+        oldClips = oldClips,
+        newClips = newClips,
+        overlays = overlays,
+        musicTracks = musicTracks,
+        markers = markers,
+        effectClips = effectClips,
+    )
 
     private fun updateClip(
         clips: List<VideoClip>,

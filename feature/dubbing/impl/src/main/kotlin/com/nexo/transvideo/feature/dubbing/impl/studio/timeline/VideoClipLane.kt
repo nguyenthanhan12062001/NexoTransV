@@ -110,6 +110,7 @@ internal fun VideoClipLaneContent(
     horizontalScrubModifier: Modifier,
     markers: List<TimelineMarker> = emptyList(),
     mainTrackMagnet: Boolean = true,
+    selectedClipIds: Set<String> = emptySet(),
 ) {
     val palette = NexoTheme.colors
     val density = LocalDensity.current
@@ -364,8 +365,22 @@ internal fun VideoClipLaneContent(
                     }
                 }
 
-                // Selected clip crisp 2dp border
-                if (isEditMode && clip.id == selectedClipId) {
+                // Multi-select highlight + check indicator
+                if (isEditMode && clip.id in selectedClipIds) {
+                    drawRoundRect(
+                        color = palette.primaryFill,
+                        topLeft = Offset(cX0 + 1f, clipPadPx),
+                        size = Size((cX1 - cX0 - 2f).coerceAtLeast(4f), tileH),
+                        cornerRadius = CornerRadius(clipCornerPx, clipCornerPx),
+                        style = Stroke(width = with(density) { 2.5.dp.toPx() }),
+                    )
+                    val r = with(density) { 7.dp.toPx() }
+                    val cx = (cX1 - r - 4f).coerceAtLeast(cX0 + r + 2f)
+                    val cy = clipPadPx + r + 4f
+                    if (cx in 0f..size.width) {
+                        drawCircle(color = palette.primaryFill, radius = r, center = Offset(cx, cy))
+                    }
+                } else if (isEditMode && clip.id == selectedClipId) {
                     drawRoundRect(
                         color = selectionColor,
                         topLeft = Offset(cX0 + 1f, clipPadPx),

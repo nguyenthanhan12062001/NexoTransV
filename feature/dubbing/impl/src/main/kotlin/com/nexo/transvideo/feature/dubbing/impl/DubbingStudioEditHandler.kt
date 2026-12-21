@@ -4,6 +4,7 @@ import com.nexo.transvideo.core.common.EditOps
 import com.nexo.transvideo.core.common.EditResult
 import com.nexo.transvideo.core.common.RemapSegments
 import com.nexo.transvideo.core.common.TimelineMapper
+import com.nexo.transvideo.core.common.TimelineSyncOps
 import com.nexo.transvideo.core.model.AudioOverlayTrack
 import com.nexo.transvideo.core.model.BlendModeKind
 import com.nexo.transvideo.core.model.CanvasSpec
@@ -50,13 +51,37 @@ internal class DubbingStudioEditHandler(
 ) {
     private val undoStack = EditUndoStack(maxDepth = 50)
 
+    private val phase1Handler = DubbingStudioPhase1Handler(
+        projectId = projectId,
+        dubbingRepository = dubbingRepository,
+        scope = scope,
+        localState = localState,
+        undoStack = undoStack,
+        currentState = currentState,
+        sendEffect = sendEffect,
+        currentSnapshot = ::currentSnapshot,
+        commitEdit = { p, clips, segs, imp, selId, music ->
+            commitEdit(
+                proj = p,
+                nextClips = clips,
+                nextSegments = segs,
+                nextImported = imp,
+                nextSelectedClipId = selId,
+                nextMusicTracks = music ?: p.musicTracks,
+            )
+        },
+    )
+
     fun handleEvent(event: DubbingStudioUiEvent): Boolean {
+        if (phase1Handler.handleEvent(event)) return true
         when (event) {
             is DubbingStudioUiEvent.SetStudioMode -> localState.update {
                 it.copy(
                     studioMode = event.mode,
                     isReorderMode = if (event.mode == StudioMode.DUB) false else it.isReorderMode,
                     selectedClipId = if (event.mode == StudioMode.DUB) null else it.selectedClipId,
+                    selectedClipIds = if (event.mode == StudioMode.DUB) emptySet() else it.selectedClipIds,
+                    isClipMultiSelectActive = if (event.mode == StudioMode.DUB) false else it.isClipMultiSelectActive,
                     selectedOverlayId = if (event.mode == StudioMode.DUB) null else it.selectedOverlayId,
                     selectedMusicTrackId = if (event.mode == StudioMode.DUB) null else it.selectedMusicTrackId,
                     activeClipTool = if (event.mode == StudioMode.DUB) null else it.activeClipTool,
@@ -210,9 +235,12 @@ internal class DubbingStudioEditHandler(
             overlays = proj.overlays,
             musicTracks = proj.musicTracks,
             exportConfig = proj.exportConfig,
+            tracks = proj.tracks,
             markers = proj.markers,
             effectClips = proj.effectClips,
             mainTrackMagnet = proj.mainTrackMagnet,
+            coverFrameMs = proj.coverFrameMs,
+            subtitleTextStyle = proj.subtitleTextStyle,
         )
     }
 
@@ -235,6 +263,34 @@ internal class DubbingStudioEditHandler(
         nextSubtitleTextStyle: TextStyleSpec? = proj.subtitleTextStyle,
     ) {
         val before = currentSnapshot(proj)
+        val synced = if (nextClips != before.videoClips) {
+            if (nextMainTrackMagnet) {
+                TimelineSyncOps.syncDependents(
+                    oldClips = before.videoClips,
+                    newClips = nextClips,
+                    overlays = nextOverlays,
+                    musicTracks = nextMusicTracks,
+                    markers = nextMarkers,
+                    effectClips = nextEffectClips,
+                )
+            } else {
+                com.nexo.transvideo.core.common.TimelineSyncResult(
+                    clips = TimelineSyncOps.clampClipTransitions(nextClips),
+                    overlays = nextOverlays,
+                    musicTracks = nextMusicTracks,
+                    markers = nextMarkers,
+                    effectClips = nextEffectClips,
+                )
+            }
+        } else {
+            com.nexo.transvideo.core.common.TimelineSyncResult(
+                clips = nextClips,
+                overlays = nextOverlays,
+                musicTracks = nextMusicTracks,
+                markers = nextMarkers,
+                effectClips = nextEffectClips,
+            )
+        }
         undoStack.pushBeforeEdit(before)
         localState.update {
             it.copy(
@@ -248,17 +304,17 @@ internal class DubbingStudioEditHandler(
         scope.launch {
             dubbingRepository.saveProjectEdit(
                 projectId = projectId,
-                videoClips = nextClips,
+                videoClips = synced.clips,
                 mediaSources = before.mediaSources,
                 segments = nextSegments,
                 importedSegments = nextImported,
                 canvas = nextCanvas,
-                overlays = nextOverlays,
-                musicTracks = nextMusicTracks,
+                overlays = synced.overlays,
+                musicTracks = synced.musicTracks,
                 exportConfig = nextExportConfig,
                 tracks = nextTracks,
-                markers = nextMarkers,
-                effectClips = nextEffectClips,
+                markers = synced.markers,
+                effectClips = synced.effectClips,
                 mainTrackMagnet = nextMainTrackMagnet,
                 coverFrameMs = nextCoverFrameMs,
                 subtitleTextStyle = nextSubtitleTextStyle,

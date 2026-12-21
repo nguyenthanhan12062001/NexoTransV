@@ -31,11 +31,21 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 
+import android.media.MediaMetadataRetriever
+import com.nexo.transvideo.core.common.AnimationEval
+import com.nexo.transvideo.core.media.MediaPcmDecoder
+import com.nexo.transvideo.core.media.edit.Media3EffectFactory.toModelFloatKeyframes
+import java.io.BufferedOutputStream
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.roundToInt
+
 /**
  * Fallback video edit engine backed by Media3 Transformer & `media3-effect`.
- * Applies clip trimming, speed/pitch, volume & fades, crop, rotate/flip, all color presets and
- * adjustments, canvas aspect/fit, time-gated animated overlays/subtitles, background music tracks,
- * and encoder bitrate/codec settings cleanly without requiring `libnexo_edit.so`.
+ * Applies clip trimming, speed/pitch, volume & fades, keyframed gain envelopes, freeze-frame holds,
+ * crop, rotate/flip, all color presets and adjustments, canvas aspect/fit, time-gated animated
+ * overlays/subtitles, background music tracks, and standalone timeline audio rendering.
  */
 class Media3VideoEditEngine(
     private val context: Context,
@@ -50,12 +60,163 @@ class Media3VideoEditEngine(
     override suspend fun renderAudio(
         plan: EditPlan,
         onProgress: (Float, String) -> Unit,
-    ): Result<TimelineAudioResult> = Result.failure(
-        VideoEditException(
-            EditStatus.UNSUPPORTED,
-            "Media3 fallback chỉ hỗ trợ ghép video; render audio timeline chuyên sâu sẽ kích hoạt ở E1.",
-        )
-    )
+    ): Result<TimelineAudioResult> = withContext(dispatchers.io) {
+        cancelled.set(false)
+        if (plan.clips.isEmpty()) {
+            return@withContext Result.failure(
+                VideoEditException(EditStatus.INVALID_PLAN, "EditPlan không có clip nào.")
+            )
+        }
+        val outPath = plan.audio.outputWavPath
+        if (outPath.isBlank()) {
+            return@withContext Result.failure(
+                VideoEditException(EditStatus.INVALID_PLAN, "Thiếu đường dẫn xuất WAV.")
+            )
+        }
+        val outFile = File(outPath)
+        outFile.parentFile?.mkdirs()
+        if (outFile.exists()) outFile.delete()
+
+        val targetRate = plan.audio.sampleRate.coerceIn(16_000, 48_000)
+        val channels = 2
+        val sourceMap = plan.sources.associateBy { it.id }
+
+        return@withContext runCatching {
+            val mixed = ArrayList<Float>(targetRate * 10)
+            val clipCount = plan.clips.size.coerceAtLeast(1)
+
+            for ((idx, clip) in plan.clips.withIndex()) {
+                if (cancelled.get()) {
+                    throw VideoEditException(EditStatus.CANCELLED, "Đã hủy xuất âm thanh.")
+                }
+                val isFreezeHold = clip.freezeAtSrcUs != null && clip.freezeHoldUs > 0L
+                val expectedClipUs = if (isFreezeHold) {
+                    clip.freezeHoldUs.coerceAtLeast(100_000L)
+                } else {
+                    val srcDur = (clip.srcEndUs - clip.srcStartUs).coerceAtLeast(1_000L)
+                    (srcDur / Media3EffectFactory.resolveEffectiveSpeed(clip).toDouble()).toLong().coerceAtLeast(1_000L)
+                }
+                val targetFrames = ((expectedClipUs * targetRate) / 1_000_000L)
+                    .coerceIn(1L, targetRate * 1_800L)
+                    .toInt()
+                val clipBuf = FloatArray(targetFrames * channels)
+
+                if (!isFreezeHold && !clip.muted && (clip.volume > 0.001f || clip.volumeKeyframes.isNotEmpty())) {
+                    val src = sourceMap[clip.sourceId]
+                    if (src != null && src.uriString.isNotBlank()) {
+                        val decoded = runCatching {
+                            MediaPcmDecoder.decodeRangeToStereoPcm(
+                                context = context,
+                                uriString = src.uriString,
+                                startMs = (clip.srcStartUs / 1_000L).coerceAtLeast(0L),
+                                endMs = (clip.srcEndUs / 1_000L).coerceAtLeast(clip.srcStartUs / 1_000L + 100L),
+                                targetSampleRate = targetRate,
+                            )
+                        }.getOrNull() ?: FloatArray(0)
+
+                        val srcFrames = decoded.size / channels
+                        if (srcFrames > 0) {
+                            if (clip.reversed) {
+                                for (f in 0 until srcFrames / 2) {
+                                    val rev = srcFrames - 1 - f
+                                    val lTmp = decoded[f * 2]
+                                    val rTmp = decoded[f * 2 + 1]
+                                    decoded[f * 2] = decoded[rev * 2]
+                                    decoded[f * 2 + 1] = decoded[rev * 2 + 1]
+                                    decoded[rev * 2] = lTmp
+                                    decoded[rev * 2 + 1] = rTmp
+                                }
+                            }
+                            val kfs = clip.volumeKeyframes.toModelFloatKeyframes()
+                            val fadeInFrames = ((clip.fadeInUs * targetRate) / 1_000_000L).toInt().coerceIn(0, targetFrames)
+                            val fadeOutFrames = ((clip.fadeOutUs * targetRate) / 1_000_000L).toInt().coerceIn(0, targetFrames)
+                            val step = srcFrames.toDouble() / targetFrames.toDouble()
+                            for (f in 0 until targetFrames) {
+                                val pos = f * step
+                                val i0 = pos.toInt().coerceIn(0, srcFrames - 1)
+                                val i1 = (i0 + 1).coerceAtMost(srcFrames - 1)
+                                val frac = (pos - i0).toFloat()
+                                val l = decoded[i0 * 2] + (decoded[i1 * 2] - decoded[i0 * 2]) * frac
+                                val r = decoded[i0 * 2 + 1] + (decoded[i1 * 2 + 1] - decoded[i0 * 2 + 1]) * frac
+                                var gain = if (kfs.isNotEmpty()) {
+                                    AnimationEval.evalFloat(clip.volume, kfs, (f.toLong() * 1_000L) / targetRate).coerceIn(0f, 2f)
+                                } else {
+                                    clip.volume.coerceIn(0f, 2f)
+                                }
+                                if (fadeInFrames > 0 && f < fadeInFrames) {
+                                    gain *= f.toFloat() / fadeInFrames.toFloat()
+                                }
+                                val rem = targetFrames - 1 - f
+                                if (fadeOutFrames > 0 && rem < fadeOutFrames) {
+                                    gain *= rem.toFloat() / fadeOutFrames.toFloat()
+                                }
+                                clipBuf[f * 2] = (l * gain).coerceIn(-1f, 1f)
+                                clipBuf[f * 2 + 1] = (r * gain).coerceIn(-1f, 1f)
+                            }
+                        }
+                    }
+                }
+                for (sample in clipBuf) mixed.add(sample)
+                onProgress(((idx + 1).toFloat() / clipCount.toFloat()) * 0.75f, "audio_clips")
+            }
+
+            val totalFrames = mixed.size / channels
+            if (plan.musicTracks.isNotEmpty() && totalFrames > 0) {
+                val totalUs = (totalFrames.toLong() * 1_000_000L) / targetRate
+                val tmpMusic = File(outFile.parentFile ?: context.cacheDir, "m3_aud_mix_${System.nanoTime()}.wav")
+                try {
+                    val mixedMusic = Media3MusicTrackMixer.renderMusicTracksToWav(
+                        context = context,
+                        tracks = plan.musicTracks,
+                        totalDurationUs = totalUs,
+                        outWavFile = tmpMusic,
+                    )
+                    if (mixedMusic != null && mixedMusic.exists()) {
+                        val musicPcm = MediaPcmDecoder.decodeToStereoPcm(
+                            context = context,
+                            uriString = mixedMusic.absolutePath,
+                            targetSampleRate = targetRate,
+                            maxDurationMs = (totalUs / 1_000L).coerceAtLeast(100L),
+                        )
+                        val mFrames = minOf(totalFrames, musicPcm.size / channels)
+                        for (f in 0 until mFrames) {
+                            mixed[f * 2] = (mixed[f * 2] + musicPcm[f * 2]).coerceIn(-1f, 1f)
+                            mixed[f * 2 + 1] = (mixed[f * 2 + 1] + musicPcm[f * 2 + 1]).coerceIn(-1f, 1f)
+                        }
+                    }
+                } finally {
+                    runCatching { if (tmpMusic.exists()) tmpMusic.delete() }
+                }
+            }
+
+            val dataBytes = totalFrames.toLong() * channels * 2L
+            BufferedOutputStream(FileOutputStream(outFile)).use { bos ->
+                WavFileUtil.writeStereoWavHeader(bos, targetRate, dataBytes)
+                val chunkFrames = 2048
+                val bb = ByteBuffer.allocate(chunkFrames * channels * 2).order(ByteOrder.LITTLE_ENDIAN)
+                var fIdx = 0
+                while (fIdx < totalFrames) {
+                    bb.clear()
+                    val batch = minOf(chunkFrames, totalFrames - fIdx)
+                    for (b in 0 until batch) {
+                        val base = (fIdx + b) * channels
+                        bb.putShort((mixed[base].coerceIn(-1f, 1f) * 32_767f).roundToInt().toShort())
+                        bb.putShort((mixed[base + 1].coerceIn(-1f, 1f) * 32_767f).roundToInt().toShort())
+                    }
+                    bos.write(bb.array(), 0, batch * channels * 2)
+                    fIdx += batch
+                }
+            }
+            onProgress(1f, "done")
+            TimelineAudioResult(
+                outputWavPath = outFile.absolutePath,
+                durationMs = (totalFrames.toLong() * 1_000L) / targetRate,
+                sampleRate = targetRate,
+                channels = channels,
+                backendLabel = "media3_fallback",
+            )
+        }
+    }
 
     @OptIn(UnstableApi::class)
     override suspend fun renderVideo(
@@ -79,10 +240,69 @@ class Media3VideoEditEngine(
         if (outFile.exists()) outFile.delete()
 
         val sourceMap = plan.sources.associateBy { it.id }
+        val createdTempFiles = mutableListOf<File>()
+        val createdBitmaps = mutableListOf<Bitmap>()
+        var tempMusicWavFile: File? = null
+
+        fun cleanupTempResources() {
+            createdBitmaps.forEach { bmp ->
+                runCatching { if (!bmp.isRecycled) bmp.recycle() }
+            }
+            createdBitmaps.clear()
+            createdTempFiles.forEach { f -> runCatching { if (f.exists()) f.delete() } }
+            createdTempFiles.clear()
+            tempMusicWavFile?.let { f -> runCatching { if (f.exists()) f.delete() } }
+            tempMusicWavFile = null
+        }
+
         val videoItems = try {
             plan.clips.map { clip ->
                 val src = sourceMap[clip.sourceId]
                     ?: throw VideoEditException(EditStatus.INVALID_PLAN, "Thiếu nguồn media: ${clip.sourceId}")
+                val isFreezeHold = clip.freezeAtSrcUs != null && clip.freezeHoldUs > 0L
+                val clipVideoEffects = Media3EffectFactory.buildClipVideoEffects(clip)
+
+                if (isFreezeHold) {
+                    val freezePng = File(outFile.parentFile ?: context.cacheDir, "m3_freeze_${clip.id}_${System.nanoTime()}.png")
+                    val extracted = withContext(dispatchers.io) {
+                        val mmr = MediaMetadataRetriever()
+                        try {
+                            val parsed = Uri.parse(src.uriString)
+                            if (parsed.scheme.isNullOrEmpty()) {
+                                mmr.setDataSource(src.uriString)
+                            } else {
+                                mmr.setDataSource(context, parsed)
+                            }
+                            val bmp = mmr.getFrameAtTime(clip.freezeAtSrcUs!!, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                ?: mmr.getFrameAtTime(clip.freezeAtSrcUs)
+                            if (bmp != null) {
+                                FileOutputStream(freezePng).use { fos ->
+                                    bmp.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                                }
+                                bmp.recycle()
+                                true
+                            } else {
+                                false
+                            }
+                        } catch (_: Throwable) {
+                            false
+                        } finally {
+                            runCatching { mmr.release() }
+                        }
+                    }
+                    if (extracted && freezePng.exists()) {
+                        createdTempFiles += freezePng
+                        val builder = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(freezePng)))
+                            .setDurationUs(clip.freezeHoldUs.coerceAtLeast(100_000L))
+                            .setFrameRate(plan.video.fps.coerceIn(12, 60))
+                            .setRemoveAudio(true)
+                        if (clipVideoEffects.isNotEmpty()) {
+                            builder.setEffects(Effects(emptyList(), clipVideoEffects))
+                        }
+                        return@map builder.build()
+                    }
+                }
+
                 val srcDurationMs = (src.durationUs / 1_000L).coerceAtLeast(0L)
                 val startMs = (clip.srcStartUs / 1_000L).coerceAtLeast(0L).let { s ->
                     if (srcDurationMs > 100L) s.coerceAtMost(srcDurationMs - 100L) else s
@@ -99,7 +319,6 @@ class Media3VideoEditEngine(
                     )
                     .build()
                 val removeClipAudio = plan.video.audioWavOverridePath != null || clip.muted
-                val clipVideoEffects = Media3EffectFactory.buildClipVideoEffects(clip)
                 val clipAudioProcessors = if (removeClipAudio) {
                     emptyList()
                 } else {
@@ -113,6 +332,7 @@ class Media3VideoEditEngine(
                 builder.build()
             }
         } catch (t: Throwable) {
+            cleanupTempResources()
             return@withContext Result.failure(t)
         }
 
@@ -120,23 +340,15 @@ class Media3VideoEditEngine(
             plan.expectedDurationUs
         } else {
             plan.clips.sumOf { clip ->
-                val srcDur = (clip.srcEndUs - clip.srcStartUs).coerceAtLeast(1_000L)
-                (srcDur / clip.speed.coerceIn(0.1f, 10f).toDouble()).toLong().coerceAtLeast(1_000L)
+                if (clip.freezeAtSrcUs != null && clip.freezeHoldUs > 0L) {
+                    clip.freezeHoldUs.coerceAtLeast(100_000L)
+                } else {
+                    val srcDur = (clip.srcEndUs - clip.srcStartUs).coerceAtLeast(1_000L)
+                    (srcDur / Media3EffectFactory.resolveEffectiveSpeed(clip).toDouble()).toLong().coerceAtLeast(1_000L)
+                }
             }
         }
         val expectedVideoMs = (expectedVideoUs / 1_000L).coerceAtLeast(0L)
-
-        var tempMusicWavFile: File? = null
-        val createdBitmaps = mutableListOf<Bitmap>()
-
-        fun cleanupTempResources() {
-            createdBitmaps.forEach { bmp ->
-                runCatching { if (!bmp.isRecycled) bmp.recycle() }
-            }
-            createdBitmaps.clear()
-            tempMusicWavFile?.let { f -> runCatching { if (f.exists()) f.delete() } }
-            tempMusicWavFile = null
-        }
 
         onProgress(0.03f, "Đang chuẩn bị hiệu ứng & nhạc nền (Media3)...")
 

@@ -14,6 +14,7 @@ import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.ExportPlatformPreset
+import com.nexo.transvideo.core.model.FloatKeyframe
 import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.ModelReadiness
@@ -143,7 +144,10 @@ data class DubbingStudioUiState(
     val dismissedReexportRevision: Int? = null,
     val isExportingEditedVideo: Boolean = false,
     val isDetectingBeats: Boolean = false,
+    val selectedClipIds: Set<String> = emptySet(),
+    val isClipMultiSelectMode: Boolean = false,
 ) {
+    val hasSelectedClipsForBatch: Boolean get() = selectedClipIds.isNotEmpty()
     val isMultiSelectMode: Boolean get() = selectedSegmentIdsForRetranslate.isNotEmpty()
     val isAudioSettingsOpen: Boolean get() = activeSheet == StudioSheetTab.AUDIO_AI
     val isSpeakerGlossaryOpen: Boolean get() = activeSheet == StudioSheetTab.VOICES_DICT
@@ -363,6 +367,19 @@ sealed interface DubbingStudioUiEvent {
     data class ApplyExportPlatformPreset(val preset: ExportPlatformPreset) : DubbingStudioUiEvent
     data class UpdateExportConfig(val config: VideoExportConfig) : DubbingStudioUiEvent
     data class DetectMusicBeats(val trackId: String) : DubbingStudioUiEvent
+    data object ToggleClipMultiSelectMode : DubbingStudioUiEvent
+    data class ToggleClipMultiSelect(val clipId: String) : DubbingStudioUiEvent
+    data object ClearClipMultiSelect : DubbingStudioUiEvent
+    data object BatchDeleteSelectedClips : DubbingStudioUiEvent
+    data class BatchSetSelectedClipsSpeed(val speed: Float) : DubbingStudioUiEvent
+    data class BatchSetSelectedClipsVolume(val volume: Float) : DubbingStudioUiEvent
+    data class ExtractSelectedClipAudio(val linkToClip: Boolean = true) : DubbingStudioUiEvent
+    data class ToggleMusicTrackAnchor(val trackId: String) : DubbingStudioUiEvent
+    data object SetCoverFrameAtPlayhead : DubbingStudioUiEvent
+    data object ExportEditedAudioOnly : DubbingStudioUiEvent
+    data class SetClipVolumeKeyframes(val clipId: String, val keyframes: List<FloatKeyframe>) : DubbingStudioUiEvent
+    data class ToggleClipVolumeKeyframeAtPlayhead(val clipId: String) : DubbingStudioUiEvent
+    data class SetClipFreezeHoldMs(val clipId: String, val holdMs: Long) : DubbingStudioUiEvent
 }
 
 sealed interface DubbingStudioEffect {
@@ -410,4 +427,6 @@ internal data class LocalStudioState(
     val dismissedReexportRevision: Int? = null,
     val isExportingEditedVideo: Boolean = false,
     val isDetectingBeats: Boolean = false,
+    val selectedClipIds: Set<String> = emptySet(),
+    val isClipMultiSelectActive: Boolean = false,
 )

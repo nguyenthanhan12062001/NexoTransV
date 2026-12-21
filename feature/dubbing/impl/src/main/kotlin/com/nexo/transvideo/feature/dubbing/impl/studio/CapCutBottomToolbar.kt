@@ -21,14 +21,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.AddToPhotos
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Crop
@@ -39,12 +43,15 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Title
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -101,6 +108,15 @@ internal fun CapCutBottomToolbar(
     onEditFlipClip: () -> Unit,
     onEditToggleFreeze: () -> Unit,
     modifier: Modifier = Modifier,
+    isMultiSelectClipsActive: Boolean = false,
+    selectedClipIdsCount: Int = 0,
+    onToggleMultiSelectClips: () -> Unit = {},
+    onBatchDeleteClips: () -> Unit = {},
+    onBatchMuteClips: () -> Unit = {},
+    onBatchSpeed2xClips: () -> Unit = {},
+    onClearMultiSelectClips: () -> Unit = {},
+    onEditExtractAudio: () -> Unit = {},
+    onEditSetCoverFrame: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -108,6 +124,70 @@ internal fun CapCutBottomToolbar(
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
+        if (studioMode == StudioMode.EDIT && isMultiSelectClipsActive) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .testTag("batch_clip_bar"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.dubbing_edit_batch_selected, selectedClipIdsCount),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FilterChip(
+                    selected = false,
+                    enabled = enabled && selectedClipIdsCount > 0,
+                    onClick = onBatchMuteClips,
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(stringResource(R.string.dubbing_edit_batch_mute), maxLines = 1) },
+                    modifier = Modifier.testTag("batch_clip_mute_button"),
+                )
+                FilterChip(
+                    selected = false,
+                    enabled = enabled && selectedClipIdsCount > 0,
+                    onClick = onBatchSpeed2xClips,
+                    leadingIcon = { Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(stringResource(R.string.dubbing_edit_batch_speed_2x), maxLines = 1) },
+                    modifier = Modifier.testTag("batch_clip_speed_2x_button"),
+                )
+                FilterChip(
+                    selected = false,
+                    enabled = enabled && selectedClipIdsCount > 0,
+                    onClick = onBatchDeleteClips,
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = {
+                        Text(
+                            stringResource(R.string.dubbing_edit_batch_delete, selectedClipIdsCount),
+                            maxLines = 1,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    },
+                    modifier = Modifier.testTag("batch_clip_delete_button"),
+                )
+                IconButton(
+                    onClick = onClearMultiSelectClips,
+                    modifier = Modifier.testTag("batch_clip_clear_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.dubbing_cancel),
+                    )
+                }
+            }
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
             modifier = Modifier
@@ -229,6 +309,22 @@ internal fun CapCutBottomToolbar(
                         onClick = { onEditOpenTool(ClipTool.EFFECTS) },
                         modifier = Modifier.testTag("rail_edit_effects"),
                     )
+                    CapCutToolItem(
+                        icon = Icons.Default.CheckBox,
+                        label = stringResource(R.string.dubbing_edit_multi_select),
+                        selected = isMultiSelectClipsActive,
+                        enabled = enabled,
+                        onClick = onToggleMultiSelectClips,
+                        modifier = Modifier.testTag("multi_select_clips_toggle"),
+                    )
+                    CapCutToolItem(
+                        icon = Icons.Default.PhotoCamera,
+                        label = stringResource(R.string.dubbing_edit_set_cover),
+                        selected = false,
+                        enabled = enabled,
+                        onClick = onEditSetCoverFrame,
+                        modifier = Modifier.testTag("rail_edit_set_cover"),
+                    )
                     ToolbarDivider()
                     // Dubbing workflow tools accessible directly from the Video Editor
                     CapCutToolItem(
@@ -299,6 +395,14 @@ internal fun CapCutBottomToolbar(
                         enabled = enabled,
                         onClick = { onEditOpenTool(ClipTool.VOLUME) },
                         modifier = Modifier.testTag("rail_edit_volume"),
+                    )
+                    CapCutToolItem(
+                        icon = Icons.Default.AudioFile,
+                        label = stringResource(R.string.dubbing_edit_extract_audio),
+                        selected = false,
+                        enabled = enabled,
+                        onClick = onEditExtractAudio,
+                        modifier = Modifier.testTag("rail_edit_extract_audio"),
                     )
                     CapCutToolItem(
                         icon = Icons.Default.Crop,
@@ -381,6 +485,22 @@ internal fun CapCutBottomToolbar(
                         enabled = enabled,
                         onClick = { onEditOpenTool(ClipTool.EFFECTS) },
                         modifier = Modifier.testTag("rail_edit_effects"),
+                    )
+                    CapCutToolItem(
+                        icon = Icons.Default.CheckBox,
+                        label = stringResource(R.string.dubbing_edit_multi_select),
+                        selected = isMultiSelectClipsActive,
+                        enabled = enabled,
+                        onClick = onToggleMultiSelectClips,
+                        modifier = Modifier.testTag("multi_select_clips_toggle"),
+                    )
+                    CapCutToolItem(
+                        icon = Icons.Default.PhotoCamera,
+                        label = stringResource(R.string.dubbing_edit_set_cover),
+                        selected = false,
+                        enabled = enabled,
+                        onClick = onEditSetCoverFrame,
+                        modifier = Modifier.testTag("rail_edit_set_cover"),
                     )
                     CapCutToolItem(
                         icon = Icons.Default.Delete,

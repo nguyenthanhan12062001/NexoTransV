@@ -151,6 +151,7 @@ data class EditPlanMusicTrack(
     val volume: Float = 0.6f,
     val fadeInUs: Long = 0L,
     val fadeOutUs: Long = 0L,
+    val volumeKeyframes: List<EditPlanKeyframe> = emptyList(),
 )
 
 @Serializable
@@ -240,6 +241,7 @@ data class EditPlanVideo(
     val bitrateBps: Int = 6_000_000,
     val codec: String = "H264",
     val codecName: String = "",
+    val container: String = "MP4",
     val maxHeight: Int = 0,
     val mode: String = "AUTO",
     val burnInSubtitles: Boolean = false,

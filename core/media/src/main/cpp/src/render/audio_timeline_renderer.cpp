@@ -17,6 +17,7 @@
 #include "dsp/wav_io.h"
 #include "dsp/wsola.h"
 #include "media/media_helpers.h"
+#include "plan/timeline_math.h"
 
 namespace nexo::edit {
 namespace {
@@ -54,6 +55,50 @@ std::vector<float> convertChannels(const std::vector<float>& in, int32_t srcCh, 
         }
     }
     return out;
+}
+
+void reverseAudioFrames(std::vector<float>& interleaved, int32_t channels) {
+    if (channels <= 0 || interleaved.empty()) return;
+    const size_t totalFrames = interleaved.size() / static_cast<size_t>(channels);
+    for (size_t f = 0; f < totalFrames / 2; ++f) {
+        const size_t rev = totalFrames - 1 - f;
+        for (int32_t c = 0; c < channels; ++c) {
+            std::swap(
+                interleaved[f * static_cast<size_t>(channels) + static_cast<size_t>(c)],
+                interleaved[rev * static_cast<size_t>(channels) + static_cast<size_t>(c)]);
+        }
+    }
+}
+
+std::vector<float> stretchWithSpeedCurve(
+    const std::vector<float>& pcm,
+    int32_t channels,
+    int32_t sampleRate,
+    const SpeedCurveNative& curve) {
+    if (!curve.isActive() || pcm.empty() || channels <= 0) {
+        return pcm;
+    }
+    const size_t totalFrames = pcm.size() / static_cast<size_t>(channels);
+    const size_t chunkCount = curve.bakedSpeeds.size();
+    if (totalFrames < chunkCount * 4) {
+        return timeStretchWsola(pcm, channels, sampleRate, clampSpeed(curve.bakedSpeeds[0]));
+    }
+    std::vector<float> result;
+    result.reserve(pcm.size());
+    for (size_t k = 0; k < chunkCount; ++k) {
+        const size_t startFrame = (k * totalFrames) / chunkCount;
+        const size_t endFrame = ((k + 1) * totalFrames) / chunkCount;
+        if (endFrame <= startFrame) continue;
+        std::vector<float> chunk(
+            pcm.begin() + static_cast<ptrdiff_t>(startFrame * static_cast<size_t>(channels)),
+            pcm.begin() + static_cast<ptrdiff_t>(endFrame * static_cast<size_t>(channels)));
+        const double spd = clampSpeed(curve.bakedSpeeds[k]);
+        if (std::abs(spd - 1.0) > 0.01) {
+            chunk = timeStretchWsola(chunk, channels, sampleRate, spd);
+        }
+        result.insert(result.end(), chunk.begin(), chunk.end());
+    }
+    return result;
 }
 
 Status decodeAudioRange(
@@ -246,14 +291,13 @@ Status renderAudioTimeline(
             return Status::InvalidPlan;
         }
 
-        const int64_t expectedClipDurUs = static_cast<int64_t>(
-            std::llround(static_cast<double>(std::max<int64_t>(0, clip.srcEndUs - clip.srcStartUs)) /
-                         std::max(0.1, clip.speed)));
+        const bool isFreezeHold = (clip.freezeAtSrcUs >= 0 && clip.freezeHoldUs > 0);
+        const int64_t expectedClipDurUs = clipTimelineDurationUs(clip);
         const size_t expectedFrames = static_cast<size_t>(
             std::max<int64_t>(1, (expectedClipDurUs * targetRate) / 1'000'000));
 
         std::vector<float> clipSamples(expectedFrames * static_cast<size_t>(targetCh), 0.0f);
-        if (!clip.muted && clip.volume > 0.0001) {
+        if (!isFreezeHold && !clip.muted && (clip.volume > 0.0001 || !clip.volumeKeyframes.empty())) {
             DecodedAudio decoded;
             const Status dst = decodeAudioRange(
                 src->uriString, src->fd, clip.srcStartUs, clip.srcEndUs, decoded, isCancelled, errorOut);
@@ -263,26 +307,29 @@ Status renderAudioTimeline(
                 std::vector<float> resampled = (decoded.sampleRate != targetRate)
                     ? resampleLinear(chFixed, targetCh, decoded.sampleRate, targetRate)
                     : std::move(chFixed);
-                std::vector<float> stretched = (std::abs(clip.speed - 1.0) > 0.01)
-                    ? timeStretchWsola(resampled, targetCh, targetRate, clip.speed)
-                    : std::move(resampled);
-                applyGainAndFades(
+                if (clip.reversed) {
+                    reverseAudioFrames(resampled, targetCh);
+                }
+                std::vector<float> stretched;
+                if (clip.speedCurve.isActive()) {
+                    stretched = stretchWithSpeedCurve(resampled, targetCh, targetRate, clip.speedCurve);
+                } else if (std::abs(clip.speed - 1.0) > 0.01) {
+                    stretched = timeStretchWsola(resampled, targetCh, targetRate, clip.speed);
+                } else {
+                    stretched = std::move(resampled);
+                }
+                applyGainKeyframesAndFades(
                     stretched,
                     targetCh,
                     targetRate,
                     static_cast<float>(clip.volume),
+                    clip.volumeKeyframes,
                     clip.muted,
                     clip.fadeInUs,
                     clip.fadeOutUs);
                 const size_t copyCount = std::min(clipSamples.size(), stretched.size());
                 std::copy_n(stretched.data(), copyCount, clipSamples.data());
             }
-        }
-
-        // Freeze-frame hold appends silence.
-        if (clip.freezeAtSrcUs >= 0 && clip.freezeHoldUs > 0) {
-            const size_t holdFrames = static_cast<size_t>((clip.freezeHoldUs * targetRate) / 1'000'000);
-            clipSamples.resize(clipSamples.size() + holdFrames * static_cast<size_t>(targetCh), 0.0f);
         }
 
         mixed.insert(mixed.end(), clipSamples.begin(), clipSamples.end());
@@ -309,11 +356,12 @@ Status renderAudioTimeline(
         std::vector<float> resampled = (music.sampleRate != targetRate)
             ? resampleLinear(chFixed, targetCh, music.sampleRate, targetRate)
             : std::move(chFixed);
-        applyGainAndFades(
+        applyGainKeyframesAndFades(
             resampled,
             targetCh,
             targetRate,
             static_cast<float>(mt.volume),
+            mt.volumeKeyframes,
             false,
             mt.fadeInUs,
             mt.fadeOutUs);

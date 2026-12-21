@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -45,6 +46,7 @@ import com.nexo.transvideo.core.model.OverlayItem
 import com.nexo.transvideo.core.model.SpeedCurve
 import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.VideoClip
+import com.nexo.transvideo.core.ui.components.NexoTonalButton
 import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.feature.dubbing.impl.ClipTool
 import com.nexo.transvideo.feature.dubbing.impl.R
@@ -119,6 +121,10 @@ internal fun ClipToolPanel(
     onToggleKeyframeAtPlayhead: (OverlayItem) -> Unit = {},
     isDetectingBeats: Boolean = false,
     onDetectBeats: (String) -> Unit = {},
+    selectedClipStartMs: Long = 0L,
+    onToggleClipVolumeKeyframeAtPlayhead: (String) -> Unit = {},
+    onSetFreezeHoldMs: (clipId: String, holdMs: Long) -> Unit = { _, _ -> },
+    onToggleMusicAnchor: (String) -> Unit = {},
 ) {
     val titleRes = when (tool) {
         ClipTool.SPEED -> R.string.dubbing_edit_speed
@@ -152,6 +158,14 @@ internal fun ClipToolPanel(
                     onSetSpeed = { onSetSpeed(clip.id, it) },
                     onCommit = onCommitPropertyEdit,
                 )
+                if (clip.freezeFrame) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    FreezeHoldDurationSection(
+                        freezeHoldMs = clip.freezeHoldMs,
+                        enabled = enabled,
+                        onSetHoldMs = { onSetFreezeHoldMs(clip.id, it) },
+                    )
+                }
                 SpeedCurveExtrasSection(
                     clip = clip,
                     enabled = enabled,
@@ -162,11 +176,14 @@ internal fun ClipToolPanel(
             }
             ClipTool.VOLUME -> {
                 val clip = selectedClip ?: return@StudioDockedPanel
+                val relClipMs = (playheadMs - selectedClipStartMs).coerceIn(0L, clip.timelineDurationMs)
                 VolumePanelContent(
                     clip = clip,
                     enabled = enabled,
+                    playheadInClipMs = relClipMs,
                     onPreviewVolume = { onPreviewVolume(clip.id, it) },
                     onPreviewFades = { fi, fo -> onPreviewFades(clip.id, fi, fo) },
+                    onToggleKeyframeAtPlayhead = { onToggleClipVolumeKeyframeAtPlayhead(clip.id) },
                     onCommit = onCommitPropertyEdit,
                 )
             }
@@ -212,6 +229,8 @@ internal fun ClipToolPanel(
                 onDeleteTrack = onDeleteMusicTrack,
                 isDetectingBeats = isDetectingBeats,
                 onDetectBeats = onDetectBeats,
+                playheadMs = playheadMs,
+                onToggleAnchor = onToggleMusicAnchor,
             )
             ClipTool.FILTER -> {
                 val clip = selectedClip ?: fallbackClip ?: return@StudioDockedPanel
@@ -335,12 +354,49 @@ private fun SpeedPanelContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FreezeHoldDurationSection(
+    freezeHoldMs: Long,
+    enabled: Boolean,
+    onSetHoldMs: (Long) -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.dubbing_edit_freeze_duration_title),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        listOf(
+            0L to stringResource(R.string.dubbing_edit_freeze_duration_orig),
+            1_000L to "1s",
+            2_000L to "2s",
+            3_000L to "3s",
+            5_000L to "5s",
+        ).forEach { (ms, label) ->
+            FilterChip(
+                selected = freezeHoldMs == ms,
+                enabled = enabled,
+                onClick = { onSetHoldMs(ms) },
+                label = { Text(label, maxLines = 1) },
+                shape = NexoShapes.Control,
+                modifier = Modifier.testTag("freeze_hold_duration_$ms"),
+            )
+        }
+    }
+}
+
 @Composable
 private fun VolumePanelContent(
     clip: VideoClip,
     enabled: Boolean,
+    playheadInClipMs: Long,
     onPreviewVolume: (Float) -> Unit,
     onPreviewFades: (Long, Long) -> Unit,
+    onToggleKeyframeAtPlayhead: () -> Unit,
     onCommit: () -> Unit,
 ) {
     val maxFadeMs = clip.timelineDurationMs.coerceIn(100L, 3_000L)
@@ -421,6 +477,24 @@ private fun VolumePanelContent(
             .fillMaxWidth()
             .testTag("clip_tool_fade_out_slider"),
     )
+
+    val hasKfAtPlayhead = clip.volumeKeyframes.any { abs(it.tMs - playheadInClipMs) <= 50L }
+    NexoTonalButton(
+        onClick = onToggleKeyframeAtPlayhead,
+        enabled = enabled,
+        shape = NexoShapes.Control,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("clip_volume_keyframe_button"),
+    ) {
+        Text(
+            text = stringResource(
+                if (hasKfAtPlayhead) R.string.dubbing_edit_clip_kf_remove else R.string.dubbing_edit_clip_kf_add,
+                clip.volumeKeyframes.size,
+            ),
+            maxLines = 1,
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -80,6 +80,10 @@ class DubbingStudioViewModel(
         val segmentIdSet = base.project?.segments?.map { it.id }?.toSet().orEmpty()
         val validSelection = local.selectedSegmentId?.takeIf { it in segmentIdSet }
         val validMultiSelection = local.selectedSegmentIdsForRetranslate.filter { it in segmentIdSet }.toSet()
+        val clipIdSet = base.project?.videoClips?.map { it.id }?.toSet()
+            ?.takeIf { it.isNotEmpty() }
+            ?: setOf(VIRTUAL_MAIN_CLIP_ID)
+        val validClipMultiSelection = local.selectedClipIds.filter { it in clipIdSet }.toSet()
         DubbingStudioUiState(
             project = base.project,
             progress = base.progress,
@@ -126,6 +130,8 @@ class DubbingStudioViewModel(
             dismissedReexportRevision = local.dismissedReexportRevision,
             isExportingEditedVideo = local.isExportingEditedVideo,
             isDetectingBeats = local.isDetectingBeats,
+            selectedClipIds = validClipMultiSelection,
+            isClipMultiSelectMode = local.isClipMultiSelectActive || validClipMultiSelection.isNotEmpty(),
         )
     }.stateIn(
         scope = viewModelScope,

@@ -39,6 +39,24 @@ void testTimelineMath() {
     assert(offsets[0] == 0);
     assert(offsets[1] == 2'000'000);
     assert(nexo::edit::totalTimelineDurationUs(clips) == 6'000'000);
+
+    nexo::edit::ClipSpec freezeClip;
+    freezeClip.id = "fz";
+    freezeClip.sourceId = "main";
+    freezeClip.srcStartUs = 1'000'000;
+    freezeClip.srcEndUs = 5'000'000;
+    freezeClip.freezeAtSrcUs = 1'000'000;
+    freezeClip.freezeHoldUs = 3'000'000;
+    assert(nexo::edit::clipTimelineDurationUs(freezeClip) == 3'000'000);
+
+    nexo::edit::ClipSpec curveClip;
+    curveClip.id = "sc";
+    curveClip.sourceId = "main";
+    curveClip.srcStartUs = 0;
+    curveClip.srcEndUs = 4'000'000;
+    curveClip.speedCurve.bakedSpeeds = {2.0, 2.0};
+    assert(nexo::edit::clipTimelineDurationUs(curveClip) == 2'000'000);
+    assert(nexo::edit::sourceOffsetUsToTimelineUs(curveClip, 2'000'000) == 1'000'000);
 }
 
 void testValidatePlan() {
@@ -106,12 +124,17 @@ void testParseEditPlanJson() {
             "filter": {"preset": "TEAL_ORANGE", "intensity": 0.65},
             "speedCurve": {"preset": "HERO", "smoothSlowMo": true, "bakedSpeeds": [2.0, 2.0]},
             "mask": {"shape": "HEART", "feather": 0.1, "invert": false},
-            "chromaKey": {"enabled": true, "strength": 0.4}
+            "chromaKey": {"enabled": true, "strength": 0.4},
+            "volumeKeyframes": [{"tUs": 0, "value": 0.2, "easing": "LINEAR"}, {"tUs": 1000000, "value": 1.0, "easing": "EASE_IN_OUT"}]
+        }],
+        "musicTracks": [{
+            "id": "m1", "uriString": "file:///bgm.wav", "startUs": 0, "durationUs": 2000000, "volume": 0.8,
+            "volumeKeyframes": [{"tUs": 0, "value": 1.0, "easing": "HOLD"}, {"tUs": 500000, "value": 0.25, "easing": "LINEAR"}]
         }],
         "effects": [{"id": "e1", "effectId": "glitch_rgb", "timelineStartUs": 0, "timelineEndUs": 1000000, "intensity": 0.8}],
         "expectedDurationUs": 2000000,
         "audio": {"sampleRate": 48000, "channels": 2},
-        "video": {"fps": 30, "codec": "H264"}
+        "video": {"fps": 24, "codec": "H264", "container": "MOV"}
     })";
     nexo::edit::EditPlanSpec v2;
     auto resV2 = nexo::edit::parseEditPlanJson(jsonV2, v2);
@@ -119,6 +142,9 @@ void testParseEditPlanJson() {
     assert(v2.clips[0].reversed);
     assert(v2.clips[0].mask.shape == "HEART");
     assert(v2.clips[0].chromaKey.enabled);
+    assert(v2.clips[0].volumeKeyframes.size() == 2);
+    assert(v2.musicTracks.size() == 1 && v2.musicTracks[0].volumeKeyframes.size() == 2);
+    assert(v2.video.fps == 24 && v2.video.container == "MOV");
     assert(v2.effects.size() == 1 && v2.effects[0].effectId == "glitch_rgb");
 }
 
@@ -128,6 +154,16 @@ void testGainAndFades() {
     assert(std::fabs(buf[0]) < 1e-4f);
     assert(std::fabs(buf[buf.size() / 2] - 0.5f) < 1e-3f);
     assert(std::fabs(buf.back()) < 1e-4f);
+
+    std::vector<float> kfBuf(4800 * 2, 1.0f);  // 100 ms
+    std::vector<nexo::edit::KeyframeNative> kfs = {
+        {0, 0.2, "LINEAR"},
+        {100'000, 1.0, "LINEAR"},
+    };
+    assert(std::fabs(nexo::edit::evalKeyframeEnvelope(1.0f, kfs, 50'000) - 0.6f) < 1e-3f);
+    nexo::edit::applyGainKeyframesAndFades(kfBuf, 2, 48000, 1.0f, kfs, false, 0, 0);
+    assert(std::fabs(kfBuf[0] - 0.2f) < 1e-3f);
+    assert(std::fabs(kfBuf[2400 * 2] - 0.6f) < 1e-2f);
 
     nexo::edit::applyGainAndFades(buf, 2, 48000, 1.0f, true, 0, 0);
     assert(buf[buf.size() / 2] == 0.0f);

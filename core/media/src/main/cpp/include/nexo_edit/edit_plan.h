@@ -109,6 +109,12 @@ struct TransitionSpec {
     }
 };
 
+struct KeyframeNative {
+    int64_t tUs = 0;
+    double value = 1.0;
+    std::string easing = "LINEAR";
+};
+
 struct ClipSpec {
     std::string id;
     std::string sourceId;
@@ -136,6 +142,7 @@ struct ClipSpec {
     MaskSpec mask{};
     ChromaKeySpecNative chromaKey{};
     ColorAdjustmentsNative adjustments{};
+    std::vector<KeyframeNative> volumeKeyframes;
 };
 
 struct OverlaySpec {
@@ -166,6 +173,7 @@ struct MusicTrackSpec {
     double volume = 0.6;
     int64_t fadeInUs = 0;
     int64_t fadeOutUs = 0;
+    std::vector<KeyframeNative> volumeKeyframes;
 };
 
 struct CanvasSpec {
@@ -181,6 +189,7 @@ struct VideoOutputSpec {
     int32_t bitrateBps = 6'000'000;
     std::string codec = "H264";
     std::string codecName;
+    std::string container = "MP4";
     std::string mode = "AUTO";
     bool burnInSubtitles = false;
     std::string audioWavOverridePath;

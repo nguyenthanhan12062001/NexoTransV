@@ -52,12 +52,19 @@ enum class ExportCodec {
 }
 
 @Serializable
+enum class ExportContainer {
+    MP4,
+    MOV,
+}
+
+@Serializable
 data class VideoExportConfig(
     val mode: VideoExportMode = VideoExportMode.AUTO,
     val maxHeight: Int = 0,
     val fps: Int = 0,
     val videoBitrateKbps: Int = 0,
     val codec: ExportCodec = ExportCodec.H264,
+    val container: ExportContainer = ExportContainer.MP4,
     val burnInSubtitles: Boolean = false,
     val burnInBilingual: Boolean = false,
 )
@@ -144,6 +151,10 @@ data class AudioOverlayTrack(
     val volume: Float = 0.6f,
     val fadeInMs: Long = 0L,
     val fadeOutMs: Long = 0L,
+    val anchor: TimelineAnchor? = null,
+    val sourceClipId: String? = null,
+    val muted: Boolean = false,
+    val keyframesVolume: List<FloatKeyframe> = emptyList(),
 )
 
 @Serializable
@@ -173,6 +184,7 @@ data class VideoClip(
     val flipV: Boolean = false,
     val crop: NormalizedRect? = null,
     val freezeFrame: Boolean = false,
+    val freezeHoldMs: Long = 0L,
     val filter: ClipFilter = ClipFilter(),
     val transitionIn: ClipTransition = ClipTransition(),
     val speedCurve: SpeedCurve? = null,
@@ -196,6 +208,9 @@ data class VideoClip(
 
     val timelineDurationMs: Long
         get() {
+            if (freezeFrame && freezeHoldMs > 0L) {
+                return freezeHoldMs.coerceAtLeast(MIN_CLIP_DURATION_MS)
+            }
             val curve = speedCurve
             if (curve != null && curve.isActive() && sourceDurationMs > 0L) {
                 val sorted = curve.points.sortedBy { it.tNorm }

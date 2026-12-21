@@ -258,6 +258,7 @@ internal fun BoxScope.StudioFloatingOverlaysAndDialogs(
             showHevcOption = showHevcOption,
             onUpdateExportConfig = { onEvent(DubbingStudioUiEvent.UpdateExportConfig(it)) },
             onApplyPlatformPreset = { onEvent(DubbingStudioUiEvent.ApplyExportPlatformPreset(it)) },
+            onExportAudioOnly = { onEvent(DubbingStudioUiEvent.ExportEditedAudioOnly) },
         )
     }
 

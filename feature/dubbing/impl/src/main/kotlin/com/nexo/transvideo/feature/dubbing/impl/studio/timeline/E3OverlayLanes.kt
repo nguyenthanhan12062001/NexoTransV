@@ -187,8 +187,13 @@ internal fun MusicLaneCanvas(
             if (x1 < -20f || x0 > size.width + 20f) continue
             val blockW = (x1 - x0).coerceAtLeast(8f)
             val isSelected = tr.id == selectedTrackId
+            val blockAlpha = when {
+                tr.muted -> 0.25f
+                isSelected -> 0.55f
+                else -> 1f
+            }
             drawRoundRect(
-                color = if (isSelected) blockColor.copy(alpha = 0.55f) else blockColor,
+                color = if (blockAlpha < 1f) blockColor.copy(alpha = blockAlpha) else blockColor,
                 topLeft = Offset(x0, padPx),
                 size = Size(blockW, blockH),
                 cornerRadius = CornerRadius(cornerPx, cornerPx),
@@ -203,7 +208,12 @@ internal fun MusicLaneCanvas(
                 )
             }
             if (blockW > 28f) {
-                val label = tr.displayName.ifBlank { "♪ ${idx + 1}" }
+                val prefix = when {
+                    tr.muted -> "🔇 "
+                    tr.anchor != null -> "⚓ "
+                    else -> ""
+                }
+                val label = prefix + tr.displayName.ifBlank { "♪ ${idx + 1}" }
                 val maxChars = (blockW / 11f).toInt().coerceIn(3, 24)
                 val snippet = if (label.length > maxChars) label.take(maxChars - 1) + "…" else label
                 drawText(
@@ -244,6 +254,23 @@ internal fun MusicLaneCanvas(
                         close()
                     }
                     drawPath(path = foPath, color = fadeShade)
+                }
+            }
+            // Volume keyframe diamonds along bottom edge of music block
+            val kfDiamondColor = Color(0xFFFFD54F)
+            val r = 4.dp.toPx()
+            val cy = padPx + blockH - r - 2f
+            for (kf in tr.keyframesVolume) {
+                val kx = msToX(tr.startMs + kf.tMs)
+                if (kx in x0..x1) {
+                    val diamond = Path().apply {
+                        moveTo(kx, cy - r)
+                        lineTo(kx + r, cy)
+                        lineTo(kx, cy + r)
+                        lineTo(kx - r, cy)
+                        close()
+                    }
+                    drawPath(path = diamond, color = kfDiamondColor)
                 }
             }
         }

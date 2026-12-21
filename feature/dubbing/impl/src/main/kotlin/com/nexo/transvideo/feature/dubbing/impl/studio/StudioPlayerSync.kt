@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.nexo.transvideo.core.common.SpeedCurveMapper
 import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.media.LiveDubOverlayAudioProcessor
 import com.nexo.transvideo.core.media.LiveDubOverlayClip
@@ -94,32 +95,55 @@ internal fun rememberSyncedStudioPlayer(
         }
     }
 
-    // Keep real-time dub overlay processor synced with project segments and audio settings.
+    // Keep real-time dub + music overlay processor synced with project segments, music tracks, and audio settings.
     LaunchedEffect(
         state.liveDubOverlayEnabled,
         project?.segments,
+        project?.musicTracks,
         project?.audioConfig?.dubVolume,
         project?.audioConfig?.originalVolume,
         project?.audioConfig?.autoDucking,
     ) {
         val cfg = project?.audioConfig
-        liveOverlayProcessor.originalVolume = cfg?.originalVolume ?: 0.25f
-        liveOverlayProcessor.autoDucking = cfg?.autoDucking ?: true
-        if (!state.liveDubOverlayEnabled || project == null) {
+        val dubEnabled = state.liveDubOverlayEnabled
+        liveOverlayProcessor.originalVolume = if (dubEnabled) (cfg?.originalVolume ?: 0.25f) else 1.0f
+        liveOverlayProcessor.autoDucking = dubEnabled && (cfg?.autoDucking ?: true)
+        if (project == null) {
             liveOverlayProcessor.enabled = false
             return@LaunchedEffect
         }
         val clips = withContext(Dispatchers.IO) {
-            project.segments
-                .filter { !it.isMuted && !it.synthesizedAudioPath.isNullOrBlank() }
-                .mapNotNull { seg ->
-                    LiveDubOverlayClip.fromWavFile(
-                        wavPath = seg.synthesizedAudioPath!!,
-                        startMs = seg.startMs,
-                        maxDurationMs = seg.durationMs,
-                        volume = cfg?.dubVolume ?: 1.0f,
-                    )
+            val list = mutableListOf<LiveDubOverlayClip>()
+            if (dubEnabled) {
+                project.segments
+                    .filter { !it.isMuted && !it.synthesizedAudioPath.isNullOrBlank() }
+                    .mapNotNullTo(list) { seg ->
+                        LiveDubOverlayClip.fromWavFile(
+                            wavPath = seg.synthesizedAudioPath!!,
+                            startMs = seg.startMs,
+                            maxDurationMs = seg.durationMs,
+                            volume = cfg?.dubVolume ?: 1.0f,
+                            isVoiceDub = true,
+                        )
+                    }
+            }
+            project.musicTracks
+                .filter { !it.muted && it.volume > 0.001f && it.uriString.isNotBlank() }
+                .mapNotNullTo(list) { mt ->
+                    val path = if (mt.uriString.startsWith("file://")) Uri.parse(mt.uriString).path else mt.uriString
+                    if (path.isNullOrBlank() || !File(path).exists()) {
+                        null
+                    } else {
+                        LiveDubOverlayClip.fromWavFile(
+                            wavPath = path,
+                            startMs = mt.startMs,
+                            maxDurationMs = mt.durationMs.coerceAtLeast(100L),
+                            volume = mt.volume,
+                            isVoiceDub = false,
+                        )
+                    }
                 }
+            list
         }
         liveOverlayProcessor.updateClips(clips)
         liveOverlayProcessor.enabled = clips.isNotEmpty()
@@ -211,19 +235,58 @@ internal fun rememberSyncedStudioPlayer(
 
     LaunchedEffect(state.isPlaying, activeClipsForPlayer, exoPlayer) {
         val player = exoPlayer ?: return@LaunchedEffect
+        var virtualFreezePosMs = state.playheadMs
+        var lastTickMs = System.currentTimeMillis()
         while (state.isPlaying) {
+            val now = System.currentTimeMillis()
+            val dtMs = (now - lastTickMs).coerceIn(0L, 250L)
+            lastTickMs = now
             if (player.playbackState == Player.STATE_ENDED) {
                 viewModel.onEvent(DubbingStudioUiEvent.SetPlaying(false))
             } else {
                 val pos = if (activeClipsForPlayer.isNotEmpty()) {
                     val idx = player.currentMediaItemIndex.coerceIn(0, activeClipsForPlayer.lastIndex)
                     val clip = activeClipsForPlayer[idx]
-                    val targetSpeed = clip.safeSpeed
-                    if (kotlin.math.abs(player.playbackParameters.speed - targetSpeed) > 0.01f) {
-                        player.playbackParameters = PlaybackParameters(targetSpeed)
-                    }
                     val startTl = TimelineMapper.clipStartMs(activeClipsForPlayer, idx)
-                    startTl + (player.currentPosition.coerceAtLeast(0L) / targetSpeed.toDouble()).toLong()
+                    if (clip.freezeFrame) {
+                        if (player.isPlaying) player.pause()
+                        player.seekTo(idx, 0L)
+                        virtualFreezePosMs = (virtualFreezePosMs.coerceAtLeast(startTl) + dtMs)
+                        val endTl = startTl + clip.timelineDurationMs
+                        if (virtualFreezePosMs >= endTl) {
+                            if (idx < activeClipsForPlayer.lastIndex) {
+                                player.seekTo(idx + 1, 0L)
+                                player.play()
+                                virtualFreezePosMs = endTl
+                                endTl
+                            } else {
+                                viewModel.onEvent(DubbingStudioUiEvent.SetPlaying(false))
+                                endTl
+                            }
+                        } else {
+                            virtualFreezePosMs
+                        }
+                    } else {
+                        if (!player.isPlaying) player.play()
+                        val srcOffset = player.currentPosition.coerceAtLeast(0L)
+                        val targetSpeed = if (clip.speedCurve?.isActive() == true && clip.sourceDurationMs > 0L) {
+                            val tNorm = (srcOffset.toFloat() / clip.sourceDurationMs.toFloat()).coerceIn(0f, 1f)
+                            SpeedCurveMapper.sampleSpeedAt(clip.speedCurve!!, tNorm)
+                        } else {
+                            clip.safeSpeed
+                        }
+                        if (kotlin.math.abs(player.playbackParameters.speed - targetSpeed) > 0.01f) {
+                            player.playbackParameters = PlaybackParameters(targetSpeed)
+                        }
+                        val localTl = if (clip.speedCurve?.isActive() == true) {
+                            SpeedCurveMapper.sourceOffsetToTimelineOffset(srcOffset, clip.sourceDurationMs, clip.speedCurve)
+                        } else {
+                            (srcOffset / targetSpeed.toDouble()).toLong()
+                        }
+                        val computed = startTl + localTl
+                        virtualFreezePosMs = computed
+                        computed.toLong()
+                    }
                 } else {
                     if (kotlin.math.abs(player.playbackParameters.speed - 1f) > 0.01f) {
                         player.playbackParameters = PlaybackParameters(1f)

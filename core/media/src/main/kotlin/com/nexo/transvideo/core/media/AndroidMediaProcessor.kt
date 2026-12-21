@@ -861,13 +861,23 @@ class AndroidMediaProcessor(
             runCatching {
                 val src = File(mp4Path)
                 require(src.exists()) { "File xuất chưa tồn tại." }
+                val isMov = mp4Path.endsWith(".mov", ignoreCase = true) ||
+                    displayName.endsWith(".mov", ignoreCase = true)
+                val targetExt = if (isMov) ".mov" else ".mp4"
+                val mimeType = if (isMov) "video/quicktime" else "video/mp4"
                 val safeName = displayName.ifBlank { "NexoTransV_${System.currentTimeMillis()}" }
-                    .let { if (it.endsWith(".mp4", ignoreCase = true)) it else "$it.mp4" }
+                    .let { raw ->
+                        if (raw.endsWith(".mp4", ignoreCase = true) || raw.endsWith(".mov", ignoreCase = true)) {
+                            raw
+                        } else {
+                            "$raw$targetExt"
+                        }
+                    }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
                         put(MediaStore.Video.Media.DISPLAY_NAME, safeName)
-                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                        put(MediaStore.Video.Media.MIME_TYPE, mimeType)
                         put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/NexoTransV")
                         put(MediaStore.Video.Media.IS_PENDING, 1)
                     }

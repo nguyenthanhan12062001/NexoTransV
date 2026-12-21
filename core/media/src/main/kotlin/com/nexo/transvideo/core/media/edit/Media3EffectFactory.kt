@@ -128,11 +128,25 @@ object Media3EffectFactory {
             effects += StaticRgbMatrix(matrix)
         }
 
-        val safeSpeed = clip.speed.coerceIn(0.1f, 10f)
-        if (abs(safeSpeed - 1f) > 0.01f) {
-            effects += SpeedChangeEffect(safeSpeed)
+        val isFreezeHold = clip.freezeAtSrcUs != null && clip.freezeHoldUs > 0L
+        if (!isFreezeHold) {
+            val safeSpeed = resolveEffectiveSpeed(clip)
+            if (abs(safeSpeed - 1f) > 0.01f) {
+                effects += SpeedChangeEffect(safeSpeed)
+            }
         }
         return effects
+    }
+
+    internal fun resolveEffectiveSpeed(clip: EditPlanClip): Float {
+        val baked = clip.speedCurve?.bakedSpeeds
+        if (baked != null && baked.size >= 2) {
+            val avgInv = baked.sumOf { 1.0 / it.toDouble().coerceIn(0.1, 10.0) } / baked.size.toDouble()
+            if (avgInv > 0.0) {
+                return (1.0 / avgInv).toFloat().coerceIn(0.1f, 10f)
+            }
+        }
+        return clip.speed.coerceIn(0.1f, 10f)
     }
 
     /**
@@ -178,23 +192,27 @@ object Media3EffectFactory {
     }
 
     /**
-     * Builds per-clip Media3 audio processors (speed via [SonicAudioProcessor], gain + fade-in/out).
+     * Builds per-clip Media3 audio processors (speed via [SonicAudioProcessor], keyframed gain + fade-in/out).
      */
     fun buildClipAudioProcessors(clip: EditPlanClip): List<AudioProcessor> {
+        if (clip.freezeAtSrcUs != null && clip.freezeHoldUs > 0L) {
+            return emptyList()
+        }
         val processors = mutableListOf<AudioProcessor>()
-        val safeSpeed = clip.speed.coerceIn(0.1f, 10f)
+        val safeSpeed = resolveEffectiveSpeed(clip)
         if (abs(safeSpeed - 1f) > 0.01f) {
             processors += SonicAudioProcessor().apply { setSpeed(safeSpeed) }
         }
         val srcDurUs = (clip.srcEndUs - clip.srcStartUs).coerceAtLeast(1_000L)
         val timelineDurUs = (srcDurUs / safeSpeed.toDouble()).toLong().coerceAtLeast(1_000L)
         val vol = clip.volume.coerceIn(0f, 2f)
-        if (abs(vol - 1f) > 0.01f || clip.fadeInUs > 0L || clip.fadeOutUs > 0L) {
+        if (abs(vol - 1f) > 0.01f || clip.fadeInUs > 0L || clip.fadeOutUs > 0L || clip.volumeKeyframes.isNotEmpty()) {
             processors += ClipGainFadeAudioProcessor(
                 volume = vol,
                 fadeInUs = clip.fadeInUs.coerceAtLeast(0L),
                 fadeOutUs = clip.fadeOutUs.coerceAtLeast(0L),
                 clipDurationUs = timelineDurUs,
+                volumeKeyframes = clip.volumeKeyframes.toModelFloatKeyframes(),
             )
         }
         return processors
@@ -395,6 +413,7 @@ object Media3EffectFactory {
         private val fadeInUs: Long,
         private val fadeOutUs: Long,
         private val clipDurationUs: Long,
+        private val volumeKeyframes: List<FloatKeyframe> = emptyList(),
     ) : BaseAudioProcessor() {
 
         private var processedFrames = 0L
@@ -429,7 +448,11 @@ object Media3EffectFactory {
 
             for (f in 0 until frames) {
                 val frameUs = (processedFrames * 1_000_000L) / sr
-                var gain = volume
+                var gain = if (volumeKeyframes.isNotEmpty()) {
+                    AnimationEval.evalFloat(volume, volumeKeyframes, frameUs / 1_000L).coerceIn(0f, 2f)
+                } else {
+                    volume
+                }
                 if (fadeInUs > 0L && frameUs < fadeInUs) {
                     gain *= (frameUs.toFloat() / fadeInUs.toFloat()).coerceIn(0f, 1f)
                 }
@@ -449,6 +472,15 @@ object Media3EffectFactory {
             outBuf.flip()
         }
     }
+
+    internal fun List<EditPlanKeyframe>.toModelFloatKeyframes(): List<FloatKeyframe> =
+        sortedBy { it.tUs }.map {
+            FloatKeyframe(
+                tMs = (it.tUs / 1_000L).coerceAtLeast(0L),
+                value = it.value,
+                easing = EasingSpec(runCatching { EasingKind.valueOf(it.easing) }.getOrDefault(EasingKind.LINEAR)),
+            )
+        }
 
     private fun presetMatrix4(preset: String): FloatArray = when (preset) {
         "WARM" -> colMatrix4(
