@@ -14,6 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -80,21 +84,39 @@ internal fun SpeedCurveExtrasSection(
             modifier = Modifier.testTag("speed_reverse_switch"),
         )
     }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = stringResource(R.string.dubbing_edit_smooth_slowmo), style = MaterialTheme.typography.bodySmall)
-        Switch(
-            checked = clip.smoothSlowMo,
-            enabled = enabled,
-            onCheckedChange = onSetSmoothSlowMo,
-            modifier = Modifier.testTag("speed_smooth_slowmo_switch"),
-        )
+    // M04: optical-flow smoothSlowMo is not implemented in rendering engines; hide toggle for new edits.
+    if (clip.smoothSlowMo) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.dubbing_edit_smooth_slowmo_legacy_note),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { onSetSmoothSlowMo(false) },
+                enabled = enabled,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("speed_smooth_slowmo_disable_button"),
+            ) {
+                Text(stringResource(R.string.dubbing_edit_smooth_slowmo_disable))
+            }
+        }
     }
 }
 
+private enum class ColorGradeTab(val labelRes: Int) {
+    BASIC(R.string.dubbing_grade_tab_basic),
+    WHEELS(R.string.dubbing_grade_tab_wheels),
+    CURVES(R.string.dubbing_grade_tab_curves),
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ColorGradingPanelContent(
     clip: VideoClip,
@@ -103,33 +125,68 @@ internal fun ColorGradingPanelContent(
     onImportLutClick: () -> Unit,
 ) {
     val adj = clip.adjustments ?: ColorAdjustments()
+    var activeTab by remember { mutableStateOf(ColorGradeTab.BASIC) }
 
-    GradeSlider("Phơi sáng (Exposure)", adj.exposure, -1f..1f, enabled, "grade_exposure") {
-        onSetAdjustments(adj.copy(exposure = it))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ColorGradeTab.entries.forEach { tab ->
+            FilterChip(
+                selected = activeTab == tab,
+                enabled = enabled,
+                onClick = { activeTab = tab },
+                label = { Text(stringResource(tab.labelRes), maxLines = 1) },
+                shape = NexoShapes.Control,
+                modifier = Modifier.testTag("grade_tab_${tab.name.lowercase(Locale.US)}"),
+            )
+        }
     }
-    GradeSlider("Nhiệt độ màu (Temp)", adj.temperature, -1f..1f, enabled, "grade_temp") {
-        onSetAdjustments(adj.copy(temperature = it))
-    }
-    GradeSlider("Sắc thái (Tint)", adj.tint, -1f..1f, enabled, "grade_tint") {
-        onSetAdjustments(adj.copy(tint = it))
-    }
-    GradeSlider("Tương phản (Contrast)", adj.contrast, -1f..1f, enabled, "grade_contrast") {
-        onSetAdjustments(adj.copy(contrast = it))
-    }
-    GradeSlider("Bão hòa (Saturation)", adj.saturation, -1f..1f, enabled, "grade_saturation") {
-        onSetAdjustments(adj.copy(saturation = it))
-    }
-    GradeSlider("Viền tối (Vignette)", adj.vignette, 0f..1f, enabled, "grade_vignette") {
-        onSetAdjustments(adj.copy(vignette = it))
-    }
-    GradeSlider("Mờ phim (Fade)", adj.fade, 0f..1f, enabled, "grade_fade") {
-        onSetAdjustments(adj.copy(fade = it))
-    }
-    GradeSlider("Hạt phim (Grain)", adj.grain, 0f..1f, enabled, "grade_grain") {
-        onSetAdjustments(adj.copy(grain = it))
-    }
-    GradeSlider("Tăng nét (Sharpen)", adj.sharpen, 0f..1f, enabled, "grade_sharpen") {
-        onSetAdjustments(adj.copy(sharpen = it))
+
+    when (activeTab) {
+        ColorGradeTab.BASIC -> {
+            GradeSlider("Phơi sáng (Exposure)", adj.exposure, -1f..1f, enabled, "grade_exposure") {
+                onSetAdjustments(adj.copy(exposure = it))
+            }
+            GradeSlider("Nhiệt độ màu (Temp)", adj.temperature, -1f..1f, enabled, "grade_temp") {
+                onSetAdjustments(adj.copy(temperature = it))
+            }
+            GradeSlider("Sắc thái (Tint)", adj.tint, -1f..1f, enabled, "grade_tint") {
+                onSetAdjustments(adj.copy(tint = it))
+            }
+            GradeSlider("Tương phản (Contrast)", adj.contrast, -1f..1f, enabled, "grade_contrast") {
+                onSetAdjustments(adj.copy(contrast = it))
+            }
+            GradeSlider("Bão hòa (Saturation)", adj.saturation, -1f..1f, enabled, "grade_saturation") {
+                onSetAdjustments(adj.copy(saturation = it))
+            }
+            GradeSlider("Viền tối (Vignette)", adj.vignette, 0f..1f, enabled, "grade_vignette") {
+                onSetAdjustments(adj.copy(vignette = it))
+            }
+            GradeSlider("Mờ phim (Fade)", adj.fade, 0f..1f, enabled, "grade_fade") {
+                onSetAdjustments(adj.copy(fade = it))
+            }
+            GradeSlider("Hạt phim (Grain)", adj.grain, 0f..1f, enabled, "grade_grain") {
+                onSetAdjustments(adj.copy(grain = it))
+            }
+            GradeSlider("Tăng nét (Sharpen)", adj.sharpen, 0f..1f, enabled, "grade_sharpen") {
+                onSetAdjustments(adj.copy(sharpen = it))
+            }
+        }
+        ColorGradeTab.WHEELS -> {
+            ColorWheelsSection(
+                adj = adj,
+                enabled = enabled,
+                onUpdate = { next -> onSetAdjustments(next.takeUnless { it.isIdentity() }) },
+            )
+        }
+        ColorGradeTab.CURVES -> {
+            ToneCurvesSection(
+                adj = adj,
+                enabled = enabled,
+                onUpdate = { next -> onSetAdjustments(next.takeUnless { it.isIdentity() }) },
+            )
+        }
     }
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -145,6 +145,8 @@ private:
     };
     std::unordered_map<std::string, CachedTex> overlayCache_;
     std::unordered_map<std::string, CachedTex> lutCache_;
+    GLuint curveLutTex_ = 0;
+    std::vector<uint8_t> lastCurveRgba_;
 };
 
 }  // namespace nexo::edit

@@ -1,6 +1,7 @@
 package com.nexo.transvideo.feature.dubbing.impl
 
 import com.nexo.transvideo.core.common.TimelineMapper
+import com.nexo.transvideo.core.media.edit.ExportCapabilityReport
 import com.nexo.transvideo.core.model.AudioOverlayTrack
 import com.nexo.transvideo.core.model.BlendModeKind
 import com.nexo.transvideo.core.model.CanvasSpec
@@ -148,7 +149,18 @@ data class DubbingStudioUiState(
     val isDetectingBeats: Boolean = false,
     val selectedClipIds: Set<String> = emptySet(),
     val isClipMultiSelectMode: Boolean = false,
+    val pendingExportWarning: ExportCapabilityReport? = null,
+    val selectedEffectId: String? = null,
+    val pendingOverlays: List<OverlayItem>? = null,
+    val pendingMusicTracks: List<AudioOverlayTrack>? = null,
+    val pendingEffectClips: List<EffectInstance>? = null,
 ) {
+    val displayOverlays: List<OverlayItem>
+        get() = pendingOverlays ?: project?.overlays.orEmpty()
+    val displayMusicTracks: List<AudioOverlayTrack>
+        get() = pendingMusicTracks ?: project?.musicTracks.orEmpty()
+    val displayEffectClips: List<EffectInstance>
+        get() = pendingEffectClips ?: project?.effectClips.orEmpty()
     val hasSelectedClipsForBatch: Boolean get() = selectedClipIds.isNotEmpty()
     val isMultiSelectMode: Boolean get() = selectedSegmentIdsForRetranslate.isNotEmpty()
     val isAudioSettingsOpen: Boolean get() = activeSheet == StudioSheetTab.AUDIO_AI
@@ -323,6 +335,8 @@ sealed interface DubbingStudioUiEvent {
     data object UndoEdit : DubbingStudioUiEvent
     data object RedoEdit : DubbingStudioUiEvent
     data object ExportEditedVideo : DubbingStudioUiEvent
+    data object ConfirmExportWithWarnings : DubbingStudioUiEvent
+    data object DismissExportWarning : DubbingStudioUiEvent
     data object DismissReexportBanner : DubbingStudioUiEvent
     data class OpenClipTool(val tool: ClipTool?) : DubbingStudioUiEvent
     data class PreviewClipSpeed(val clipId: String, val speed: Float) : DubbingStudioUiEvent
@@ -395,6 +409,17 @@ sealed interface DubbingStudioUiEvent {
     data class SplitMusicTrackAtPlayhead(val trackId: String) : DubbingStudioUiEvent
     data class MoveMusicTrack(val trackId: String, val newStartMs: Long) : DubbingStudioUiEvent
     data class TrimMusicTrackEnd(val trackId: String, val newDurationMs: Long) : DubbingStudioUiEvent
+    data class SelectEffectClip(val effectId: String?) : DubbingStudioUiEvent
+    data class PreviewMoveOverlay(val overlayId: String, val newStartMs: Long) : DubbingStudioUiEvent
+    data class PreviewTrimOverlay(val overlayId: String, val newStartMs: Long, val newEndMs: Long) : DubbingStudioUiEvent
+    data object CommitOverlayEdit : DubbingStudioUiEvent
+    data class PreviewMoveMusicTrack(val trackId: String, val newStartMs: Long) : DubbingStudioUiEvent
+    data class PreviewTrimMusicStart(val trackId: String, val newStartMs: Long) : DubbingStudioUiEvent
+    data class PreviewTrimMusicEnd(val trackId: String, val newDurationMs: Long) : DubbingStudioUiEvent
+    data object CommitMusicEdit : DubbingStudioUiEvent
+    data class PreviewMoveEffectClip(val effectId: String, val newStartMs: Long) : DubbingStudioUiEvent
+    data class PreviewTrimEffectClip(val effectId: String, val newStartMs: Long, val newEndMs: Long) : DubbingStudioUiEvent
+    data object CommitEffectEdit : DubbingStudioUiEvent
     data class AddMediaBatchFromUris(val items: List<Pair<String, String>>) : DubbingStudioUiEvent
 }
 
@@ -445,4 +470,9 @@ internal data class LocalStudioState(
     val isDetectingBeats: Boolean = false,
     val selectedClipIds: Set<String> = emptySet(),
     val isClipMultiSelectActive: Boolean = false,
+    val pendingExportWarning: ExportCapabilityReport? = null,
+    val selectedEffectId: String? = null,
+    val pendingOverlays: List<OverlayItem>? = null,
+    val pendingMusicTracks: List<AudioOverlayTrack>? = null,
+    val pendingEffectClips: List<EffectInstance>? = null,
 )

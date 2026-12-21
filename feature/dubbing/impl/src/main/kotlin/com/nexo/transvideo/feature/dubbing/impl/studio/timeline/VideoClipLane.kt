@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexo.transvideo.core.common.SpeedCurveMapper
 import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
@@ -291,7 +292,13 @@ internal fun VideoClipLaneContent(
                     val tx1 = msToX(clipStartTl + segEndTl).coerceAtMost(cX1)
                     val w = (tx1 - tx0).coerceAtLeast(1f)
                     if (tx1 >= 0f && tx0 <= size.width) {
-                        val srcMs = (clip.srcStartMs + (localTl * clip.safeSpeed).toLong())
+                        val rawSrcOffset = if (clip.speedCurve?.isActive() == true) {
+                            SpeedCurveMapper.timelineOffsetToSourceOffset(localTl, srcSpan, clip.speedCurve)
+                        } else {
+                            (localTl * clip.safeSpeed.toDouble()).toLong()
+                        }
+                        val mappedOffset = if (clip.reversed) srcSpan - rawSrcOffset else rawSrcOffset
+                        val srcMs = (clip.srcStartMs + mappedOffset)
                             .coerceIn(clip.srcStartMs, clip.srcStartMs + srcSpan)
                         val bucket = (srcMs / 2_000L) * 2_000L
                         val bmp = if (clip.sourceId == MAIN_SOURCE_ID) {
@@ -429,9 +436,11 @@ internal fun VideoClipLaneContent(
                 var isDraggingEnd by remember(clip.id) { mutableStateOf(false) }
 
                 if (isDraggingStart || leftX in -touchHalfPx..(viewportWidthPx + touchHalfPx)) {
-                    var dragStartSrc by remember(clip.id) { mutableFloatStateOf(clip.srcStartMs.toFloat()) }
+                    var dragDeltaPx by remember(clip.id) { mutableFloatStateOf(0f) }
                     var originStartTl by remember(clip.id) { mutableStateOf(clipStartTl) }
+                    var originTlDur by remember(clip.id) { mutableStateOf(clip.timelineDurationMs) }
                     var originSrcStart by remember(clip.id) { mutableStateOf(clip.srcStartMs) }
+                    var originSrcEnd by remember(clip.id) { mutableStateOf(clip.srcEndMs) }
                     TrimHandleOverlay(
                         isStart = true,
                         stateDesc = startCd,
@@ -440,27 +449,40 @@ internal fun VideoClipLaneContent(
                         testTag = "clip_trim_start_handle",
                         onDragStart = {
                             isDraggingStart = true
+                            val c = curClip.value
                             originSrcStart = startDragSrc.value
+                            originSrcEnd = endDragSrc.value
                             originStartTl = curStartTl.value
-                            dragStartSrc = originSrcStart.toFloat()
+                            originTlDur = c.timelineDurationMs
+                            dragDeltaPx = 0f
                         },
                         onDragDelta = { dx ->
                             val c = curClip.value
                             val pps = curPxPerSec.value.coerceAtLeast(1f)
-                            dragStartSrc += (dx / pps) * 1000f * c.safeSpeed
-                            val deltaTl = ((dragStartSrc.roundToLong() - originSrcStart) / c.safeSpeed).toLong()
-                            val snappedTl = computeSnap(originStartTl + deltaTl, c.id)
+                            dragDeltaPx += dx
+                            val rawDeltaTl = ((dragDeltaPx / pps) * 1000f).roundToLong()
+                            val snappedTl = computeSnap(originStartTl + rawDeltaTl, c.id)
                             snapLineMs = snappedTl
                             if (snappedTl != null && snappedTl != lastSnappedMs) {
                                 lastSnappedMs = snappedTl
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } else if (snappedTl == null) {
+                                lastSnappedMs = null
                             }
-                            val targetSrc = if (snappedTl != null) {
-                                originSrcStart + ((snappedTl - originStartTl) * c.safeSpeed).toLong()
+                            val effectiveDeltaTl = (snappedTl ?: (originStartTl + rawDeltaTl)) - originStartTl
+                            val targetSrc = mapEdgeDeltaToSourceMs(
+                                clip = c,
+                                isLeftVisualEdge = true,
+                                deltaTlMs = effectiveDeltaTl,
+                                originSrcStart = originSrcStart,
+                                originSrcEnd = originSrcEnd,
+                                originTlDur = originTlDur,
+                            )
+                            if (c.reversed) {
+                                latestOnPreviewEnd(c.id, targetSrc)
                             } else {
-                                dragStartSrc.roundToLong()
+                                latestOnPreviewStart(c.id, targetSrc)
                             }
-                            latestOnPreviewStart(c.id, targetSrc)
                         },
                         onDragEnd = {
                             isDraggingStart = false
@@ -472,8 +494,10 @@ internal fun VideoClipLaneContent(
                 }
 
                 if (isDraggingEnd || rightX in -touchHalfPx..(viewportWidthPx + touchHalfPx)) {
-                    var dragEndSrc by remember(clip.id) { mutableFloatStateOf(clip.srcEndMs.toFloat()) }
+                    var dragDeltaPx by remember(clip.id) { mutableFloatStateOf(0f) }
                     var originEndTl by remember(clip.id) { mutableStateOf(clipEndTl) }
+                    var originTlDur by remember(clip.id) { mutableStateOf(clip.timelineDurationMs) }
+                    var originSrcStart by remember(clip.id) { mutableStateOf(clip.srcStartMs) }
                     var originSrcEnd by remember(clip.id) { mutableStateOf(clip.srcEndMs) }
                     TrimHandleOverlay(
                         isStart = false,
@@ -483,27 +507,40 @@ internal fun VideoClipLaneContent(
                         testTag = "clip_trim_end_handle",
                         onDragStart = {
                             isDraggingEnd = true
+                            val c = curClip.value
+                            originSrcStart = startDragSrc.value
                             originSrcEnd = endDragSrc.value
                             originEndTl = curEndTl.value
-                            dragEndSrc = originSrcEnd.toFloat()
+                            originTlDur = c.timelineDurationMs
+                            dragDeltaPx = 0f
                         },
                         onDragDelta = { dx ->
                             val c = curClip.value
                             val pps = curPxPerSec.value.coerceAtLeast(1f)
-                            dragEndSrc += (dx / pps) * 1000f * c.safeSpeed
-                            val deltaTl = ((dragEndSrc.roundToLong() - originSrcEnd) / c.safeSpeed).toLong()
-                            val snappedTl = computeSnap(originEndTl + deltaTl, c.id)
+                            dragDeltaPx += dx
+                            val rawDeltaTl = ((dragDeltaPx / pps) * 1000f).roundToLong()
+                            val snappedTl = computeSnap(originEndTl + rawDeltaTl, c.id)
                             snapLineMs = snappedTl
                             if (snappedTl != null && snappedTl != lastSnappedMs) {
                                 lastSnappedMs = snappedTl
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } else if (snappedTl == null) {
+                                lastSnappedMs = null
                             }
-                            val targetSrc = if (snappedTl != null) {
-                                originSrcEnd + ((snappedTl - originEndTl) * c.safeSpeed).toLong()
+                            val effectiveDeltaTl = (snappedTl ?: (originEndTl + rawDeltaTl)) - originEndTl
+                            val targetSrc = mapEdgeDeltaToSourceMs(
+                                clip = c,
+                                isLeftVisualEdge = false,
+                                deltaTlMs = effectiveDeltaTl,
+                                originSrcStart = originSrcStart,
+                                originSrcEnd = originSrcEnd,
+                                originTlDur = originTlDur,
+                            )
+                            if (c.reversed) {
+                                latestOnPreviewStart(c.id, targetSrc)
                             } else {
-                                dragEndSrc.roundToLong()
+                                latestOnPreviewEnd(c.id, targetSrc)
                             }
-                            latestOnPreviewEnd(c.id, targetSrc)
                         },
                         onDragEnd = {
                             isDraggingEnd = false
@@ -725,6 +762,37 @@ internal fun PinnedAddClipButton(
             )
         }
     }
+}
+
+private fun mapEdgeDeltaToSourceMs(
+    clip: VideoClip,
+    isLeftVisualEdge: Boolean,
+    deltaTlMs: Long,
+    originSrcStart: Long,
+    originSrcEnd: Long,
+    originTlDur: Long,
+): Long {
+    val srcSpan = (originSrcEnd - originSrcStart).coerceAtLeast(1L)
+    val curve = clip.speedCurve?.takeIf { it.isActive() }
+    val localTl = if (isLeftVisualEdge) deltaTlMs else originTlDur + deltaTlMs
+    val rawSrcOffset = when {
+        localTl < 0L -> {
+            val startSpeed = if (curve != null) SpeedCurveMapper.sampleSpeedAt(curve, 0f) else clip.safeSpeed
+            (localTl * startSpeed.toDouble()).roundToLong()
+        }
+        localTl > originTlDur -> {
+            val endSpeed = if (curve != null) SpeedCurveMapper.sampleSpeedAt(curve, 1f) else clip.safeSpeed
+            srcSpan + ((localTl - originTlDur) * endSpeed.toDouble()).roundToLong()
+        }
+        curve != null -> {
+            SpeedCurveMapper.timelineOffsetToSourceOffset(localTl, srcSpan, curve)
+        }
+        else -> {
+            (localTl * clip.safeSpeed.toDouble()).roundToLong()
+        }
+    }
+    val mappedOffset = if (clip.reversed) srcSpan - rawSrcOffset else rawSrcOffset
+    return originSrcStart + mappedOffset
 }
 
 private fun findClipAtTimelineMs(clips: List<VideoClip>, timelineMs: Long): VideoClip? {

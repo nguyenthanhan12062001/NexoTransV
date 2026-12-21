@@ -561,6 +561,25 @@ void testImageSourcePassthroughDisabled() {
     assert(!nexo::edit::canUsePassthrough(p, 1280, 720, 30));
 }
 
+void testToneCurveLut() {
+    std::vector<float> idLuma = {0.0f, 0.0f, 0.5f, 0.5f, 1.0f, 1.0f};
+    std::vector<float> idCh = {0.0f, 0.0f, 1.0f, 1.0f};
+    assert(nexo::edit::isToneCurveChannelIdentity(idLuma));
+    assert(nexo::edit::isToneCurveChannelIdentity(idCh));
+
+    std::vector<uint8_t> rgba;
+    nexo::edit::buildToneCurveRgba(idLuma, idCh, idCh, idCh, rgba);
+    assert(rgba.size() == 256u * 4u);
+    assert(rgba[0] == 0u && rgba[1] == 0u && rgba[2] == 0u && rgba[3] == 255u);
+    assert(rgba[128u * 4u] == 128u && rgba[255u * 4u] == 255u);
+
+    std::vector<float> boostRed = {0.0f, 0.0f, 0.5f, 0.8f, 1.0f, 1.0f};
+    assert(!nexo::edit::isToneCurveChannelIdentity(boostRed));
+    nexo::edit::buildToneCurveRgba(idLuma, boostRed, idCh, idCh, rgba);
+    assert(rgba[128u * 4u + 0u] >= 200u);
+    assert(rgba[128u * 4u + 1u] >= 126u && rgba[128u * 4u + 1u] <= 130u);
+}
+
 }  // namespace
 
 int main() {
@@ -575,6 +594,7 @@ int main() {
     testMixerParity();
     testAnimEval();
     testLutLoader();
+    testToneCurveLut();
     testAudioFx();
     testUtf16SurrogateAndExpandedPlan();
     testCanUsePassthrough();

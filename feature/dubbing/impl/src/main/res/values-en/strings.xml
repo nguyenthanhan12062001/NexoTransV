@@ -565,6 +565,9 @@
     <string name="dubbing_edit_transition_duration">Transition duration: %.1f s</string>
     <string name="dubbing_timeline_track_text">Text</string>
     <string name="dubbing_timeline_track_music">Music</string>
+    <string name="dubbing_timeline_track_effects">Effects</string>
+    <string name="dubbing_timeline_trim_left_cd">Drag left edge to trim</string>
+    <string name="dubbing_timeline_trim_right_cd">Drag right edge to trim</string>
     <string name="dubbing_sub_burnin_toggle">Burn subtitles into video</string>
     <string name="dubbing_sub_burnin_bilingual">Burn bilingual subtitles (Source + VI)</string>
     <string name="dubbing_export_video_section">Video export settings</string>
@@ -654,4 +657,28 @@
     <string name="dubbing_edit_batch_mute">Mute</string>
     <string name="dubbing_edit_batch_speed_2x">2.0x</string>
     <string name="dubbing_edit_batch_delete">Delete (%1$d)</string>
+
+    <!-- Batch 4A: M04 / M05 / M06 -->
+    <string name="dubbing_edit_smooth_slowmo_legacy_note">Optical-flow smooth slow-mo is not supported yet; this legacy clip has it enabled.</string>
+    <string name="dubbing_edit_smooth_slowmo_disable">Turn off</string>
+    <string name="dubbing_grade_tab_basic">Basic</string>
+    <string name="dubbing_grade_tab_wheels">Wheels</string>
+    <string name="dubbing_grade_tab_curves">Curves</string>
+    <string name="dubbing_grade_wheel_shadows">Shadows</string>
+    <string name="dubbing_grade_wheel_midtones">Midtones</string>
+    <string name="dubbing_grade_wheel_highlights">Highlights</string>
+    <string name="dubbing_grade_wheel_luma">Luma: %1$+.2f</string>
+    <string name="dubbing_grade_wheel_reset">Reset</string>
+    <string name="dubbing_grade_curve_luma">Luma</string>
+    <string name="dubbing_grade_curve_red">Red</string>
+    <string name="dubbing_grade_curve_green">Green</string>
+    <string name="dubbing_grade_curve_blue">Blue</string>
+    <string name="dubbing_grade_curve_hint">Tap to add a point (max 7), drag to adjust.</string>
+    <string name="dubbing_grade_curve_reset_channel">Reset channel</string>
+    <string name="dubbing_grade_curve_reset_all">Reset all</string>
+    <string name="dubbing_export_warn_title">Some features will be limited on export</string>
+    <string name="dubbing_export_warn_engine_native">Active engine: Native GLES</string>
+    <string name="dubbing_export_warn_engine_media3">Active engine: Media3 fallback</string>
+    <string name="dubbing_export_warn_continue">Export anyway</string>
+    <string name="dubbing_export_warn_cancel">Back to edit</string>
 </resources>

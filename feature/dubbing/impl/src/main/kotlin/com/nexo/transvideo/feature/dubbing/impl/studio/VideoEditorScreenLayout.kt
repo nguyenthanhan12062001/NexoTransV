@@ -299,9 +299,9 @@ internal fun VideoEditorScreenLayout(
                     onPreviewTrimEnd = { id, ms -> onEvent(DubbingStudioUiEvent.PreviewTrimClipEnd(id, ms)) },
                     onCommitTrim = { onEvent(DubbingStudioUiEvent.CommitTrim) },
                     onAddClipClick = { showMediaPicker = true },
-                    overlays = project.overlays,
+                    overlays = state.displayOverlays,
                     selectedOverlayId = state.selectedOverlayId,
-                    musicTracks = project.musicTracks,
+                    musicTracks = state.displayMusicTracks,
                     selectedMusicTrackId = state.selectedMusicTrackId,
                     onSelectOverlay = { onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
                     onSelectMusicTrack = { onEvent(DubbingStudioUiEvent.SelectMusicTrack(it)) },
@@ -320,6 +320,33 @@ internal fun VideoEditorScreenLayout(
                     onDeleteClipKeyframe = { clipId, relMs ->
                         onEvent(DubbingStudioUiEvent.DeleteClipKeyframe(clipId, relMs))
                     },
+                    effectClips = state.displayEffectClips,
+                    selectedEffectId = state.selectedEffectId,
+                    onSelectEffectClip = { onEvent(DubbingStudioUiEvent.SelectEffectClip(it)) },
+                    onPreviewMoveOverlay = { id, startMs ->
+                        onEvent(DubbingStudioUiEvent.PreviewMoveOverlay(id, startMs))
+                    },
+                    onPreviewTrimOverlay = { id, startMs, endMs ->
+                        onEvent(DubbingStudioUiEvent.PreviewTrimOverlay(id, startMs, endMs))
+                    },
+                    onCommitOverlayEdit = { onEvent(DubbingStudioUiEvent.CommitOverlayEdit) },
+                    onPreviewMoveMusicTrack = { id, startMs ->
+                        onEvent(DubbingStudioUiEvent.PreviewMoveMusicTrack(id, startMs))
+                    },
+                    onPreviewTrimMusicStart = { id, startMs ->
+                        onEvent(DubbingStudioUiEvent.PreviewTrimMusicStart(id, startMs))
+                    },
+                    onPreviewTrimMusicEnd = { id, durMs ->
+                        onEvent(DubbingStudioUiEvent.PreviewTrimMusicEnd(id, durMs))
+                    },
+                    onCommitMusicEdit = { onEvent(DubbingStudioUiEvent.CommitMusicEdit) },
+                    onPreviewMoveEffectClip = { id, startMs ->
+                        onEvent(DubbingStudioUiEvent.PreviewMoveEffectClip(id, startMs))
+                    },
+                    onPreviewTrimEffectClip = { id, startMs, endMs ->
+                        onEvent(DubbingStudioUiEvent.PreviewTrimEffectClip(id, startMs, endMs))
+                    },
+                    onCommitEffectEdit = { onEvent(DubbingStudioUiEvent.CommitEffectEdit) },
                 )
             }
 

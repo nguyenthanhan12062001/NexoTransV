@@ -230,14 +230,16 @@ internal fun DubbingPortraitLayout(
                     onPreviewTrimEnd = { _, _ -> },
                     onCommitTrim = {},
                     onAddClipClick = {},
-                    overlays = project.overlays,
+                    overlays = state.displayOverlays,
                     selectedOverlayId = state.selectedOverlayId,
-                    musicTracks = project.musicTracks,
+                    musicTracks = state.displayMusicTracks,
                     selectedMusicTrackId = state.selectedMusicTrackId,
                     onSelectOverlay = { onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
                     onSelectMusicTrack = { onEvent(DubbingStudioUiEvent.SelectMusicTrack(it)) },
                     markers = project.markers,
                     mainTrackMagnet = project.mainTrackMagnet,
+                    effectClips = state.displayEffectClips,
+                    selectedEffectId = state.selectedEffectId,
                 )
             }
 

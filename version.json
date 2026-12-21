@@ -3,25 +3,49 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.2.0",
-    "versionCode": 38,
+    "versionName": "2.3.0",
+    "versionCode": 40,
     "status": "draft",
-    "releasedAt": "2026-12-20",
-    "tag": "v2.2.0",
+    "releasedAt": "2026-12-21",
+    "tag": "v2.3.0",
     "commitSha": "",
-    "releaseNotes": "v2.2.0: Completed CapCut-style editor audit Phases A–D with expanded C++17 libnexo_edit.so engine (3D .cube LUT atlas, 24 transitions, 20 VFX, anim_eval keyframes/presets, audio_fx biquad/gate/soft limiter, UTF-16 surrogate JSON parsing), 2-stage native GL + audio override muxing, full TextStyleSpec & BGM keyframe parity, ProjectSchemaMigrator, and static CMake fixes."
+    "releaseNotes": "v2.3.0: Completed reliability & CapCut-grade timeline Batches 1–5: atomic project.json backups & recovery (B08), strict passthrough whitelist (B02), reversed/keyframe-aware split & trim (B04/B05), stem-preserving dub mix & timeline audio base (B03/B09), full C++ transform/audio-FX/4-slot VFX/dual-FBO transition overlap parity (B01/B06/B07/B10), chunked WavStreamWriter & strict decode error propagation (B11/B12), FIFO async edit serialization & scoped invalidation (B13/B14), background video export (M02), end-to-end image clip support (M01), hidden stubbed smoothSlowMo (M04), 3-way color wheels & 4-channel tone curves (M05), pre-export capability warnings (M06), module splits (M08), and CapCut-grade direct timeline zoom (2–480 px/s) + draggable/trimmable Text, Music & VFX Effects lanes."
   },
   "beta": {
-    "versionName": "2.2.0-beta.1",
-    "versionCode": 39,
-    "baseStableVersionCode": 38,
+    "versionName": "2.3.0-beta.1",
+    "versionCode": 41,
+    "baseStableVersionCode": 40,
     "status": "draft",
-    "releasedAt": "2026-12-20",
-    "tag": "beta-v2.2.0-beta.1",
+    "releasedAt": "2026-12-21",
+    "tag": "beta-v2.3.0-beta.1",
     "commitSha": "",
-    "releaseNotes": "Beta v2.2.0-beta.1 aligned with v2.2.0 C++ native editing upgrades, preview/export parity, schema migration, and CMake audit fixes."
+    "releaseNotes": "Beta v2.3.0-beta.1 aligned with v2.3.0 Batches 1–5 reliability fixes, color wheels & tone curves, pre-export capability warnings, image clips, and CapCut-grade direct timeline editing."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.3.0",
+      "versionCode": 40,
+      "date": "2026-12-21",
+      "tag": "v2.3.0",
+      "notes": [
+        "Batch 1 (Data Safety & Audio): atomic synced project.json writes with .bak auto-recovery (B08), whitelist-based passthrough gate (B02), reversed- & keyframe-aware split/trim preserving easing/fades/speedCurves (B04/B05), and stem-preserving dub remixing with rendered timeline audio base (B03/B09).",
+        "Batch 2 (Export Parity): native C++ clip transform/keyframes (B01), music trimOffsetUs & 6 audio FX presets (B10), up to 4 stacked VFX effects with intensity keyframes (B07), and unified transition overlap math with dual-FBO GLES3 transitions & equal-power audio crossfades (B06).",
+        "Batch 3 (Durability & Missing Features): 4s chunked WavStreamWriter (B11), strict audio decode failure propagation (B12), FIFO Channel async edit queue (B13), tiered artifact invalidation preserving stems (B14), background video export job lifecycle (M02), and end-to-end static image clip support (M01).",
+        "Batch 4A (Transparency, Color Grading & Modularization): hid unimplemented smoothSlowMo toggle with disable-only legacy fallback (M04), added interactive 3-way Color Wheels and 4-channel Tone Curves synced across preview & C++ GLES3 export (M05), added EditEngineCapabilities pre-export warning dialog (M06), and split DubbingStudioEditHandler & MultiTrackTimeline (M08).",
+        "Batch 5 (CapCut-Grade Direct Timeline): expanded dynamic zoom (2–480 px/sec) and adaptive ruler ticks (0.2s–60s), fixed reversed & speed-curve video trim handle mapping via SpeedCurveMapper, added reusable magnetic-snap drag-to-move/trim handles on Text, Music (trimOffsetMs-aware), and new VFX Effects (#7C5CFF) lanes using BoxWithConstraints for frame-1 accuracy, with atomic Undo/Redo commits."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.3.0-beta.1",
+      "versionCode": 41,
+      "date": "2026-12-21",
+      "tag": "beta-v2.3.0-beta.1",
+      "notes": [
+        "Aligned beta channel with v2.3.0 Batches 1–5 reliability fixes, color wheels & tone curves, pre-export capability warnings, image clips, and CapCut-grade direct timeline editing."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.2.0",

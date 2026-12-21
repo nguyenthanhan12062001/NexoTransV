@@ -35,14 +35,24 @@
 
 ---
 
-## Đợt 4 — Kiến trúc lõi & Lộ trình dài hạn `[PENDING]`
+## Đợt 4A — Công khai năng lực, Color Grading & Tách module `[DONE]`
+- [x] **M04** — Ẩn nút `smoothSlowMo` (optical flow chưa có ở engine) khỏi UI mặc định trong `ColorGradingPanel.kt`, giữ tương thích dữ liệu/serialization và chỉ hiện ghi chú + nút tắt cho clip cũ đang bật `smoothSlowMo = true`
+- [x] **M05** — Thêm UI **Bánh xe màu 3 vùng (Shadows/Midtones/Highlights)** và **Đường cong sáng (Tone Curves Luma/R/G/B)** trong `ColorGradingWheelsCurves.kt` (`BASIC`/`WHEELS`/`CURVES` tabs) + đồng bộ shader giữa preview (`DynamicStudioGlEffect.kt`, `ToneCurveLut.kt`, `Media3EffectFactory.kt`) và C++ GLES3 export (`lut_loader.h/.cpp`, `frame_compositor.h/.cpp`, `host_tests.cpp:testToneCurveLut()`)
+- [x] **M06** — Khai báo năng lực engine (`EditEngineCapabilities.kt` / `ExportCapabilityReport`) phân biệt Native vs Media3 fallback và hiển thị hộp thoại cảnh báo trước khi xuất (`StudioOverlaysHost.kt` + `DubbingStudioContract.kt` / `DubbingStudioViewModel.kt` / `DubbingStudioEditHandler.kt`)
+- [x] **M08** — Tách nhỏ `DubbingStudioEditHandler.kt` (`1,716 -> 926` dòng, tách ra `DubbingStudioOverlayMusicHandler.kt` `414` dòng và `DubbingStudioLayerEffectsHandler.kt` `473` dòng) và `MultiTrackTimeline.kt` (`1,051 -> 799` dòng, tách ra `TimelineTrackRows.kt` `294` dòng) mà không đổi hành vi hay `testTag`
+
+## Đợt 5 — Thao tác Timeline trực tiếp chuẩn CapCut `[DONE]`
+- [x] **Zoom động & Thước thích ứng** — `TimelineMapper` mở rộng dải zoom `2..480 px/sec` (`minPxPerSec`, `clampZoomPxPerSec`) và `rulerStepMs()` tự điều chỉnh `0.2s..60s` theo mật độ pixel; `DubbingStudioViewModel.ChangeZoom` dùng `clampZoomPxPerSec`
+- [x] **Trim Video chính xác cho Reverse & Speed Curve** — `VideoClipLane.kt` ánh xạ cạnh kéo trái/phải qua `mapEdgeDeltaToSourceMs()` + `SpeedCurveMapper` (clip đảo ngược `reversed = true` hoán đổi cạnh `srcEndMs`/`srcStartMs`), neo delta từ mốc bắt đầu để không trôi; `DubbingStudioEditHandler.handlePreviewTrimEnd` mở rộng fallback tối đa
+- [x] **Kéo-di chuyển & Trim trực tiếp có hít từ tính** — `EditOps` thêm `moveOverlay`, `trimOverlay`, `trimAudioTrackStart` (dời `trimOffsetMs`, kẹp `sourceDurationMs`, xóa `anchor`, dịch/cắt keyframe), `moveEffectClip`, `trimEffectClip`; thêm `InteractiveLaneBlocks.kt` (`computeLaneSnapMs`, `SelectedLaneBlockControls` với tay cầm `40.dp`, snap ~8dp, rung haptic, vạch dẫn hướng, `isLeftEdge` phân biệt trái/phải)
+- [x] **Effects VFX Lane & Preview/Commit nguyên tử** — `E3OverlayLanes.kt` dùng `BoxWithConstraints` (tọa độ chuẩn ngay khung hình 1, không nhảy từ `900f`), gắn controls vào Text/Music và thêm `EffectsLaneCanvas` (`timeline_lane_effects`, sắc tím Electric Violet `#7C5CFF`); `MultiTrackTimeline.kt` hiển thị track Hiệu ứng; `DubbingStudioContract`/`ViewModel`/`OverlayMusicHandler`/`LayerEffectsHandler`/`EditHandler` hỗ trợ preview mượt và 1 bước Undo/Redo nguyên tử
+- [x] **Sửa kèm test** — `EditFakeDubbingRepository.restoreEditSnapshot` chuyển tiếp đủ trường (`tracks`, `markers`, `effectClips`, `mainTrackMagnet`, `coverFrameMs`, `subtitleTextStyle`) khớp với `DubbingApi.kt`
+
+## Đợt 4B — Kiến trúc lõi & Trước khi phát hành `[PENDING]`
 - [ ] **P01–P05** — Engine xem trước có đồng hồ timeline riêng, decoder theo lớp, dùng chung compositor & audio mixer với khâu xuất
 - [ ] **M03** — `PIP_VIDEO` và `ADJUSTMENT` trên timeline đa track
-- [ ] **M04** — `smoothSlowMo` (optical flow hoặc ẩn nút cho tới khi có)
-- [ ] **M05** — UI bánh xe màu / tone curve
-- [ ] **M06** — Khai báo năng lực từng engine (Media3 fallback vs native) + cảnh báo trước khi xuất
 - [ ] **M07** — Khi phát hành Play Store: bỏ quyền đọc media rộng, quay về Photo Picker (xem `chuyphathanh.md` §5)
-- [ ] **M08** — Tách nhỏ `DubbingStudioEditHandler.kt` và `MultiTrackTimeline.kt`
+- [ ] **Gap tự do trên Video track chính** — Chưa giả lập vì cần đổi đồng bộ `TimelineMapper`, `EditPlanBuilder` và compositor C++ end-to-end
 
 ---
 
@@ -62,3 +72,11 @@
   - Kiểm tra tĩnh 39 file `.cpp`/`.h` (`core/media/src/main/cpp`), `CMakeLists.txt` (không sót `.cpp` nào), `#include` nội bộ, cặp `{}`/`()` cân bằng (`0/0`), và khớp đầy đủ chữ ký JNI giữa `NativeEditBridge.kt` với `edit_jni.cpp` / `preview_compositor_jni.cpp` / `edit_unavailable.cpp`: **OK**.
   - **Giới hạn môi trường:** Container không có `cmake`/`g++`/emulator nên `host_tests.cpp` (`testWavStreamWriter()`, `testImageSourcePassthroughDisabled()`) và GL static-image upload trong `video_timeline_renderer.cpp` mới được kiểm tra tĩnh, chưa biên dịch/chạy NDK thực tế.
   - Không build APK trong container theo quy tắc.
+- **Đợt 4A (2026-12-21):**
+  - Chạy toàn bộ 11 module Gradle (`:buildSrc:test` 11, `:core:model:test` 5, `:core:common:test` 64, `:core:media:testDebugUnitTest` 43, `:core:speech:testDebugUnitTest` 39, `:core:translate:testDebugUnitTest` 17, `:core:ui:testDebugUnitTest` 3, `:feature:models:impl:testDebugUnitTest` 19, `:feature:dubbing:impl:testDebugUnitTest` 82, `:feature:settings:impl:testDebugUnitTest` 8, `:app:testDebugUnitTest` 2): **293/293 test PASS** (`failures=0`, `errors=0`, `skipped=0`), gồm `Batch4CapabilitiesAndToneCurveTest` và `Batch4ColorGradingAndExportWarningTest`.
+  - Kiểm tra tĩnh Python lexer trên 19 file `.cpp` + toàn bộ header trong `core/media/src/main/cpp` (`CMakeLists.txt`, `#include` nội bộ, `{}`/`()`/`[]` bỏ qua `R"(...)"` & digit separator, và đối xứng JNI `edit_jni.cpp` + `preview_compositor_jni.cpp` vs `edit_unavailable.cpp` `14 == 14`): **`STATIC_CPP_OK`**.
+  - **Giới hạn môi trường:** Container không có `g++`/`cmake`/emulator (`NO_GPP`) nên `host_tests.cpp` (`testToneCurveLut()`) và shader GLES3 mới được kiểm tra tĩnh, chưa biên dịch/chạy NDK thực tế.
+  - Không build APK trong container theo quy tắc.
+- **Đợt 5 (2026-12-21):**
+  - Chạy toàn bộ 11 module Gradle (`:buildSrc:test`, `:core:model:test`, `:core:common:test`, `:core:media:testDebugUnitTest`, `:core:speech:testDebugUnitTest`, `:core:translate:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:models:impl:testDebugUnitTest`, `:feature:dubbing:impl:testDebugUnitTest`, `:feature:settings:impl:testDebugUnitTest`, `:app:testDebugUnitTest`): **300/300 test PASS** (`FAIL=0 ERR=0 SKIP=0`), thêm `Batch5TimelineDirectEditTest` (5 test thuần Kotlin) và `Batch5DirectLaneGesturesTest` (2 test Robolectric/Compose).
+  - Không thay đổi C++ trong Đợt 5; không build APK trong container theo quy tắc.

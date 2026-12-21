@@ -152,4 +152,38 @@ object TimelineMapper {
         if (c.volumeKeyframes.isNotEmpty()) return true
         return false
     }
+
+    const val ABSOLUTE_MIN_PX_PER_SEC = 2f
+    const val DEFAULT_MIN_PX_PER_SEC = 18f
+    const val MAX_PX_PER_SEC = 480f
+
+    /**
+     * Computes dynamic minimum zoom so long videos can zoom out cleanly to fit the viewport,
+     * while short clips still feel responsive.
+     */
+    fun minPxPerSec(durationMs: Long, viewportWidthPx: Float = 900f): Float {
+        if (durationMs <= 0L || viewportWidthPx <= 0f) return DEFAULT_MIN_PX_PER_SEC
+        val fitWholePxPerSec = (viewportWidthPx * 0.85f) / (durationMs / 1000f).coerceAtLeast(1f)
+        return fitWholePxPerSec.coerceIn(ABSOLUTE_MIN_PX_PER_SEC, DEFAULT_MIN_PX_PER_SEC)
+    }
+
+    fun clampZoomPxPerSec(
+        pxPerSec: Float,
+        durationMs: Long,
+        viewportWidthPx: Float = 900f,
+    ): Float = pxPerSec.coerceIn(minPxPerSec(durationMs, viewportWidthPx), MAX_PX_PER_SEC)
+
+    /**
+     * Chooses clean ruler tick spacing across the full CapCut zoom range (2..480 px/sec).
+     */
+    fun rulerStepMs(pxPerSec: Float): Long = when {
+        pxPerSec >= 320f -> 200L
+        pxPerSec >= 180f -> 500L
+        pxPerSec >= 90f -> 1_000L
+        pxPerSec >= 45f -> 2_000L
+        pxPerSec >= 20f -> 5_000L
+        pxPerSec >= 10f -> 10_000L
+        pxPerSec >= 4f -> 30_000L
+        else -> 60_000L
+    }
 }

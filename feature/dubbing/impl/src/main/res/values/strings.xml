@@ -601,6 +601,9 @@
     <string name="dubbing_edit_transition_duration">Thời lượng chuyển cảnh: %.1f s</string>
     <string name="dubbing_timeline_track_text">Chữ</string>
     <string name="dubbing_timeline_track_music">Nhạc</string>
+    <string name="dubbing_timeline_track_effects">Hiệu ứng</string>
+    <string name="dubbing_timeline_trim_left_cd">Kéo mép trái để co giãn</string>
+    <string name="dubbing_timeline_trim_right_cd">Kéo mép phải để co giãn</string>
     <string name="dubbing_sub_burnin_toggle">Đốt phụ đề cứng lên video</string>
     <string name="dubbing_sub_burnin_bilingual">Đốt phụ đề song ngữ (Gốc + Việt)</string>
     <string name="dubbing_export_video_section">Cấu hình xuất video</string>
@@ -694,4 +697,28 @@
     <string name="dubbing_edit_music_split_btn">Tách âm tại con trỏ</string>
     <string name="dubbing_media_picker_title">Chọn Media</string>
     <string name="dubbing_media_picker_subtitle">Video, Ảnh &amp; Album trên thiết bị</string>
+
+    <!-- Batch 4A: M04 / M05 / M06 -->
+    <string name="dubbing_edit_smooth_slowmo_legacy_note">Slow-mo mượt (optical flow) chưa được hỗ trợ ở bản này; clip cũ đang bật cờ này.</string>
+    <string name="dubbing_edit_smooth_slowmo_disable">Tắt cờ</string>
+    <string name="dubbing_grade_tab_basic">Cơ bản</string>
+    <string name="dubbing_grade_tab_wheels">Bánh xe</string>
+    <string name="dubbing_grade_tab_curves">Đường cong</string>
+    <string name="dubbing_grade_wheel_shadows">Vùng tối</string>
+    <string name="dubbing_grade_wheel_midtones">Trung tính</string>
+    <string name="dubbing_grade_wheel_highlights">Vùng sáng</string>
+    <string name="dubbing_grade_wheel_luma">Độ sáng: %1$+.2f</string>
+    <string name="dubbing_grade_wheel_reset">Đặt lại</string>
+    <string name="dubbing_grade_curve_luma">Luma</string>
+    <string name="dubbing_grade_curve_red">Đỏ</string>
+    <string name="dubbing_grade_curve_green">Xanh lá</string>
+    <string name="dubbing_grade_curve_blue">Xanh dương</string>
+    <string name="dubbing_grade_curve_hint">Chạm để thêm điểm (tối đa 7), kéo để chỉnh.</string>
+    <string name="dubbing_grade_curve_reset_channel">Đặt lại kênh</string>
+    <string name="dubbing_grade_curve_reset_all">Đặt lại tất cả</string>
+    <string name="dubbing_export_warn_title">Một số tính năng sẽ bị giới hạn khi xuất</string>
+    <string name="dubbing_export_warn_engine_native">Bộ xuất hiện tại: Native GLES</string>
+    <string name="dubbing_export_warn_engine_media3">Bộ xuất hiện tại: Media3 dự phòng</string>
+    <string name="dubbing_export_warn_continue">Vẫn xuất video</string>
+    <string name="dubbing_export_warn_cancel">Quay lại chỉnh</string>
 </resources>

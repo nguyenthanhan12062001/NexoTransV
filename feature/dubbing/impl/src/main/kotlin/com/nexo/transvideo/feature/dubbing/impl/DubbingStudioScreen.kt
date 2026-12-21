@@ -470,14 +470,16 @@ fun DubbingStudioScreen(
                                             onPreviewTrimEnd = { _, _ -> },
                                             onCommitTrim = {},
                                             onAddClipClick = {},
-                                            overlays = project.overlays,
+                                            overlays = state.displayOverlays,
                                             selectedOverlayId = state.selectedOverlayId,
-                                            musicTracks = project.musicTracks,
+                                            musicTracks = state.displayMusicTracks,
                                             selectedMusicTrackId = state.selectedMusicTrackId,
                                             onSelectOverlay = { viewModel.onEvent(DubbingStudioUiEvent.SelectOverlay(it)) },
                                             onSelectMusicTrack = { viewModel.onEvent(DubbingStudioUiEvent.SelectMusicTrack(it)) },
                                             markers = project.markers,
                                             mainTrackMagnet = project.mainTrackMagnet,
+                                            effectClips = state.displayEffectClips,
+                                            selectedEffectId = state.selectedEffectId,
                                         )
                                     }
                                 }

@@ -20,6 +20,7 @@ import com.nexo.transvideo.core.model.MaskShape
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.core.media.edit.Media3EffectFactory.toModelFloatKeyframes
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.cos
 import kotlin.math.sin
@@ -49,6 +50,10 @@ data class StudioGlFrameState(
     val temperature: Float = 0f,
     val tint: Float = 0f,
     val fade: Float = 0f,
+    val wheelShadow: FloatArray = FloatArray(4),
+    val wheelMid: FloatArray = FloatArray(4),
+    val wheelHigh: FloatArray = FloatArray(4),
+    val curveLutRgba: ByteArray? = null,
     val maskShape: Int = 0, // 0=NONE, 1=LINEAR, 2=MIRROR, 3=CIRCLE, 4=RECT, 5=ROUNDED
     val maskCenterX: Float = 0.5f,
     val maskCenterY: Float = 0.5f,
@@ -92,6 +97,11 @@ data class StudioGlFrameState(
             temperature == other.temperature &&
             tint == other.tint &&
             fade == other.fade &&
+            wheelShadow.contentEquals(other.wheelShadow) &&
+            wheelMid.contentEquals(other.wheelMid) &&
+            wheelHigh.contentEquals(other.wheelHigh) &&
+            ((curveLutRgba == null && other.curveLutRgba == null) ||
+                (curveLutRgba != null && other.curveLutRgba != null && curveLutRgba.contentEquals(other.curveLutRgba))) &&
             maskShape == other.maskShape &&
             maskCenterX == other.maskCenterX &&
             maskCenterY == other.maskCenterY &&
@@ -118,6 +128,10 @@ data class StudioGlFrameState(
         result = 31 * result + posX.hashCode()
         result = 31 * result + posY.hashCode()
         result = 31 * result + scale.hashCode()
+        result = 31 * result + wheelShadow.contentHashCode()
+        result = 31 * result + wheelMid.contentHashCode()
+        result = 31 * result + wheelHigh.contentHashCode()
+        result = 31 * result + (curveLutRgba?.contentHashCode() ?: 0)
         result = 31 * result + effectIds.contentHashCode()
         result = 31 * result + effectIntensities.contentHashCode()
         result = 31 * result + effectTimeSec.hashCode()
@@ -251,6 +265,17 @@ data class StudioGlFrameState(
                     sharpen = it.sharpen,
                     vignette = it.vignette,
                     grain = it.grain,
+                    wheels = EditPlanColorWheels(
+                        shadows = EditPlanColorWheel(it.wheels.shadows.r, it.wheels.shadows.g, it.wheels.shadows.b, it.wheels.shadows.luminance),
+                        midtones = EditPlanColorWheel(it.wheels.midtones.r, it.wheels.midtones.g, it.wheels.midtones.b, it.wheels.midtones.luminance),
+                        highlights = EditPlanColorWheel(it.wheels.highlights.r, it.wheels.highlights.g, it.wheels.highlights.b, it.wheels.highlights.luminance),
+                    ),
+                    curves = EditPlanToneCurves(
+                        lumaPoints = it.curves.lumaPoints,
+                        redPoints = it.curves.redPoints,
+                        greenPoints = it.curves.greenPoints,
+                        bluePoints = it.curves.bluePoints,
+                    ),
                 )
             }
             val colorMat = Media3EffectFactory.buildColorMatrixForFilterAndAdjustments(planFilter, planAdj)
@@ -258,6 +283,9 @@ data class StudioGlFrameState(
             val chroma = clip.chromaKey?.takeIf { it.enabled }
             val keyArgb = chroma?.keyColorArgb ?: 0xFF00FF00.toInt()
             val crop = clip.crop?.takeIf { it.isValid() }
+            val curveLut = planAdj?.curves?.takeUnless { ToneCurveLut.isIdentity(it) }?.let {
+                ToneCurveLut.buildRgbaBytes(it)
+            }
 
             return StudioGlFrameState(
                 cropLeft = crop?.left ?: 0f,
@@ -279,6 +307,10 @@ data class StudioGlFrameState(
                 temperature = adj?.temperature ?: 0f,
                 tint = adj?.tint ?: 0f,
                 fade = adj?.fade ?: 0f,
+                wheelShadow = planAdj?.wheels?.shadows?.let { floatArrayOf(it.r, it.g, it.b, it.luminance) } ?: FloatArray(4),
+                wheelMid = planAdj?.wheels?.midtones?.let { floatArrayOf(it.r, it.g, it.b, it.luminance) } ?: FloatArray(4),
+                wheelHigh = planAdj?.wheels?.highlights?.let { floatArrayOf(it.r, it.g, it.b, it.luminance) } ?: FloatArray(4),
+                curveLutRgba = curveLut,
                 maskShape = if (mask != null) maskShapeToIndex(mask.shape) else 0,
                 maskCenterX = mask?.centerX ?: 0.5f,
                 maskCenterY = mask?.centerY ?: 0.5f,
@@ -370,6 +402,9 @@ data class StudioGlFrameState(
             val chroma = activeClip.chromaKey?.takeIf { it.enabled }
             val keyArgb = (chroma?.keyColorArgb ?: 0xFF00FF00L).toInt()
             val colorMat = Media3EffectFactory.buildColorMatrixForFilterAndAdjustments(activeClip.filter, adj)
+            val curveLut = adj?.curves?.takeUnless { ToneCurveLut.isIdentity(it) }?.let {
+                ToneCurveLut.buildRgbaBytes(it)
+            }
 
             return StudioGlFrameState(
                 cropLeft = activeClip.crop?.left ?: 0f,
@@ -391,6 +426,10 @@ data class StudioGlFrameState(
                 temperature = adj?.temperature ?: 0f,
                 tint = adj?.tint ?: 0f,
                 fade = adj?.fade ?: 0f,
+                wheelShadow = adj?.wheels?.shadows?.let { floatArrayOf(it.r, it.g, it.b, it.luminance) } ?: FloatArray(4),
+                wheelMid = adj?.wheels?.midtones?.let { floatArrayOf(it.r, it.g, it.b, it.luminance) } ?: FloatArray(4),
+                wheelHigh = adj?.wheels?.highlights?.let { floatArrayOf(it.r, it.g, it.b, it.luminance) } ?: FloatArray(4),
+                curveLutRgba = curveLut,
                 maskShape = if (mask != null) maskShapeNameToIndex(mask.shape) else 0,
                 maskCenterX = mask?.centerX ?: 0.5f,
                 maskCenterY = mask?.centerY ?: 0.5f,
@@ -451,6 +490,8 @@ private class StudioVfxShaderProgram(
 ) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
 
     private var glProgram: GlProgram? = null
+    private var curveTexId: Int = 0
+    private var lastCurveLut: ByteArray? = null
     private var outputWidth = 1
     private var outputHeight = 1
     private val identityMat = floatArrayOf(
@@ -477,6 +518,22 @@ private class StudioVfxShaderProgram(
             } catch (e: GlUtil.GlException) {
                 throw VideoFrameProcessingException(e)
             }
+        }
+        if (curveTexId == 0) {
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            curveTexId = ids[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, curveTexId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            val idBytes = ToneCurveLut.buildRgbaBytes(EditPlanToneCurves())
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, ToneCurveLut.LUT_WIDTH, 1, 0,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(idBytes),
+            )
+            lastCurveLut = null
         }
         return Size(outputWidth, outputHeight)
     }
@@ -505,6 +562,25 @@ private class StudioVfxShaderProgram(
             program.setFloatUniform("uTemperature", st.temperature.coerceIn(-1f, 1f))
             program.setFloatUniform("uTint", st.tint.coerceIn(-1f, 1f))
             program.setFloatUniform("uFade", st.fade.coerceIn(0f, 1f))
+            program.setFloatsUniform("uWheelShadow", st.wheelShadow)
+            program.setFloatsUniform("uWheelMid", st.wheelMid)
+            program.setFloatsUniform("uWheelHigh", st.wheelHigh)
+
+            val curveBytes = st.curveLutRgba
+            if (curveBytes != null && curveBytes.size == ToneCurveLut.RGBA_BYTES && curveTexId != 0) {
+                if (lastCurveLut == null || !curveBytes.contentEquals(lastCurveLut)) {
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, curveTexId)
+                    GLES20.glTexSubImage2D(
+                        GLES20.GL_TEXTURE_2D, 0, 0, 0, ToneCurveLut.LUT_WIDTH, 1,
+                        GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(curveBytes),
+                    )
+                    lastCurveLut = curveBytes.copyOf()
+                }
+                program.setIntUniform("uHasCurveLut", 1)
+            } else {
+                program.setIntUniform("uHasCurveLut", 0)
+            }
+            program.setSamplerTexIdUniform("uCurveLutTex", curveTexId, 1)
 
             program.setIntUniform("uMaskShape", st.maskShape)
             program.setFloatsUniform("uMaskCenter", floatArrayOf(st.maskCenterX, st.maskCenterY))
@@ -533,6 +609,11 @@ private class StudioVfxShaderProgram(
     override fun release() {
         super.release()
         try {
+            if (curveTexId != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(curveTexId), 0)
+                curveTexId = 0
+                lastCurveLut = null
+            }
             glProgram?.delete()
         } catch (e: GlUtil.GlException) {
             throw VideoFrameProcessingException(e)
@@ -569,6 +650,11 @@ private class StudioVfxShaderProgram(
             uniform float uTemperature;
             uniform float uTint;
             uniform float uFade;
+            uniform vec4 uWheelShadow;
+            uniform vec4 uWheelMid;
+            uniform vec4 uWheelHigh;
+            uniform sampler2D uCurveLutTex;
+            uniform int uHasCurveLut;
             uniform int uMaskShape;
             uniform vec2 uMaskCenter;
             uniform vec2 uMaskSize;
@@ -815,6 +901,23 @@ private class StudioVfxShaderProgram(
                 }
                 if (uFade > 0.005) {
                     col = mix(col, vec3(0.08), uFade * 0.6);
+                }
+                // 3-way Color Wheels (matching C++ frame_compositor.cpp)
+                float wLuma = dot(col, vec3(0.299, 0.587, 0.114));
+                float wHighMask = smoothstep(0.45, 0.95, wLuma);
+                float wShadMask = 1.0 - smoothstep(0.05, 0.55, wLuma);
+                float wMidMask = clamp(1.0 - wHighMask - wShadMask, 0.0, 1.0);
+                col += (uWheelShadow.rgb + vec3(uWheelShadow.a)) * wShadMask * 0.25;
+                col += (uWheelMid.rgb + vec3(uWheelMid.a)) * wMidMask * 0.25;
+                col += (uWheelHigh.rgb + vec3(uWheelHigh.a)) * wHighMask * 0.25;
+                // Tone Curves 256x1 RGBA LUT (matching C++ frame_compositor.cpp)
+                if (uHasCurveLut == 1) {
+                    vec3 cl = clamp(col, 0.0, 1.0);
+                    col = vec3(
+                        texture2D(uCurveLutTex, vec2(cl.r, 0.5)).r,
+                        texture2D(uCurveLutTex, vec2(cl.g, 0.5)).g,
+                        texture2D(uCurveLutTex, vec2(cl.b, 0.5)).b
+                    );
                 }
                 if (uSharpen > 0.01) {
                     vec2 d = uTexelStep;

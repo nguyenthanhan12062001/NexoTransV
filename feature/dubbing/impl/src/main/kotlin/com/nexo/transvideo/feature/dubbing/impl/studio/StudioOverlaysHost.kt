@@ -17,18 +17,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Column
+import com.nexo.transvideo.core.media.edit.EditEngineKind
+import com.nexo.transvideo.core.media.edit.ExportCapabilityReport
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.ui.components.NexoPrimaryFillButton
 import com.nexo.transvideo.core.ui.components.NexoTonalButton
@@ -279,6 +287,81 @@ internal fun BoxScope.StudioFloatingOverlaysAndDialogs(
             },
         )
     }
+
+    state.pendingExportWarning?.let { report ->
+        ExportCapabilityWarningDialog(
+            report = report,
+            onConfirm = { onEvent(DubbingStudioUiEvent.ConfirmExportWithWarnings) },
+            onDismiss = { onEvent(DubbingStudioUiEvent.DismissExportWarning) },
+        )
+    }
+}
+
+@Composable
+private fun ExportCapabilityWarningDialog(
+    report: ExportCapabilityReport,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val engineLabel = if (report.engine == EditEngineKind.NATIVE) {
+        stringResource(R.string.dubbing_export_warn_engine_native)
+    } else {
+        stringResource(R.string.dubbing_export_warn_engine_media3)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("export_warning_dialog"),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.WarningAmber,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.dubbing_export_warn_title),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = engineLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                report.warnings.forEach { warn ->
+                    Text(
+                        text = "• ${warn.detail}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            NexoPrimaryFillButton(
+                onClick = onConfirm,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("export_warning_continue"),
+            ) {
+                Text(stringResource(R.string.dubbing_export_warn_continue))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("export_warning_cancel"),
+            ) {
+                Text(stringResource(R.string.dubbing_export_warn_cancel))
+            }
+        },
+    )
 }
 
 @Composable

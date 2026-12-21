@@ -134,6 +134,11 @@ class DubbingStudioViewModel(
             isDetectingBeats = local.isDetectingBeats,
             selectedClipIds = validClipMultiSelection,
             isClipMultiSelectMode = local.isClipMultiSelectActive || validClipMultiSelection.isNotEmpty(),
+            pendingExportWarning = local.pendingExportWarning,
+            selectedEffectId = local.selectedEffectId,
+            pendingOverlays = local.pendingOverlays,
+            pendingMusicTracks = local.pendingMusicTracks,
+            pendingEffectClips = local.pendingEffectClips,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -231,8 +236,19 @@ class DubbingStudioViewModel(
             DubbingStudioUiEvent.ToggleLiveDubOverlay -> localState.update {
                 it.copy(liveDubOverlayEnabled = !it.liveDubOverlayEnabled)
             }
-            is DubbingStudioUiEvent.ChangeZoom -> localState.update {
-                it.copy(pxPerSec = (it.pxPerSec * event.factor).coerceIn(18f, 180f))
+            is DubbingStudioUiEvent.ChangeZoom -> {
+                val proj = uiState.value.project
+                val totalDur = proj?.let {
+                    com.nexo.transvideo.core.common.TimelineMapper.totalDurationMs(it.videoClips, it.durationMs)
+                } ?: 0L
+                localState.update {
+                    it.copy(
+                        pxPerSec = com.nexo.transvideo.core.common.TimelineMapper.clampZoomPxPerSec(
+                            it.pxPerSec * event.factor,
+                            durationMs = totalDur,
+                        ),
+                    )
+                }
             }
             DubbingStudioUiEvent.ToggleProgressMinimized -> localState.update {
                 it.copy(isProgressMinimized = !it.isProgressMinimized)

@@ -134,4 +134,60 @@ bool loadCubeLutFile(const std::string& path, Lut3DAtlas& out, std::string& erro
     return parseCubeLutString(buffer.str(), out, errorOut);
 }
 
+bool isToneCurveChannelIdentity(const std::vector<float>& flatPoints) {
+    if (flatPoints.size() < 4 || (flatPoints.size() % 2u) != 0u) return true;
+    for (size_t i = 0; i + 1 < flatPoints.size(); i += 2) {
+        if (std::fabs(flatPoints[i] - flatPoints[i + 1]) > 1e-3f) return false;
+    }
+    return true;
+}
+
+float evalToneCurveChannel(const std::vector<float>& flatPoints, float x) {
+    const float cx = std::max(0.0f, std::min(1.0f, x));
+    const size_t count = flatPoints.size() / 2u;
+    if (count < 2u) return cx;
+    std::vector<std::pair<float, float>> pts;
+    pts.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const float px = std::max(0.0f, std::min(1.0f, flatPoints[i * 2u]));
+        const float py = std::max(0.0f, std::min(1.0f, flatPoints[i * 2u + 1u]));
+        pts.emplace_back(px, py);
+    }
+    std::sort(pts.begin(), pts.end(), [](const auto& a, const auto& b) {
+        return a.first < b.first;
+    });
+    if (cx <= pts.front().first) return pts.front().second;
+    if (cx >= pts.back().first) return pts.back().second;
+    for (size_t i = 0; i + 1u < pts.size(); ++i) {
+        if (cx <= pts[i + 1u].first) {
+            const float span = pts[i + 1u].first - pts[i].first;
+            if (span <= 1e-6f) return pts[i + 1u].second;
+            const float t = std::max(0.0f, std::min(1.0f, (cx - pts[i].first) / span));
+            return std::max(0.0f, std::min(1.0f, pts[i].second + (pts[i + 1u].second - pts[i].second) * t));
+        }
+    }
+    return pts.back().second;
+}
+
+void buildToneCurveRgba(
+    const std::vector<float>& lumaPoints,
+    const std::vector<float>& redPoints,
+    const std::vector<float>& greenPoints,
+    const std::vector<float>& bluePoints,
+    std::vector<uint8_t>& outRgba1024) {
+    outRgba1024.resize(256u * 4u);
+    for (int i = 0; i < 256; ++i) {
+        const float x = static_cast<float>(i) / 255.0f;
+        const float lumaY = evalToneCurveChannel(lumaPoints, x);
+        const float r = evalToneCurveChannel(redPoints, lumaY);
+        const float g = evalToneCurveChannel(greenPoints, lumaY);
+        const float b = evalToneCurveChannel(bluePoints, lumaY);
+        const size_t base = static_cast<size_t>(i) * 4u;
+        outRgba1024[base + 0u] = floatToByte(r);
+        outRgba1024[base + 1u] = floatToByte(g);
+        outRgba1024[base + 2u] = floatToByte(b);
+        outRgba1024[base + 3u] = 255u;
+    }
+}
+
 }  // namespace nexo::edit

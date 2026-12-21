@@ -118,7 +118,14 @@ object Media3EffectFactory {
                     it.keyframesOpacity.isNotEmpty() ||
                     (it.adjustments?.let { adj ->
                         adj.vignette > 0.005f || adj.grain > 0.005f || adj.sharpen > 0.01f ||
-                            abs(adj.temperature) > 0.005f || abs(adj.tint) > 0.005f || adj.fade > 0.005f
+                            abs(adj.temperature) > 0.005f || abs(adj.tint) > 0.005f || adj.fade > 0.005f ||
+                            abs(adj.wheels.shadows.r) > 1e-4f || abs(adj.wheels.shadows.g) > 1e-4f ||
+                            abs(adj.wheels.shadows.b) > 1e-4f || abs(adj.wheels.shadows.luminance) > 1e-4f ||
+                            abs(adj.wheels.midtones.r) > 1e-4f || abs(adj.wheels.midtones.g) > 1e-4f ||
+                            abs(adj.wheels.midtones.b) > 1e-4f || abs(adj.wheels.midtones.luminance) > 1e-4f ||
+                            abs(adj.wheels.highlights.r) > 1e-4f || abs(adj.wheels.highlights.g) > 1e-4f ||
+                            abs(adj.wheels.highlights.b) > 1e-4f || abs(adj.wheels.highlights.luminance) > 1e-4f ||
+                            !ToneCurveLut.isIdentity(adj.curves)
                     } == true)
             }
 
@@ -364,6 +371,17 @@ object Media3EffectFactory {
         sharpen = sharpen,
         vignette = vignette,
         grain = grain,
+        wheels = EditPlanColorWheels(
+            shadows = EditPlanColorWheel(wheels.shadows.r, wheels.shadows.g, wheels.shadows.b, wheels.shadows.luminance),
+            midtones = EditPlanColorWheel(wheels.midtones.r, wheels.midtones.g, wheels.midtones.b, wheels.midtones.luminance),
+            highlights = EditPlanColorWheel(wheels.highlights.r, wheels.highlights.g, wheels.highlights.b, wheels.highlights.luminance),
+        ),
+        curves = EditPlanToneCurves(
+            lumaPoints = curves.lumaPoints,
+            redPoints = curves.redPoints,
+            greenPoints = curves.greenPoints,
+            bluePoints = curves.bluePoints,
+        ),
     )
 
     private class StaticRgbMatrix(private val matrix: FloatArray) : RgbMatrix {

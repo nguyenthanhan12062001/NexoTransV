@@ -54,6 +54,8 @@ uniform float uGrain;
 uniform vec4 uWheelShadow; // rgb + luma
 uniform vec4 uWheelMid;
 uniform vec4 uWheelHigh;
+uniform sampler2D uCurveLutTex;
+uniform int uHasCurveLut;
 uniform int uLutSize;
 uniform float uLutIntensity;
 uniform int uFilterPreset;
@@ -379,6 +381,15 @@ void main() {
     c += (uWheelShadow.rgb + vec3(uWheelShadow.a)) * shadMask * 0.25;
     c += (uWheelMid.rgb + vec3(uWheelMid.a)) * midMask * 0.25;
     c += (uWheelHigh.rgb + vec3(uWheelHigh.a)) * highMask * 0.25;
+
+    // Tone Curves 256x1 RGBA8 LUT (matching Kotlin DynamicStudioGlEffect)
+    if (uHasCurveLut == 1) {
+        vec3 cl = clamp(c, 0.0, 1.0);
+        c = vec3(
+            texture(uCurveLutTex, vec2(cl.r, 0.5)).r,
+            texture(uCurveLutTex, vec2(cl.g, 0.5)).g,
+            texture(uCurveLutTex, vec2(cl.b, 0.5)).b);
+    }
 
     // Vibrance & Saturation
     float maxC = max(c.r, max(c.g, c.b));
@@ -1178,6 +1189,48 @@ void FrameCompositor::drawQuadOes(
     glUniform1i(glGetUniformLocation(oesProgram_, "uLutSize"), lutTex ? loadedLutSize : 0);
     glUniform1f(glGetUniformLocation(oesProgram_, "uLutIntensity"), lutTex ? static_cast<float>(adj.lutIntensity) : 0.0f);
 
+    auto toFloatVec = [](const std::vector<double>& src) {
+        std::vector<float> dst;
+        dst.reserve(src.size());
+        for (double v : src) dst.push_back(static_cast<float>(v));
+        return dst;
+    };
+    const std::vector<float> lumaPts = toFloatVec(adj.curves.lumaPoints);
+    const std::vector<float> redPts = toFloatVec(adj.curves.redPoints);
+    const std::vector<float> greenPts = toFloatVec(adj.curves.greenPoints);
+    const std::vector<float> bluePts = toFloatVec(adj.curves.bluePoints);
+    const bool hasCustomCurve =
+        !isToneCurveChannelIdentity(lumaPts) ||
+        !isToneCurveChannelIdentity(redPts) ||
+        !isToneCurveChannelIdentity(greenPts) ||
+        !isToneCurveChannelIdentity(bluePts);
+    glActiveTexture(GL_TEXTURE2);
+    if (hasCustomCurve) {
+        std::vector<uint8_t> curveRgba;
+        buildToneCurveRgba(lumaPts, redPts, greenPts, bluePts, curveRgba);
+        if (!curveLutTex_) {
+            glGenTextures(1, &curveLutTex_);
+            glBindTexture(GL_TEXTURE_2D, curveLutTex_);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, curveRgba.data());
+            lastCurveRgba_ = std::move(curveRgba);
+        } else {
+            glBindTexture(GL_TEXTURE_2D, curveLutTex_);
+            if (curveRgba != lastCurveRgba_) {
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, curveRgba.data());
+                lastCurveRgba_ = std::move(curveRgba);
+            }
+        }
+        glUniform1i(glGetUniformLocation(oesProgram_, "uHasCurveLut"), 1);
+    } else {
+        glBindTexture(GL_TEXTURE_2D, curveLutTex_);
+        glUniform1i(glGetUniformLocation(oesProgram_, "uHasCurveLut"), 0);
+    }
+    glUniform1i(glGetUniformLocation(oesProgram_, "uCurveLutTex"), 2);
+
     glUniform1i(glGetUniformLocation(oesProgram_, "uFilterPreset"), presetToIndex(params.filter.preset));
     glUniform1f(glGetUniformLocation(oesProgram_, "uFilterIntensity"), static_cast<float>(params.filter.intensity));
     glUniform1f(glGetUniformLocation(oesProgram_, "uAlpha"), alpha * std::clamp(params.opacity, 0.0f, 1.0f));
@@ -1500,6 +1553,11 @@ void FrameCompositor::clearOverlayCache() {
         if (id) glDeleteTextures(1, &id);
     }
     lutCache_.clear();
+    if (curveLutTex_) {
+        glDeleteTextures(1, &curveLutTex_);
+        curveLutTex_ = 0;
+    }
+    lastCurveRgba_.clear();
 }
 
 void FrameCompositor::release() {

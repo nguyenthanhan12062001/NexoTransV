@@ -574,6 +574,48 @@ object EditOps {
         overlayId: String,
     ): List<OverlayItem> = overlays.filterNot { it.id == overlayId }
 
+    fun moveOverlay(
+        overlays: List<OverlayItem>,
+        overlayId: String,
+        newStartMs: Long,
+        maxTimelineMs: Long = Long.MAX_VALUE,
+    ): List<OverlayItem> = overlays.map { item ->
+        if (item.id != overlayId) return@map item
+        val dur = (item.endMs - item.startMs).coerceAtLeast(100L)
+        val upperStart = if (maxTimelineMs < Long.MAX_VALUE) (maxTimelineMs - dur).coerceAtLeast(0L) else Long.MAX_VALUE
+        val safeStart = newStartMs.coerceIn(0L, upperStart)
+        item.copy(startMs = safeStart, endMs = safeStart + dur, anchor = null)
+    }.sortedBy { it.startMs }
+
+    fun trimOverlay(
+        overlays: List<OverlayItem>,
+        overlayId: String,
+        newStartMs: Long,
+        newEndMs: Long,
+        maxTimelineMs: Long = Long.MAX_VALUE,
+        minDurationMs: Long = 200L,
+    ): List<OverlayItem> = overlays.map { item ->
+        if (item.id != overlayId) return@map item
+        val upperBound = if (maxTimelineMs < Long.MAX_VALUE) maxTimelineMs.coerceAtLeast(minDurationMs) else Long.MAX_VALUE
+        val safeStart = newStartMs.coerceIn(0L, (newEndMs - minDurationMs).coerceAtLeast(0L)).coerceAtMost(
+            (upperBound - minDurationMs).coerceAtLeast(0L)
+        )
+        val safeEnd = newEndMs.coerceIn((safeStart + minDurationMs).coerceAtMost(upperBound), upperBound)
+        if (safeStart == item.startMs && safeEnd == item.endMs) return@map item
+        val deltaStart = safeStart - item.startMs
+        val newDur = (safeEnd - safeStart).coerceAtLeast(minDurationMs)
+        item.copy(
+            startMs = safeStart,
+            endMs = safeEnd,
+            anchor = null,
+            keyframesX = shiftOrSliceKeyframes(item.keyframesX, deltaStart, newDur, item.x),
+            keyframesY = shiftOrSliceKeyframes(item.keyframesY, deltaStart, newDur, item.y),
+            keyframesScale = shiftOrSliceKeyframes(item.keyframesScale, deltaStart, newDur, item.scale),
+            keyframesRotation = shiftOrSliceKeyframes(item.keyframesRotation, deltaStart, newDur, item.rotationDegrees),
+            keyframesOpacity = shiftOrSliceKeyframes(item.keyframesOpacity, deltaStart, newDur, item.opacity),
+        )
+    }.sortedBy { it.startMs }
+
     fun setSpeedCurve(
         clips: List<VideoClip>,
         segments: List<DubSegment>,
@@ -747,6 +789,43 @@ object EditOps {
         effects: List<EffectInstance>,
         effectId: String,
     ): List<EffectInstance> = effects.filterNot { it.id == effectId }
+
+    fun moveEffectClip(
+        effects: List<EffectInstance>,
+        effectId: String,
+        newStartMs: Long,
+        maxTimelineMs: Long = Long.MAX_VALUE,
+    ): List<EffectInstance> = effects.map { eff ->
+        if (eff.id != effectId) return@map eff
+        val dur = (eff.endMs - eff.startMs).coerceAtLeast(100L)
+        val upperStart = if (maxTimelineMs < Long.MAX_VALUE) (maxTimelineMs - dur).coerceAtLeast(0L) else Long.MAX_VALUE
+        val safeStart = newStartMs.coerceIn(0L, upperStart)
+        eff.copy(startMs = safeStart, endMs = safeStart + dur)
+    }.sortedBy { it.startMs }
+
+    fun trimEffectClip(
+        effects: List<EffectInstance>,
+        effectId: String,
+        newStartMs: Long,
+        newEndMs: Long,
+        maxTimelineMs: Long = Long.MAX_VALUE,
+        minDurationMs: Long = 200L,
+    ): List<EffectInstance> = effects.map { eff ->
+        if (eff.id != effectId) return@map eff
+        val upperBound = if (maxTimelineMs < Long.MAX_VALUE) maxTimelineMs.coerceAtLeast(minDurationMs) else Long.MAX_VALUE
+        val safeStart = newStartMs.coerceIn(0L, (newEndMs - minDurationMs).coerceAtLeast(0L)).coerceAtMost(
+            (upperBound - minDurationMs).coerceAtLeast(0L)
+        )
+        val safeEnd = newEndMs.coerceIn((safeStart + minDurationMs).coerceAtMost(upperBound), upperBound)
+        if (safeStart == eff.startMs && safeEnd == eff.endMs) return@map eff
+        val deltaStart = safeStart - eff.startMs
+        val newDur = (safeEnd - safeStart).coerceAtLeast(minDurationMs)
+        eff.copy(
+            startMs = safeStart,
+            endMs = safeEnd,
+            intensityKeyframes = shiftOrSliceKeyframes(eff.intensityKeyframes, deltaStart, newDur, eff.intensity),
+        )
+    }.sortedBy { it.startMs }
 
     fun splitAllOverlays(
         overlays: List<OverlayItem>,
@@ -1001,6 +1080,36 @@ object EditOps {
         if (tr.id == trackId) tr.copy(startMs = newStartMs.coerceAtLeast(0L), anchor = null) else tr
     }.sortedBy { it.startMs }
 
+    fun trimAudioTrackStart(
+        tracks: List<AudioOverlayTrack>,
+        trackId: String,
+        newStartMs: Long,
+        minDurationMs: Long = 100L,
+    ): List<AudioOverlayTrack> = tracks.map { tr ->
+        if (tr.id != trackId) return@map tr
+        val currentEnd = tr.startMs + tr.durationMs.coerceAtLeast(minDurationMs)
+        val minStartBySource = if (tr.sourceDurationMs > 0L) {
+            (tr.startMs - tr.trimOffsetMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val maxStart = (currentEnd - minDurationMs).coerceAtLeast(minStartBySource)
+        val safeStart = newStartMs.coerceIn(minStartBySource, maxStart)
+        val delta = safeStart - tr.startMs
+        if (delta == 0L) return@map tr
+        val nextTrimOffset = (tr.trimOffsetMs + delta).coerceAtLeast(0L)
+        val nextDur = (currentEnd - safeStart).coerceAtLeast(minDurationMs)
+        tr.copy(
+            startMs = safeStart,
+            durationMs = nextDur,
+            trimOffsetMs = nextTrimOffset,
+            fadeInMs = tr.fadeInMs.coerceIn(0L, nextDur),
+            fadeOutMs = tr.fadeOutMs.coerceIn(0L, nextDur),
+            anchor = null,
+            keyframesVolume = shiftOrSliceKeyframes(tr.keyframesVolume, delta, nextDur, tr.volume),
+        )
+    }.sortedBy { it.startMs }
+
     fun trimAudioTrackEnd(
         tracks: List<AudioOverlayTrack>,
         trackId: String,
@@ -1013,7 +1122,13 @@ object EditOps {
             } else {
                 Long.MAX_VALUE
             }
-            tr.copy(durationMs = newDurationMs.coerceIn(minDurationMs, maxDur))
+            val safeDur = newDurationMs.coerceIn(minDurationMs, maxDur)
+            tr.copy(
+                durationMs = safeDur,
+                fadeInMs = tr.fadeInMs.coerceIn(0L, safeDur),
+                fadeOutMs = tr.fadeOutMs.coerceIn(0L, safeDur),
+                keyframesVolume = sliceKeyframes(tr.keyframesVolume, 0L, safeDur, tr.volume),
+            )
         } else {
             tr
         }
@@ -1049,6 +1164,23 @@ object EditOps {
         if (updated == old) return EditResult(clips, segments, importedSegments)
         val newClips = clips.toMutableList().apply { set(idx, updated) }
         return finish(clips, newClips, segments, importedSegments)
+    }
+
+    private fun shiftOrSliceKeyframes(
+        kfs: List<FloatKeyframe>,
+        deltaStartMs: Long,
+        newDurationMs: Long,
+        base: Float,
+    ): List<FloatKeyframe> {
+        if (kfs.isEmpty()) return emptyList()
+        return if (deltaStartMs >= 0L) {
+            sliceKeyframes(kfs, deltaStartMs, deltaStartMs + newDurationMs.coerceAtLeast(0L), base)
+        } else {
+            val shiftRight = -deltaStartMs
+            kfs.sortedBy { it.tMs }
+                .map { it.copy(tMs = it.tMs + shiftRight) }
+                .filter { it.tMs in 0L..newDurationMs.coerceAtLeast(0L) }
+        }
     }
 
     private fun finish(

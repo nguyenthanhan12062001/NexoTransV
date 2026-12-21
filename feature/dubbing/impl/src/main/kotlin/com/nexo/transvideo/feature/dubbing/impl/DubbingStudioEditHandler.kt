@@ -1,10 +1,13 @@
 package com.nexo.transvideo.feature.dubbing.impl
 
+import android.os.Build
 import com.nexo.transvideo.core.common.EditOps
 import com.nexo.transvideo.core.common.EditResult
 import com.nexo.transvideo.core.common.RemapSegments
 import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.common.TimelineSyncOps
+import com.nexo.transvideo.core.media.edit.EditEngineCapabilities
+import com.nexo.transvideo.core.media.edit.NativeEditBridge
 import com.nexo.transvideo.core.model.AudioOverlayTrack
 import com.nexo.transvideo.core.model.BlendModeKind
 import com.nexo.transvideo.core.model.CanvasSpec
@@ -14,25 +17,21 @@ import com.nexo.transvideo.core.model.ClipTransition
 import com.nexo.transvideo.core.model.ColorAdjustments
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingProject
-import com.nexo.transvideo.core.model.EasingKind
-import com.nexo.transvideo.core.model.EasingSpec
-import com.nexo.transvideo.core.model.EffectInstance
-import com.nexo.transvideo.core.model.ExportPlatformPreset
-import com.nexo.transvideo.core.model.FloatKeyframe
 import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.MediaSource
 import com.nexo.transvideo.core.model.NormalizedRect
 import com.nexo.transvideo.core.model.OverlayItem
-import com.nexo.transvideo.core.model.OverlayKind
 import com.nexo.transvideo.core.model.SpeedCurve
 import com.nexo.transvideo.core.model.TextStyleSpec
 import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.Track
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.core.model.VideoExportConfig
+import com.nexo.transvideo.core.model.EffectInstance
 import com.nexo.transvideo.feature.dubbing.api.DubbingRepository
 import com.nexo.transvideo.feature.dubbing.api.ProjectEditSnapshot
+import com.nexo.transvideo.feature.dubbing.impl.repository.EditPlanBuilder
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -108,6 +107,24 @@ internal class DubbingStudioEditHandler(
         },
     )
 
+    private val overlayMusicHandler = DubbingStudioOverlayMusicHandler(
+        projectId = projectId,
+        dubbingRepository = dubbingRepository,
+        localState = localState,
+        undoStack = undoStack,
+        editQueue = editQueue,
+        latestProject = ::latestProject,
+        currentSnapshot = ::currentSnapshot,
+        sendEffect = sendEffect,
+        enqueueEditMutation = ::enqueueEditMutation,
+    )
+
+    private val layerEffectsHandler = DubbingStudioLayerEffectsHandler(
+        localState = localState,
+        latestProject = ::latestProject,
+        enqueueEditMutation = ::enqueueEditMutation,
+    )
+
     fun handleEvent(event: DubbingStudioUiEvent): Boolean {
         if (phase1Handler.handleEvent(event)) return true
         when (event) {
@@ -120,8 +137,12 @@ internal class DubbingStudioEditHandler(
                     isClipMultiSelectActive = if (event.mode == StudioMode.DUB) false else it.isClipMultiSelectActive,
                     selectedOverlayId = if (event.mode == StudioMode.DUB) null else it.selectedOverlayId,
                     selectedMusicTrackId = if (event.mode == StudioMode.DUB) null else it.selectedMusicTrackId,
+                    selectedEffectId = if (event.mode == StudioMode.DUB) null else it.selectedEffectId,
                     activeClipTool = if (event.mode == StudioMode.DUB) null else it.activeClipTool,
                     pendingTrimClips = if (event.mode == StudioMode.DUB) null else it.pendingTrimClips,
+                    pendingOverlays = if (event.mode == StudioMode.DUB) null else it.pendingOverlays,
+                    pendingMusicTracks = if (event.mode == StudioMode.DUB) null else it.pendingMusicTracks,
+                    pendingEffectClips = if (event.mode == StudioMode.DUB) null else it.pendingEffectClips,
                 )
             }
             is DubbingStudioUiEvent.SelectClip -> localState.update {
@@ -172,7 +193,9 @@ internal class DubbingStudioEditHandler(
             is DubbingStudioUiEvent.AddClipFromUri -> handleAddClipFromUri(event.uriString, event.displayName)
             DubbingStudioUiEvent.UndoEdit -> handleUndoEdit()
             DubbingStudioUiEvent.RedoEdit -> handleRedoEdit()
-            DubbingStudioUiEvent.ExportEditedVideo -> launchExportEditedVideo()
+            DubbingStudioUiEvent.ExportEditedVideo -> launchExportEditedVideo(skipCapabilityCheck = false)
+            DubbingStudioUiEvent.ConfirmExportWithWarnings -> launchExportEditedVideo(skipCapabilityCheck = true)
+            DubbingStudioUiEvent.DismissExportWarning -> localState.update { it.copy(pendingExportWarning = null) }
             is DubbingStudioUiEvent.OpenClipTool -> handleOpenClipTool(event.tool)
             is DubbingStudioUiEvent.PreviewClipSpeed -> handlePreviewClipSpeed(event.clipId, event.speed)
             is DubbingStudioUiEvent.SetClipSpeed -> handleSetClipSpeed(event.clipId, event.speed)
@@ -194,9 +217,9 @@ internal class DubbingStudioEditHandler(
                     activeClipTool = if (event.overlayId != null) ClipTool.TEXT else it.activeClipTool,
                 )
             }
-            is DubbingStudioUiEvent.AddTextOverlay -> handleAddTextOverlay(event.text, event.x, event.y)
-            is DubbingStudioUiEvent.UpdateOverlay -> handleUpdateOverlay(event.item)
-            is DubbingStudioUiEvent.DeleteOverlay -> handleDeleteOverlay(event.overlayId)
+            is DubbingStudioUiEvent.AddTextOverlay -> overlayMusicHandler.addTextOverlay(event.text, event.x, event.y)
+            is DubbingStudioUiEvent.UpdateOverlay -> overlayMusicHandler.updateOverlay(event.item)
+            is DubbingStudioUiEvent.DeleteOverlay -> overlayMusicHandler.deleteOverlay(event.overlayId)
             is DubbingStudioUiEvent.SelectMusicTrack -> localState.update {
                 it.copy(
                     studioMode = StudioMode.EDIT,
@@ -204,9 +227,9 @@ internal class DubbingStudioEditHandler(
                     activeClipTool = if (event.trackId != null) ClipTool.MUSIC else it.activeClipTool,
                 )
             }
-            is DubbingStudioUiEvent.AddMusicTrack -> handleAddMusicTrack(event.uriString, event.displayName, event.durationMs)
-            is DubbingStudioUiEvent.UpdateMusicTrack -> handleUpdateMusicTrack(event.track)
-            is DubbingStudioUiEvent.DeleteMusicTrack -> handleDeleteMusicTrack(event.trackId)
+            is DubbingStudioUiEvent.AddMusicTrack -> overlayMusicHandler.addMusicTrack(event.uriString, event.displayName, event.durationMs)
+            is DubbingStudioUiEvent.UpdateMusicTrack -> overlayMusicHandler.updateMusicTrack(event.track)
+            is DubbingStudioUiEvent.DeleteMusicTrack -> overlayMusicHandler.deleteMusicTrack(event.trackId)
             is DubbingStudioUiEvent.PreviewClipFilter -> handlePreviewClipFilter(event.clipId, event.filter)
             is DubbingStudioUiEvent.SetClipFilter -> handleSetClipFilter(event.clipId, event.filter)
             is DubbingStudioUiEvent.SetClipTransition -> handleSetClipTransition(event.clipId, event.transition)
@@ -219,34 +242,51 @@ internal class DubbingStudioEditHandler(
             is DubbingStudioUiEvent.SetClipMask -> handleSetClipMask(event.clipId, event.mask)
             is DubbingStudioUiEvent.SetClipChromaKey -> handleSetClipChromaKey(event.clipId, event.chromaKey)
             is DubbingStudioUiEvent.SetClipColorAdjustments -> handleSetClipColorAdjustments(event.clipId, event.adjustments)
-            is DubbingStudioUiEvent.AddEffectClip -> handleAddEffectClip(event.effectId, event.intensity)
-            is DubbingStudioUiEvent.DeleteEffectClip -> handleDeleteEffectClip(event.effectId)
-            DubbingStudioUiEvent.AddMarkerAtPlayhead -> handleAddMarkerAtPlayhead()
-            is DubbingStudioUiEvent.DeleteMarker -> handleDeleteMarker(event.markerId)
-            is DubbingStudioUiEvent.ToggleMainTrackMagnet -> handleToggleMainTrackMagnet(event.enabled)
-            DubbingStudioUiEvent.SplitAllOverlaysAtPlayhead -> handleSplitAllOverlaysAtPlayhead()
-            is DubbingStudioUiEvent.ToggleOverlayKeyframeAtPlayhead -> handleToggleOverlayKeyframeAtPlayhead(event.overlay)
-            is DubbingStudioUiEvent.AddStickerOverlay -> handleAddStickerOverlay(event.glyph)
-            is DubbingStudioUiEvent.ApplyExportPlatformPreset -> handleApplyExportPlatformPreset(event.preset)
-            is DubbingStudioUiEvent.UpdateExportConfig -> handleUpdateExportConfig(event.config)
-            is DubbingStudioUiEvent.DetectMusicBeats -> handleDetectMusicBeats(event.trackId)
+            is DubbingStudioUiEvent.AddEffectClip -> layerEffectsHandler.addEffectClip(event.effectId, event.intensity)
+            is DubbingStudioUiEvent.DeleteEffectClip -> layerEffectsHandler.deleteEffectClip(event.effectId)
+            DubbingStudioUiEvent.AddMarkerAtPlayhead -> layerEffectsHandler.addMarkerAtPlayhead()
+            is DubbingStudioUiEvent.DeleteMarker -> layerEffectsHandler.deleteMarker(event.markerId)
+            is DubbingStudioUiEvent.ToggleMainTrackMagnet -> layerEffectsHandler.toggleMainTrackMagnet(event.enabled)
+            DubbingStudioUiEvent.SplitAllOverlaysAtPlayhead -> overlayMusicHandler.splitAllOverlaysAtPlayhead()
+            is DubbingStudioUiEvent.ToggleOverlayKeyframeAtPlayhead -> overlayMusicHandler.toggleOverlayKeyframeAtPlayhead(event.overlay)
+            is DubbingStudioUiEvent.AddStickerOverlay -> overlayMusicHandler.addStickerOverlay(event.glyph)
+            is DubbingStudioUiEvent.ApplyExportPlatformPreset -> layerEffectsHandler.applyExportPlatformPreset(event.preset)
+            is DubbingStudioUiEvent.UpdateExportConfig -> layerEffectsHandler.updateExportConfig(event.config)
+            is DubbingStudioUiEvent.DetectMusicBeats -> overlayMusicHandler.detectMusicBeats(event.trackId)
             is DubbingStudioUiEvent.PreviewClipTransform -> previewClipTransform {
                 EditOps.setClipTransform(it, emptyList(), emptyList(), event.clipId, event.posX, event.posY, event.scale, event.rotationDeg)
             }
             is DubbingStudioUiEvent.SetClipTransform -> commitClipTransform {
                 EditOps.setClipTransform(it.videoClips, it.segments, it.importedSegments, event.clipId, event.posX, event.posY, event.scale, event.rotationDeg)
             }
-            is DubbingStudioUiEvent.ToggleClipTransformKeyframeAtPlayhead -> handleToggleClipTransformKeyframe(event.clipId, event.easing)
-            is DubbingStudioUiEvent.MoveClipKeyframe -> handleMoveClipKeyframe(event.clipId, event.oldRelMs, event.newRelMs)
-            is DubbingStudioUiEvent.SetClipKeyframeEasing -> handleSetClipKeyframeEasing(event.clipId, event.relMs, event.easing)
-            is DubbingStudioUiEvent.DeleteClipKeyframe -> handleDeleteClipKeyframe(event.clipId, event.relMs)
-            is DubbingStudioUiEvent.UpdateEffectClip -> handleUpdateEffectClip(event.effect)
-            is DubbingStudioUiEvent.ToggleEffectEnabled -> handleToggleEffectEnabled(event.effectId)
-            is DubbingStudioUiEvent.ReplaceEffectClip -> handleReplaceEffectClip(event.effectId, event.newEffectTypeId)
-            is DubbingStudioUiEvent.ToggleEffectIntensityKeyframe -> handleToggleEffectIntensityKeyframe(event.effectId, event.easing)
-            is DubbingStudioUiEvent.SplitMusicTrackAtPlayhead -> handleSplitMusicTrackAtPlayhead(event.trackId)
-            is DubbingStudioUiEvent.MoveMusicTrack -> handleMoveMusicTrack(event.trackId, event.newStartMs)
-            is DubbingStudioUiEvent.TrimMusicTrackEnd -> handleTrimMusicTrackEnd(event.trackId, event.newDurationMs)
+            is DubbingStudioUiEvent.ToggleClipTransformKeyframeAtPlayhead -> layerEffectsHandler.toggleClipTransformKeyframe(event.clipId, event.easing)
+            is DubbingStudioUiEvent.MoveClipKeyframe -> layerEffectsHandler.moveClipKeyframe(event.clipId, event.oldRelMs, event.newRelMs)
+            is DubbingStudioUiEvent.SetClipKeyframeEasing -> layerEffectsHandler.setClipKeyframeEasing(event.clipId, event.relMs, event.easing)
+            is DubbingStudioUiEvent.DeleteClipKeyframe -> layerEffectsHandler.deleteClipKeyframe(event.clipId, event.relMs)
+            is DubbingStudioUiEvent.UpdateEffectClip -> layerEffectsHandler.updateEffectClip(event.effect)
+            is DubbingStudioUiEvent.ToggleEffectEnabled -> layerEffectsHandler.toggleEffectEnabled(event.effectId)
+            is DubbingStudioUiEvent.ReplaceEffectClip -> layerEffectsHandler.replaceEffectClip(event.effectId, event.newEffectTypeId)
+            is DubbingStudioUiEvent.ToggleEffectIntensityKeyframe -> layerEffectsHandler.toggleEffectIntensityKeyframe(event.effectId, event.easing)
+            is DubbingStudioUiEvent.SplitMusicTrackAtPlayhead -> overlayMusicHandler.splitMusicTrackAtPlayhead(event.trackId)
+            is DubbingStudioUiEvent.MoveMusicTrack -> overlayMusicHandler.moveMusicTrack(event.trackId, event.newStartMs)
+            is DubbingStudioUiEvent.TrimMusicTrackEnd -> overlayMusicHandler.trimMusicTrackEnd(event.trackId, event.newDurationMs)
+            is DubbingStudioUiEvent.SelectEffectClip -> localState.update {
+                it.copy(
+                    studioMode = StudioMode.EDIT,
+                    selectedEffectId = event.effectId,
+                    activeClipTool = if (event.effectId != null) ClipTool.EFFECTS else it.activeClipTool,
+                )
+            }
+            is DubbingStudioUiEvent.PreviewMoveOverlay -> overlayMusicHandler.previewMoveOverlay(event.overlayId, event.newStartMs)
+            is DubbingStudioUiEvent.PreviewTrimOverlay -> overlayMusicHandler.previewTrimOverlay(event.overlayId, event.newStartMs, event.newEndMs)
+            DubbingStudioUiEvent.CommitOverlayEdit -> overlayMusicHandler.commitOverlayEdit()
+            is DubbingStudioUiEvent.PreviewMoveMusicTrack -> overlayMusicHandler.previewMoveMusicTrack(event.trackId, event.newStartMs)
+            is DubbingStudioUiEvent.PreviewTrimMusicStart -> overlayMusicHandler.previewTrimMusicStart(event.trackId, event.newStartMs)
+            is DubbingStudioUiEvent.PreviewTrimMusicEnd -> overlayMusicHandler.previewTrimMusicEnd(event.trackId, event.newDurationMs)
+            DubbingStudioUiEvent.CommitMusicEdit -> overlayMusicHandler.commitMusicEdit()
+            is DubbingStudioUiEvent.PreviewMoveEffectClip -> layerEffectsHandler.previewMoveEffectClip(event.effectId, event.newStartMs)
+            is DubbingStudioUiEvent.PreviewTrimEffectClip -> layerEffectsHandler.previewTrimEffectClip(event.effectId, event.newStartMs, event.newEndMs)
+            DubbingStudioUiEvent.CommitEffectEdit -> layerEffectsHandler.commitEffectEdit()
             is DubbingStudioUiEvent.AddMediaBatchFromUris -> handleAddMediaBatchFromUris(event.items)
             else -> return false
         }
@@ -459,7 +499,8 @@ internal class DubbingStudioEditHandler(
         val maxSrc = if (src?.isImage == true) {
             VideoClip.MAX_IMAGE_CLIP_DURATION_MS
         } else {
-            src?.durationMs?.takeIf { it > 0L } ?: proj.durationMs
+            val sameSrcMaxEnd = snapshot.videoClips.filter { it.sourceId == clip.sourceId }.maxOfOrNull { it.srcEndMs } ?: 0L
+            src?.durationMs?.takeIf { it > 0L } ?: maxOf(sameSrcMaxEnd, proj.durationMs)
         }
         val res = EditOps.trimEnd(base, emptyList(), emptyList(), clipId, newSrcEndMs, maxSrc)
         if (res.clips != base) {
@@ -660,9 +701,30 @@ internal class DubbingStudioEditHandler(
         }
     }
 
-    private fun launchExportEditedVideo() {
+    private fun launchExportEditedVideo(skipCapabilityCheck: Boolean = false) {
         if (currentState().isExportingEditedVideo) return
-        localState.update { it.copy(isExportingEditedVideo = true, isProgressMinimized = false) }
+        if (!skipCapabilityCheck) {
+            val proj = latestProject()
+            if (proj != null) {
+                val plan = EditPlanBuilder.build(project = proj, outputMp4Path = "")
+                val report = EditEngineCapabilities.assess(
+                    plan = plan,
+                    sdkInt = Build.VERSION.SDK_INT,
+                    nativeAvailable = NativeEditBridge.isLoaded(),
+                )
+                if (report.hasWarnings) {
+                    localState.update { it.copy(pendingExportWarning = report) }
+                    return
+                }
+            }
+        }
+        localState.update {
+            it.copy(
+                pendingExportWarning = null,
+                isExportingEditedVideo = true,
+                isProgressMinimized = false,
+            )
+        }
         scope.launch {
             try {
                 dubbingRepository.exportEditedVideoOnly(projectId)
@@ -830,834 +892,6 @@ internal class DubbingStudioEditHandler(
                 nextCanvas = canvas,
                 nextOverlays = proj.overlays,
                 nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleAddTextOverlay(text: String, x: Float, y: Float) {
-        val selId = localState.value.selectedClipId
-        val atMs = localState.value.playheadMs
-        enqueueEditMutation { proj, snapshot ->
-            val totalDur = TimelineMapper.totalDurationMs(snapshot.videoClips).coerceAtLeast(3_000L)
-            val startMs = atMs.coerceIn(0L, (totalDur - 500L).coerceAtLeast(0L))
-            val endMs = (startMs + 3_000L).coerceAtMost(totalDur)
-            val item = OverlayItem(
-                id = "ov_${UUID.randomUUID().toString().take(8)}",
-                kind = OverlayKind.TEXT,
-                text = text.ifBlank { "Tiêu đề mới" },
-                startMs = startMs,
-                endMs = endMs,
-                x = x.coerceIn(0.05f, 0.95f),
-                y = y.coerceIn(0.05f, 0.95f),
-            )
-            val nextOverlays = EditOps.addOverlay(snapshot.overlays, item)
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = nextOverlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-                preStateUpdate = { it.copy(studioMode = StudioMode.EDIT, selectedOverlayId = item.id, activeClipTool = ClipTool.TEXT) },
-            )
-        }
-    }
-
-    private fun handleUpdateOverlay(item: OverlayItem) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextOverlays = EditOps.updateOverlay(snapshot.overlays, item)
-            if (nextOverlays == snapshot.overlays) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = nextOverlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleDeleteOverlay(overlayId: String) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextOverlays = EditOps.deleteOverlay(snapshot.overlays, overlayId)
-            if (nextOverlays == snapshot.overlays) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = nextOverlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-                preStateUpdate = { it.copy(selectedOverlayId = nextOverlays.firstOrNull()?.id) },
-            )
-        }
-    }
-
-    private fun handleAddMusicTrack(uriString: String, displayName: String, durationMs: Long) {
-        val selId = localState.value.selectedClipId
-        val atMs = localState.value.playheadMs.coerceAtLeast(0L)
-        enqueueEditMutation { proj, snapshot ->
-            val track = AudioOverlayTrack(
-                id = "mus_${UUID.randomUUID().toString().take(8)}",
-                uriString = uriString,
-                displayName = displayName.ifBlank { "Music" },
-                startMs = atMs,
-                durationMs = durationMs.coerceAtLeast(0L),
-            )
-            val nextTracks = snapshot.musicTracks + track
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = nextTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-                preStateUpdate = { it.copy(studioMode = StudioMode.EDIT, selectedMusicTrackId = track.id, activeClipTool = ClipTool.MUSIC) },
-            )
-        }
-    }
-
-    private fun handleUpdateMusicTrack(track: AudioOverlayTrack) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextTracks = snapshot.musicTracks.map { if (it.id == track.id) track else it }
-            if (nextTracks == snapshot.musicTracks) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = nextTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleDeleteMusicTrack(trackId: String) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextTracks = snapshot.musicTracks.filterNot { it.id == trackId }
-            if (nextTracks == snapshot.musicTracks) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = nextTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-                preStateUpdate = { it.copy(selectedMusicTrackId = nextTracks.firstOrNull()?.id) },
-            )
-        }
-    }
-
-    private fun handleUpdateExportConfig(config: VideoExportConfig) {
-        val selId = localState.value.selectedClipId
-        val normalized = if (!config.burnInSubtitles && config.burnInBilingual) {
-            config.copy(burnInBilingual = false)
-        } else {
-            config
-        }
-        enqueueEditMutation { proj, snapshot ->
-            if (proj.exportConfig == normalized) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = normalized,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleAddEffectClip(effectId: String, intensity: Float) {
-        val selId = localState.value.selectedClipId
-        val atMs = localState.value.playheadMs
-        enqueueEditMutation { proj, snapshot ->
-            val totalDur = TimelineMapper.totalDurationMs(snapshot.videoClips).coerceAtLeast(3_000L)
-            val startMs = atMs.coerceIn(0L, (totalDur - 500L).coerceAtLeast(0L))
-            val endMs = (startMs + 3_000L).coerceAtMost(totalDur)
-            val effect = EffectInstance(
-                id = "fx_${UUID.randomUUID().toString().take(8)}",
-                effectId = effectId,
-                startMs = startMs,
-                endMs = endMs,
-                intensity = intensity.coerceIn(0f, 1f),
-            )
-            val nextEffects = EditOps.addEffectClip(snapshot.effectClips, effect)
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = nextEffects,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleDeleteEffectClip(effectId: String) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextEffects = EditOps.deleteEffectClip(snapshot.effectClips, effectId)
-            if (nextEffects == snapshot.effectClips) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = nextEffects,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleAddMarkerAtPlayhead() {
-        val selId = localState.value.selectedClipId
-        val tMs = localState.value.playheadMs.coerceAtLeast(0L)
-        enqueueEditMutation { proj, snapshot ->
-            val marker = TimelineMarker(
-                id = "mk_${UUID.randomUUID().toString().take(8)}",
-                tMs = tMs,
-                label = "M${snapshot.markers.size + 1}",
-            )
-            val nextMarkers = EditOps.addMarker(snapshot.markers, marker)
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = nextMarkers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleDeleteMarker(markerId: String) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextMarkers = EditOps.deleteMarker(snapshot.markers, markerId)
-            if (nextMarkers == snapshot.markers) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = nextMarkers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleToggleMainTrackMagnet(enabled: Boolean) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            if (proj.mainTrackMagnet == enabled) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = enabled,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleSplitAllOverlaysAtPlayhead() {
-        val selId = localState.value.selectedClipId
-        val atMs = localState.value.playheadMs
-        enqueueEditMutation { proj, snapshot ->
-            val nextOverlays = EditOps.splitAllOverlays(snapshot.overlays, atMs)
-            if (nextOverlays == snapshot.overlays) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = nextOverlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleToggleOverlayKeyframeAtPlayhead(overlay: OverlayItem) {
-        val relMs = (localState.value.playheadMs - overlay.startMs).coerceAtLeast(0L)
-        val exists = overlay.keyframesScale.any { kotlin.math.abs(it.tMs - relMs) <= 50L }
-        val updated = if (exists) {
-            overlay.copy(
-                keyframesX = EditOps.deleteFloatKeyframe(overlay.keyframesX, relMs, toleranceMs = 50L),
-                keyframesY = EditOps.deleteFloatKeyframe(overlay.keyframesY, relMs, toleranceMs = 50L),
-                keyframesScale = EditOps.deleteFloatKeyframe(overlay.keyframesScale, relMs, toleranceMs = 50L),
-                keyframesRotation = EditOps.deleteFloatKeyframe(overlay.keyframesRotation, relMs, toleranceMs = 50L),
-            )
-        } else {
-            overlay.copy(
-                keyframesX = EditOps.addOrUpdateFloatKeyframe(overlay.keyframesX, FloatKeyframe(tMs = relMs, value = overlay.x), toleranceMs = 50L),
-                keyframesY = EditOps.addOrUpdateFloatKeyframe(overlay.keyframesY, FloatKeyframe(tMs = relMs, value = overlay.y), toleranceMs = 50L),
-                keyframesScale = EditOps.addOrUpdateFloatKeyframe(overlay.keyframesScale, FloatKeyframe(tMs = relMs, value = overlay.scale), toleranceMs = 50L),
-                keyframesRotation = EditOps.addOrUpdateFloatKeyframe(overlay.keyframesRotation, FloatKeyframe(tMs = relMs, value = overlay.rotationDegrees), toleranceMs = 50L),
-            )
-        }
-        handleUpdateOverlay(updated)
-    }
-
-    private fun handleAddStickerOverlay(glyph: String) {
-        val selId = localState.value.selectedClipId
-        val atMs = localState.value.playheadMs
-        enqueueEditMutation { proj, snapshot ->
-            val totalDur = TimelineMapper.totalDurationMs(snapshot.videoClips).coerceAtLeast(3_000L)
-            val startMs = atMs.coerceIn(0L, (totalDur - 500L).coerceAtLeast(0L))
-            val endMs = (startMs + 2_500L).coerceAtMost(totalDur)
-            val item = OverlayItem(
-                id = "stk_${UUID.randomUUID().toString().take(8)}",
-                kind = OverlayKind.STICKER,
-                text = glyph,
-                startMs = startMs,
-                endMs = endMs,
-                x = 0.5f,
-                y = 0.5f,
-                fontSizeSp = 40f,
-                bgColorArgb = 0x00000000,
-            )
-            val nextOverlays = EditOps.addOverlay(snapshot.overlays, item)
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = nextOverlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-                preStateUpdate = { it.copy(studioMode = StudioMode.EDIT, selectedOverlayId = item.id, activeClipTool = ClipTool.TEXT) },
-            )
-        }
-    }
-
-    private fun handleApplyExportPlatformPreset(preset: ExportPlatformPreset) {
-        if (preset == ExportPlatformPreset.CUSTOM) return
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextCanvas = proj.canvas.copy(aspect = preset.aspect)
-            val nextExport = proj.exportConfig.copy(
-                maxHeight = preset.maxHeight,
-                fps = preset.fps,
-                videoBitrateKbps = preset.bitrateKbps,
-            )
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = nextCanvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = nextExport,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleDetectMusicBeats(trackId: String) {
-        if (localState.value.isDetectingBeats) return
-        editQueue.trySend {
-            val proj = latestProject() ?: return@trySend
-            val before = currentSnapshot(proj)
-            val beatPrefix = "beat_${trackId.take(4)}_"
-            undoStack.pushBeforeEdit(before)
-            localState.update {
-                it.copy(
-                    isDetectingBeats = true,
-                    canUndo = undoStack.canUndo,
-                    canRedo = undoStack.canRedo,
-                )
-            }
-            try {
-                dubbingRepository.detectMusicBeatMarkers(projectId, trackId)
-                    .onSuccess { updated ->
-                        val addedCount = updated.markers.count { it.id.startsWith(beatPrefix) }
-                        if (addedCount > 0) {
-                            sendEffect(DubbingStudioEffect.TriggerHaptic)
-                            sendEffect(
-                                DubbingStudioEffect.ShowMessage(
-                                    DubbingUiText.Resource(R.string.dubbing_edit_music_beats_found, listOf(addedCount))
-                                )
-                            )
-                        } else {
-                            undoStack.discardLastUndo()
-                            sendEffect(
-                                DubbingStudioEffect.ShowMessage(
-                                    DubbingUiText.Resource(R.string.dubbing_edit_music_beats_none)
-                                )
-                            )
-                        }
-                    }
-                    .onFailure { err ->
-                        undoStack.discardLastUndo()
-                        sendEffect(
-                            DubbingStudioEffect.ShowMessage(
-                                err.toDubbingUiText(R.string.dubbing_edit_music_beats_none)
-                            )
-                        )
-                    }
-            } finally {
-                localState.update {
-                    it.copy(
-                        isDetectingBeats = false,
-                        canUndo = undoStack.canUndo,
-                        canRedo = undoStack.canRedo,
-                    )
-                }
-            }
-        }
-    }
-
-    private fun handleToggleClipTransformKeyframe(clipId: String, easing: EasingKind) {
-        val selId = localState.value.selectedClipId
-        val atMs = localState.value.playheadMs
-        enqueueEditMutation { proj, snapshot ->
-            val idx = snapshot.videoClips.indexOfFirst { it.id == clipId }
-            if (idx < 0) return@enqueueEditMutation null
-            val clip = snapshot.videoClips[idx]
-            val startMs = TimelineMapper.clipStartMs(snapshot.videoClips, idx)
-            val relMs = (atMs - startMs).coerceIn(0L, clip.timelineDurationMs)
-            val hasKf = clip.keyframesScale.any { kotlin.math.abs(it.tMs - relMs) <= 50L } ||
-                clip.keyframesX.any { kotlin.math.abs(it.tMs - relMs) <= 50L } ||
-                clip.keyframesRotation.any { kotlin.math.abs(it.tMs - relMs) <= 50L }
-            val spec = EasingSpec(easing)
-            val updated = if (hasKf) {
-                clip.copy(
-                    keyframesX = EditOps.deleteFloatKeyframe(clip.keyframesX, relMs, 50L),
-                    keyframesY = EditOps.deleteFloatKeyframe(clip.keyframesY, relMs, 50L),
-                    keyframesScale = EditOps.deleteFloatKeyframe(clip.keyframesScale, relMs, 50L),
-                    keyframesRotation = EditOps.deleteFloatKeyframe(clip.keyframesRotation, relMs, 50L),
-                    keyframesOpacity = EditOps.deleteFloatKeyframe(clip.keyframesOpacity, relMs, 50L),
-                )
-            } else {
-                clip.copy(
-                    keyframesX = EditOps.addOrUpdateFloatKeyframe(clip.keyframesX, FloatKeyframe(relMs, clip.posX, spec), 50L),
-                    keyframesY = EditOps.addOrUpdateFloatKeyframe(clip.keyframesY, FloatKeyframe(relMs, clip.posY, spec), 50L),
-                    keyframesScale = EditOps.addOrUpdateFloatKeyframe(clip.keyframesScale, FloatKeyframe(relMs, clip.scale, spec), 50L),
-                    keyframesRotation = EditOps.addOrUpdateFloatKeyframe(clip.keyframesRotation, FloatKeyframe(relMs, clip.transformRotationDeg, spec), 50L),
-                    keyframesOpacity = EditOps.addOrUpdateFloatKeyframe(clip.keyframesOpacity, FloatKeyframe(relMs, clip.opacity, spec), 50L),
-                )
-            }
-            val nextClips = snapshot.videoClips.toMutableList().apply { set(idx, updated) }
-            PendingQueuedEdit(
-                nextClips = nextClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleMoveClipKeyframe(clipId: String, oldRelMs: Long, newRelMs: Long) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val idx = snapshot.videoClips.indexOfFirst { it.id == clipId }
-            if (idx < 0) return@enqueueEditMutation null
-            val clip = snapshot.videoClips[idx]
-            val maxMs = clip.timelineDurationMs
-            val updated = clip.copy(
-                keyframesX = EditOps.moveFloatKeyframe(clip.keyframesX, oldRelMs, newRelMs, maxMs),
-                keyframesY = EditOps.moveFloatKeyframe(clip.keyframesY, oldRelMs, newRelMs, maxMs),
-                keyframesScale = EditOps.moveFloatKeyframe(clip.keyframesScale, oldRelMs, newRelMs, maxMs),
-                keyframesRotation = EditOps.moveFloatKeyframe(clip.keyframesRotation, oldRelMs, newRelMs, maxMs),
-                keyframesOpacity = EditOps.moveFloatKeyframe(clip.keyframesOpacity, oldRelMs, newRelMs, maxMs),
-                volumeKeyframes = EditOps.moveFloatKeyframe(clip.volumeKeyframes, oldRelMs, newRelMs, maxMs),
-            )
-            val nextClips = snapshot.videoClips.toMutableList().apply { set(idx, updated) }
-            PendingQueuedEdit(
-                nextClips = nextClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleSetClipKeyframeEasing(clipId: String, relMs: Long, easing: EasingKind) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val idx = snapshot.videoClips.indexOfFirst { it.id == clipId }
-            if (idx < 0) return@enqueueEditMutation null
-            val clip = snapshot.videoClips[idx]
-            val spec = EasingSpec(easing)
-            val updated = clip.copy(
-                keyframesX = EditOps.setFloatKeyframeEasing(clip.keyframesX, relMs, spec),
-                keyframesY = EditOps.setFloatKeyframeEasing(clip.keyframesY, relMs, spec),
-                keyframesScale = EditOps.setFloatKeyframeEasing(clip.keyframesScale, relMs, spec),
-                keyframesRotation = EditOps.setFloatKeyframeEasing(clip.keyframesRotation, relMs, spec),
-                keyframesOpacity = EditOps.setFloatKeyframeEasing(clip.keyframesOpacity, relMs, spec),
-                volumeKeyframes = EditOps.setFloatKeyframeEasing(clip.volumeKeyframes, relMs, spec),
-            )
-            val nextClips = snapshot.videoClips.toMutableList().apply { set(idx, updated) }
-            PendingQueuedEdit(
-                nextClips = nextClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleDeleteClipKeyframe(clipId: String, relMs: Long) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val idx = snapshot.videoClips.indexOfFirst { it.id == clipId }
-            if (idx < 0) return@enqueueEditMutation null
-            val clip = snapshot.videoClips[idx]
-            val updated = clip.copy(
-                keyframesX = EditOps.deleteFloatKeyframe(clip.keyframesX, relMs, 50L),
-                keyframesY = EditOps.deleteFloatKeyframe(clip.keyframesY, relMs, 50L),
-                keyframesScale = EditOps.deleteFloatKeyframe(clip.keyframesScale, relMs, 50L),
-                keyframesRotation = EditOps.deleteFloatKeyframe(clip.keyframesRotation, relMs, 50L),
-                keyframesOpacity = EditOps.deleteFloatKeyframe(clip.keyframesOpacity, relMs, 50L),
-                volumeKeyframes = EditOps.deleteFloatKeyframe(clip.volumeKeyframes, relMs, 50L),
-            )
-            val nextClips = snapshot.videoClips.toMutableList().apply { set(idx, updated) }
-            PendingQueuedEdit(
-                nextClips = nextClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleUpdateEffectClip(effect: EffectInstance) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextEffects = EditOps.updateEffectClip(snapshot.effectClips, effect)
-            if (nextEffects == snapshot.effectClips) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = nextEffects,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleToggleEffectEnabled(effectId: String) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextEffects = EditOps.toggleEffectEnabled(snapshot.effectClips, effectId)
-            if (nextEffects == snapshot.effectClips) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = nextEffects,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleReplaceEffectClip(effectId: String, newEffectTypeId: String) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextEffects = EditOps.replaceEffectClip(snapshot.effectClips, effectId, newEffectTypeId)
-            if (nextEffects == snapshot.effectClips) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = nextEffects,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleToggleEffectIntensityKeyframe(effectId: String, easing: EasingKind) {
-        val selId = localState.value.selectedClipId
-        val atMs = localState.value.playheadMs
-        enqueueEditMutation { proj, snapshot ->
-            val nextEffects = EditOps.toggleEffectIntensityKeyframe(
-                effects = snapshot.effectClips,
-                effectId = effectId,
-                playheadMs = atMs,
-                easing = EasingSpec(easing),
-            )
-            if (nextEffects == snapshot.effectClips) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = proj.musicTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = nextEffects,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleSplitMusicTrackAtPlayhead(trackId: String) {
-        val selId = localState.value.selectedClipId
-        val atMs = localState.value.playheadMs
-        enqueueEditMutation { proj, snapshot ->
-            val rightId = "aud_${UUID.randomUUID().toString().take(8)}"
-            val nextTracks = EditOps.splitAudioTrack(snapshot.musicTracks, trackId, atMs, rightId)
-            if (nextTracks == snapshot.musicTracks) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = nextTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-                preStateUpdate = { it.copy(selectedMusicTrackId = rightId) },
-            )
-        }
-    }
-
-    private fun handleMoveMusicTrack(trackId: String, newStartMs: Long) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextTracks = EditOps.moveAudioTrack(snapshot.musicTracks, trackId, newStartMs)
-            if (nextTracks == snapshot.musicTracks) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = nextTracks,
-                nextExportConfig = proj.exportConfig,
-                nextTracks = proj.tracks,
-                nextMarkers = proj.markers,
-                nextEffectClips = proj.effectClips,
-                nextMainTrackMagnet = proj.mainTrackMagnet,
-                nextCoverFrameMs = proj.coverFrameMs,
-                nextSubtitleTextStyle = proj.subtitleTextStyle,
-            )
-        }
-    }
-
-    private fun handleTrimMusicTrackEnd(trackId: String, newDurationMs: Long) {
-        val selId = localState.value.selectedClipId
-        enqueueEditMutation { proj, snapshot ->
-            val nextTracks = EditOps.trimAudioTrackEnd(snapshot.musicTracks, trackId, newDurationMs)
-            if (nextTracks == snapshot.musicTracks) return@enqueueEditMutation null
-            PendingQueuedEdit(
-                nextClips = snapshot.videoClips,
-                nextSegments = snapshot.segments,
-                nextImported = snapshot.importedSegments,
-                nextSelectedClipId = selId,
-                nextCanvas = proj.canvas,
-                nextOverlays = proj.overlays,
-                nextMusicTracks = nextTracks,
                 nextExportConfig = proj.exportConfig,
                 nextTracks = proj.tracks,
                 nextMarkers = proj.markers,
