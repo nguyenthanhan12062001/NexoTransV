@@ -595,6 +595,7 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
     if (auto* effects = root->get("effects"); effects && effects->type == JsonValue::Type::Array) {
         for (const auto& ef : effects->arrVal) {
             if (!ef || ef->type != JsonValue::Type::Object) continue;
+            if (auto* v = ef->get("enabled"); v && !v->asBool(true)) continue;
             EffectSpec spec;
             if (auto* v = ef->get("id")) spec.id = v->asString();
             if (auto* v = ef->get("effectId")) spec.effectId = v->asString();

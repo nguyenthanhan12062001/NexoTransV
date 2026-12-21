@@ -7,6 +7,8 @@ import com.nexo.transvideo.core.model.ClipFilter
 import com.nexo.transvideo.core.model.ClipTransition
 import com.nexo.transvideo.core.model.ColorAdjustments
 import com.nexo.transvideo.core.model.DubSegment
+import com.nexo.transvideo.core.model.EasingKind
+import com.nexo.transvideo.core.model.EasingSpec
 import com.nexo.transvideo.core.model.EffectInstance
 import com.nexo.transvideo.core.model.FloatKeyframe
 import com.nexo.transvideo.core.model.LayerMask
@@ -601,6 +603,7 @@ object EditOps {
             fadeOutMs = clip.fadeOutMs,
             anchor = if (linkToClip) TimelineAnchor(clipId = clip.id, offsetMs = 0L) else null,
             sourceClipId = clip.id,
+            sourceDurationMs = clipDurMs,
         )
         val updatedClips = if (muteSourceClip) {
             clips.toMutableList().apply { set(idx, clip.copy(volume = 0f)) }
@@ -612,6 +615,153 @@ object EditOps {
             musicTracks = (musicTracks + newTrack).sortedBy { it.startMs },
             extractedTrack = newTrack,
         )
+    }
+
+    fun setClipTransform(
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        importedSegments: List<DubSegment>,
+        clipId: String,
+        posX: Float,
+        posY: Float,
+        scale: Float,
+        transformRotationDeg: Float,
+    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
+        it.copy(
+            posX = posX.coerceIn(-0.5f, 1.5f),
+            posY = posY.coerceIn(-0.5f, 1.5f),
+            scale = scale.coerceIn(0.25f, 5f),
+            transformRotationDeg = ((transformRotationDeg % 360f) + 360f) % 360f,
+        )
+    }
+
+    fun moveFloatKeyframe(
+        keyframes: List<FloatKeyframe>,
+        oldMs: Long,
+        newMs: Long,
+        maxMs: Long,
+        toleranceMs: Long = 50L,
+    ): List<FloatKeyframe> {
+        val idx = keyframes.indexOfFirst { kotlin.math.abs(it.tMs - oldMs) <= toleranceMs }
+        if (idx < 0) return keyframes
+        val safeNew = newMs.coerceIn(0L, maxMs.coerceAtLeast(0L))
+        val target = keyframes[idx].copy(tMs = safeNew)
+        val without = keyframes.filterIndexed { i, _ -> i != idx && kotlin.math.abs(keyframes[i].tMs - safeNew) > 25L }
+        return (without + target).sortedBy { it.tMs }
+    }
+
+    fun setFloatKeyframeEasing(
+        keyframes: List<FloatKeyframe>,
+        atMs: Long,
+        easing: EasingSpec,
+        toleranceMs: Long = 50L,
+    ): List<FloatKeyframe> = keyframes.map { kf ->
+        if (kotlin.math.abs(kf.tMs - atMs) <= toleranceMs) kf.copy(easing = easing) else kf
+    }
+
+    fun updateEffectClip(
+        effects: List<EffectInstance>,
+        effect: EffectInstance,
+    ): List<EffectInstance> = effects.map { if (it.id == effect.id) effect else it }.sortedBy { it.startMs }
+
+    fun toggleEffectEnabled(
+        effects: List<EffectInstance>,
+        effectId: String,
+    ): List<EffectInstance> = effects.map { if (it.id == effectId) it.copy(enabled = !it.enabled) else it }
+
+    fun replaceEffectClip(
+        effects: List<EffectInstance>,
+        effectId: String,
+        newEffectTypeId: String,
+    ): List<EffectInstance> = effects.map {
+        if (it.id == effectId) it.copy(effectId = newEffectTypeId) else it
+    }
+
+    fun toggleEffectIntensityKeyframe(
+        effects: List<EffectInstance>,
+        effectId: String,
+        playheadMs: Long,
+        easing: EasingSpec = EasingSpec(EasingKind.LINEAR),
+        toleranceMs: Long = 50L,
+    ): List<EffectInstance> = effects.map { eff ->
+        if (eff.id != effectId) return@map eff
+        val relMs = (playheadMs - eff.startMs).coerceIn(0L, (eff.endMs - eff.startMs).coerceAtLeast(0L))
+        val exists = eff.intensityKeyframes.any { kotlin.math.abs(it.tMs - relMs) <= toleranceMs }
+        val nextKfs = if (exists) {
+            deleteFloatKeyframe(eff.intensityKeyframes, relMs, toleranceMs)
+        } else {
+            addOrUpdateFloatKeyframe(
+                eff.intensityKeyframes,
+                FloatKeyframe(tMs = relMs, value = eff.intensity.coerceIn(0f, 1f), easing = easing),
+                toleranceMs,
+            )
+        }
+        eff.copy(intensityKeyframes = nextKfs)
+    }
+
+    fun splitAudioTrack(
+        tracks: List<AudioOverlayTrack>,
+        trackId: String,
+        atTimelineMs: Long,
+        rightId: String = nextId("aud"),
+        minDurationMs: Long = 100L,
+    ): List<AudioOverlayTrack> {
+        val out = mutableListOf<AudioOverlayTrack>()
+        for (tr in tracks) {
+            if (tr.id == trackId && tr.durationMs > 0L) {
+                val endMs = tr.startMs + tr.durationMs
+                if (atTimelineMs - tr.startMs >= minDurationMs && endMs - atTimelineMs >= minDurationMs) {
+                    val leftDur = atTimelineMs - tr.startMs
+                    val rightDur = endMs - atTimelineMs
+                    val leftKfs = tr.keyframesVolume.filter { it.tMs <= leftDur }
+                    val rightKfs = tr.keyframesVolume.filter { it.tMs >= leftDur }.map { it.copy(tMs = it.tMs - leftDur) }
+                    out.add(tr.copy(durationMs = leftDur, fadeOutMs = 0L, keyframesVolume = leftKfs))
+                    out.add(
+                        tr.copy(
+                            id = rightId,
+                            startMs = atTimelineMs,
+                            durationMs = rightDur,
+                            trimOffsetMs = tr.trimOffsetMs + leftDur,
+                            fadeInMs = 0L,
+                            anchor = null,
+                            sourceClipId = tr.sourceClipId,
+                            keyframesVolume = rightKfs,
+                        )
+                    )
+                } else {
+                    out.add(tr)
+                }
+            } else {
+                out.add(tr)
+            }
+        }
+        return out.sortedBy { it.startMs }
+    }
+
+    fun moveAudioTrack(
+        tracks: List<AudioOverlayTrack>,
+        trackId: String,
+        newStartMs: Long,
+    ): List<AudioOverlayTrack> = tracks.map { tr ->
+        if (tr.id == trackId) tr.copy(startMs = newStartMs.coerceAtLeast(0L), anchor = null) else tr
+    }.sortedBy { it.startMs }
+
+    fun trimAudioTrackEnd(
+        tracks: List<AudioOverlayTrack>,
+        trackId: String,
+        newDurationMs: Long,
+        minDurationMs: Long = 100L,
+    ): List<AudioOverlayTrack> = tracks.map { tr ->
+        if (tr.id == trackId) {
+            val maxDur = if (tr.sourceDurationMs > 0L) {
+                (tr.sourceDurationMs - tr.trimOffsetMs).coerceAtLeast(minDurationMs)
+            } else {
+                Long.MAX_VALUE
+            }
+            tr.copy(durationMs = newDurationMs.coerceIn(minDurationMs, maxDur))
+        } else {
+            tr
+        }
     }
 
     fun syncDependents(

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.common.EditOps
+import com.nexo.transvideo.core.media.edit.AudioFxUtil
 import com.nexo.transvideo.core.model.AudioOverlayTrack
 import com.nexo.transvideo.core.model.ClipFilter
 import com.nexo.transvideo.core.model.ClipTransition
@@ -230,6 +231,10 @@ internal fun MusicPanelContent(
     onDetectBeats: (String) -> Unit = {},
     playheadMs: Long = 0L,
     onToggleAnchor: (String) -> Unit = {},
+    onSplitTrackAtPlayhead: (String) -> Unit = {},
+    onMoveTrack: (String, Long) -> Unit = { _, _ -> },
+    onTrimTrackEnd: (String, Long) -> Unit = { _, _ -> },
+    totalDurationMs: Long = 60_000L,
 ) {
     val active = musicTracks.firstOrNull { it.id == selectedTrackId } ?: musicTracks.firstOrNull()
 
@@ -433,6 +438,64 @@ internal fun MusicPanelContent(
                 ),
                 maxLines = 1,
             )
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AudioFxUtil.PRESETS.forEach { (presetId, label) ->
+                FilterChip(
+                    selected = active.audioEffect.equals(presetId, ignoreCase = true),
+                    enabled = enabled,
+                    onClick = { onUpdateTrack(active.copy(audioEffect = presetId)) },
+                    label = { Text(label, maxLines = 1) },
+                    shape = NexoShapes.Control,
+                    modifier = Modifier.testTag("music_fx_$presetId"),
+                )
+            }
+        }
+
+        val maxStartSec = (totalDurationMs / 1000f).coerceAtLeast(5f)
+        Text(
+            text = String.format(Locale.US, "Vị trí bắt đầu: %.2fs", active.startMs / 1000f),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = (active.startMs / 1000f).coerceIn(0f, maxStartSec),
+            onValueChange = { sec -> onMoveTrack(active.id, (sec * 1000f).toLong()) },
+            valueRange = 0f..maxStartSec,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().testTag("music_start_slider"),
+        )
+
+        if (active.durationMs > 0L) {
+            val maxDurSec = ((if (active.sourceDurationMs > 0L) active.sourceDurationMs - active.trimOffsetMs else totalDurationMs) / 1000f)
+                .coerceAtLeast(1f)
+            Text(
+                text = String.format(Locale.US, "Thời lượng: %.2fs", active.durationMs / 1000f),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                value = (active.durationMs / 1000f).coerceIn(0.2f, maxDurSec),
+                onValueChange = { sec -> onTrimTrackEnd(active.id, (sec * 1000f).toLong()) },
+                valueRange = 0.2f..maxDurSec,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().testTag("music_duration_slider"),
+            )
+        }
+
+        NexoTonalButton(
+            onClick = { onSplitTrackAtPlayhead(active.id) },
+            enabled = enabled && active.durationMs > 250L &&
+                playheadMs > active.startMs + 100L &&
+                playheadMs < active.startMs + active.durationMs - 100L,
+            shape = NexoShapes.Control,
+            modifier = Modifier.fillMaxWidth().testTag("music_split_at_playhead_btn"),
+        ) {
+            Text(stringResource(R.string.dubbing_edit_music_split_btn), maxLines = 1)
         }
 
         NexoTonalButton(

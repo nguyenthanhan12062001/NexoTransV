@@ -28,7 +28,9 @@ import com.nexo.transvideo.core.common.SpeedCurveMapper
 import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.media.LiveDubOverlayAudioProcessor
 import com.nexo.transvideo.core.media.LiveDubOverlayClip
+import com.nexo.transvideo.core.media.edit.DynamicStudioGlEffect
 import com.nexo.transvideo.core.media.edit.Media3EffectFactory
+import com.nexo.transvideo.core.media.edit.StudioGlFrameState
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioEffect
@@ -38,6 +40,7 @@ import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioViewModel
 import com.nexo.transvideo.feature.dubbing.impl.R
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -62,6 +65,8 @@ internal fun rememberSyncedStudioPlayer(
 
     // Thread-safe playhead mirror for the real-time ExoPlayer audio processor thread.
     val playbackPosMsRef = remember { AtomicLong(0L) }
+    val liveGlStateRef = remember { AtomicReference(StudioGlFrameState.IDENTITY) }
+    val liveGlEffect = remember(liveGlStateRef) { DynamicStudioGlEffect.forLivePreviewEffect(liveGlStateRef) }
     val liveOverlayProcessor = remember {
         LiveDubOverlayAudioProcessor(currentPlaybackMsProvider = { playbackPosMsRef.get() })
     }
@@ -148,46 +153,74 @@ internal fun rememberSyncedStudioPlayer(
         liveOverlayProcessor.enabled = clips.isNotEmpty()
     }
 
-    val activeClipAtPlayhead = remember(activeClipsForPlayer, state.playheadMs) {
+    val activeClipInfo = remember(activeClipsForPlayer, state.playheadMs) {
         if (activeClipsForPlayer.isEmpty()) {
             null
         } else {
             val mapped = TimelineMapper.timelineToSource(activeClipsForPlayer, state.playheadMs)
-            activeClipsForPlayer.getOrNull(mapped.clipIndex)
+            val clip = activeClipsForPlayer.getOrNull(mapped.clipIndex)
+            val startTl = TimelineMapper.clipStartMs(activeClipsForPlayer, mapped.clipIndex)
+            clip?.let { it to startTl }
         }
     }
 
-    LaunchedEffect(
-        exoPlayer,
-        activeClipAtPlayhead?.id,
-        activeClipAtPlayhead?.crop,
-        activeClipAtPlayhead?.rotationDegrees,
-        activeClipAtPlayhead?.flipH,
-        activeClipAtPlayhead?.flipV,
-        activeClipAtPlayhead?.filter,
-        activeClipAtPlayhead?.adjustments,
-        project?.canvas,
-    ) {
+    // Install ONE persistent GL shader program per ExoPlayer lifecycle.
+    // Never re-call setVideoEffects() on effect/mask/filter/transform/keyframe edits — eliminates black flash!
+    LaunchedEffect(exoPlayer, liveGlEffect) {
         val player = exoPlayer ?: return@LaunchedEffect
-        val canvas = project?.canvas ?: return@LaunchedEffect
-        delay(50L)
-        val effects = Media3EffectFactory.buildPreviewEffects(
-            clip = activeClipAtPlayhead,
-            canvas = canvas,
-        )
         val applied = runCatching {
-            player.setVideoEffects(effects)
-            effects.isNotEmpty()
+            player.setVideoEffects(listOf(liveGlEffect))
+            true
         }.getOrElse {
-            latestGlCallback(false)
-            return@LaunchedEffect
+            false
         }
         latestGlCallback(applied)
     }
 
-    LaunchedEffect(activeVideoUri, activeClipsForPlayer, project?.mediaSources, exoPlayer) {
+    // Push frame uniforms atomically with zero pipeline reset or frame drop.
+    val currentEffects = project?.effectClips.orEmpty()
+    LaunchedEffect(
+        activeClipInfo?.first,
+        activeClipInfo?.second,
+        currentEffects,
+        state.playheadMs,
+    ) {
+        val info = activeClipInfo
+        liveGlStateRef.set(
+            StudioGlFrameState.fromClipAndEffects(
+                clip = info?.first,
+                clipStartTimelineMs = info?.second ?: 0L,
+                effects = currentEffects,
+                timelineMs = state.playheadMs,
+            )
+        )
+    }
+
+    // Structural playlist key: ONLY rebuild MediaItems when sources or clip trim ranges truly change
+    // (NOT on filter, adjustments, mask, chroma key, volume, opacity, transform, effects, or keyframes!).
+    val isTrimPreviewActive = state.pendingTrimClips != null
+    val structuralPlaylistKey = remember(
+        activeVideoUri,
+        isTrimPreviewActive,
+        project?.mediaSources,
+        activeClipsForPlayer.map { listOf(it.id, it.sourceId, it.srcStartMs, it.srcEndMs) },
+    ) {
+        if (isTrimPreviewActive) {
+            null
+        } else {
+            Triple(
+                activeVideoUri?.toString().orEmpty(),
+                project?.mediaSources?.map { it.id to it.uriString }.orEmpty(),
+                activeClipsForPlayer.map { Triple(it.id, it.sourceId, it.srcStartMs to it.srcEndMs) },
+            )
+        }
+    }
+
+    LaunchedEffect(structuralPlaylistKey, exoPlayer) {
         val player = exoPlayer ?: return@LaunchedEffect
-        val pos = state.playheadMs
+        if (structuralPlaylistKey == null) return@LaunchedEffect
+        val pos = playbackPosMsRef.get().takeIf { it > 0L } ?: state.playheadMs
+        val wasPlaying = player.isPlaying
         if (activeClipsForPlayer.isNotEmpty() && project != null) {
             val items = activeClipsForPlayer.mapNotNull { clip ->
                 val uriStr = project.resolveSourceUri(clip.sourceId) ?: return@mapNotNull null
@@ -211,6 +244,7 @@ internal fun rememberSyncedStudioPlayer(
                     playbackPosMsRef.set(pos)
                     player.seekTo(mapped.clipIndex.coerceAtMost(items.lastIndex), localMs)
                 }
+                if (wasPlaying) player.play()
             }
         } else {
             val uri = activeVideoUri ?: return@LaunchedEffect
@@ -220,6 +254,7 @@ internal fun rememberSyncedStudioPlayer(
                 playbackPosMsRef.set(pos)
                 player.seekTo(pos)
             }
+            if (wasPlaying) player.play()
         }
     }
 
@@ -232,28 +267,30 @@ internal fun rememberSyncedStudioPlayer(
         }
     }
 
-    LaunchedEffect(state.isPlaying, activeClipsForPlayer, exoPlayer) {
+    val latestEffects by rememberUpdatedState(project?.effectClips.orEmpty())
+    LaunchedEffect(state.isPlaying, exoPlayer) {
         val player = exoPlayer ?: return@LaunchedEffect
         var virtualFreezePosMs = state.playheadMs
         var lastTickMs = System.currentTimeMillis()
         while (state.isPlaying) {
+            val clipsNow = latestClips
             val now = System.currentTimeMillis()
             val dtMs = (now - lastTickMs).coerceIn(0L, 250L)
             lastTickMs = now
             if (player.playbackState == Player.STATE_ENDED) {
                 viewModel.onEvent(DubbingStudioUiEvent.SetPlaying(false))
             } else {
-                val pos = if (activeClipsForPlayer.isNotEmpty()) {
-                    val idx = player.currentMediaItemIndex.coerceIn(0, activeClipsForPlayer.lastIndex)
-                    val clip = activeClipsForPlayer[idx]
-                    val startTl = TimelineMapper.clipStartMs(activeClipsForPlayer, idx)
+                val pos = if (clipsNow.isNotEmpty()) {
+                    val idx = player.currentMediaItemIndex.coerceIn(0, clipsNow.lastIndex)
+                    val clip = clipsNow[idx]
+                    val startTl = TimelineMapper.clipStartMs(clipsNow, idx)
                     if (clip.freezeFrame) {
                         if (player.isPlaying) player.pause()
                         player.seekTo(idx, 0L)
                         virtualFreezePosMs = (virtualFreezePosMs.coerceAtLeast(startTl) + dtMs)
                         val endTl = startTl + clip.timelineDurationMs
                         if (virtualFreezePosMs >= endTl) {
-                            if (idx < activeClipsForPlayer.lastIndex) {
+                            if (idx < clipsNow.lastIndex) {
                                 player.seekTo(idx + 1, 0L)
                                 player.play()
                                 virtualFreezePosMs = endTl
@@ -293,9 +330,16 @@ internal fun rememberSyncedStudioPlayer(
                     player.currentPosition
                 }
                 playbackPosMsRef.set(pos)
+                // Smooth 30fps live GL state updates for animated VFX & keyframes during playback
+                if (clipsNow.isNotEmpty()) {
+                    val m = TimelineMapper.timelineToSource(clipsNow, pos)
+                    val c = clipsNow.getOrNull(m.clipIndex)
+                    val cStart = TimelineMapper.clipStartMs(clipsNow, m.clipIndex)
+                    liveGlStateRef.set(StudioGlFrameState.fromClipAndEffects(c, cStart, latestEffects, pos))
+                }
                 viewModel.onEvent(DubbingStudioUiEvent.UpdatePlayheadFromPlayer(pos))
             }
-            delay(60L)
+            delay(33L)
         }
     }
 

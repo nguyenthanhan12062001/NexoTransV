@@ -173,6 +173,10 @@ data class EditPlanEffect(
     val timelineEndUs: Long,
     val intensity: Float = 0.7f,
     val speed: Float = 1.0f,
+    val enabled: Boolean = true,
+    val clipId: String? = null,
+    val params: Map<String, Float> = emptyMap(),
+    val intensityKeyframes: List<EditPlanKeyframe> = emptyList(),
 )
 
 @Serializable
@@ -188,6 +192,8 @@ data class EditPlanMusicTrack(
     val anchorClipId: String? = null,
     val anchorOffsetMs: Long = 0L,
     val sourceClipId: String? = null,
+    val audioEffect: String = "NONE",
+    val trimOffsetUs: Long = 0L,
 )
 
 @Serializable
@@ -221,6 +227,15 @@ data class EditPlanClip(
     val animIn: EditPlanAnimSpec? = null,
     val animOut: EditPlanAnimSpec? = null,
     val animLoop: EditPlanAnimSpec? = null,
+    val posX: Float = 0.5f,
+    val posY: Float = 0.5f,
+    val scale: Float = 1f,
+    val transformRotationDeg: Float = 0f,
+    val keyframesX: List<EditPlanKeyframe> = emptyList(),
+    val keyframesY: List<EditPlanKeyframe> = emptyList(),
+    val keyframesScale: List<EditPlanKeyframe> = emptyList(),
+    val keyframesRotation: List<EditPlanKeyframe> = emptyList(),
+    val keyframesOpacity: List<EditPlanKeyframe> = emptyList(),
 )
 
 @Serializable

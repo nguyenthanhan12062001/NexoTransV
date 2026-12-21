@@ -255,12 +255,16 @@ class Media3VideoEditEngine(
             tempMusicWavFile = null
         }
 
+        val useDynamicShader = Media3EffectFactory.planUsesDynamicShader(plan)
         val videoItems = try {
             plan.clips.map { clip ->
                 val src = sourceMap[clip.sourceId]
                     ?: throw VideoEditException(EditStatus.INVALID_PLAN, "Thiếu nguồn media: ${clip.sourceId}")
                 val isFreezeHold = clip.freezeAtSrcUs != null && clip.freezeHoldUs > 0L
-                val clipVideoEffects = Media3EffectFactory.buildClipVideoEffects(clip)
+                val clipVideoEffects = Media3EffectFactory.buildClipVideoEffects(
+                    clip = clip,
+                    skipVisualsForUnifiedShader = useDynamicShader,
+                )
 
                 if (isFreezeHold) {
                     val freezePng = File(outFile.parentFile ?: context.cacheDir, "m3_freeze_${clip.id}_${System.nanoTime()}.png")

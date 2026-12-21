@@ -133,6 +133,15 @@ internal object EditPlanBuilder {
                 animIn = clip.animIn?.toPlanAnim(),
                 animOut = clip.animOut?.toPlanAnim(),
                 animLoop = clip.animLoop?.toPlanAnim(),
+                posX = clip.posX,
+                posY = clip.posY,
+                scale = clip.scale,
+                transformRotationDeg = clip.transformRotationDeg,
+                keyframesX = clip.keyframesX.toPlanKeyframes(),
+                keyframesY = clip.keyframesY.toPlanKeyframes(),
+                keyframesScale = clip.keyframesScale.toPlanKeyframes(),
+                keyframesRotation = clip.keyframesRotation.toPlanKeyframes(),
+                keyframesOpacity = clip.keyframesOpacity.toPlanKeyframes(),
             )
         }
 
@@ -280,7 +289,7 @@ internal object EditPlanBuilder {
             emptyList()
         }
 
-        val planEffects = project.effectClips.map { eff ->
+        val planEffects = project.effectClips.filter { it.enabled }.map { eff ->
             EditPlanEffect(
                 id = eff.id,
                 effectId = eff.effectId,
@@ -288,6 +297,10 @@ internal object EditPlanBuilder {
                 timelineEndUs = eff.endMs.coerceAtLeast(eff.startMs + 100L) * 1_000L,
                 intensity = eff.intensity.coerceIn(0f, 1f),
                 speed = eff.speed.coerceIn(0.1f, 4f),
+                enabled = eff.enabled,
+                clipId = eff.clipId,
+                params = eff.params,
+                intensityKeyframes = eff.intensityKeyframes.toPlanKeyframes(),
             )
         }
 
@@ -308,6 +321,8 @@ internal object EditPlanBuilder {
                     anchorClipId = mt.anchor?.clipId,
                     anchorOffsetMs = mt.anchor?.offsetMs ?: 0L,
                     sourceClipId = mt.sourceClipId,
+                    audioEffect = mt.audioEffect,
+                    trimOffsetUs = mt.trimOffsetMs.coerceAtLeast(0L) * 1_000L,
                 )
             }
         }
@@ -367,7 +382,16 @@ internal object EditPlanBuilder {
                     it.mask?.isActive() == true ||
                     it.chromaKey?.enabled == true ||
                     it.adjustments?.isIdentity() == false ||
-                    it.volumeKeyframes.isNotEmpty()
+                    it.volumeKeyframes.isNotEmpty() ||
+                    it.posX != 0.5f ||
+                    it.posY != 0.5f ||
+                    it.scale != 1f ||
+                    it.transformRotationDeg != 0f ||
+                    it.keyframesX.isNotEmpty() ||
+                    it.keyframesY.isNotEmpty() ||
+                    it.keyframesScale.isNotEmpty() ||
+                    it.keyframesRotation.isNotEmpty() ||
+                    it.keyframesOpacity.isNotEmpty()
             }
 
     fun mainSourceDurationMs(project: DubbingProject): Long =

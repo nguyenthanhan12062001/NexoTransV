@@ -8,6 +8,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,9 +20,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material3.Icon
@@ -27,8 +35,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -67,6 +77,7 @@ import com.nexo.transvideo.core.ui.theme.NexoShapes
 import com.nexo.transvideo.core.ui.theme.NexoTheme
 import com.nexo.transvideo.feature.dubbing.impl.PreviewAudioMode
 import com.nexo.transvideo.feature.dubbing.impl.R
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(UnstableApi::class)
@@ -93,6 +104,9 @@ internal fun VideoPreviewPane(
     onUpdateOverlay: (OverlayItem) -> Unit = {},
     onDeleteOverlay: (String) -> Unit = {},
     useGlPreviewEffects: Boolean = false,
+    onPreviewClipTransform: ((clipId: String, posX: Float, posY: Float, scale: Float, rotationDeg: Float) -> Unit)? = null,
+    onCommitClipTransform: ((clipId: String, posX: Float, posY: Float, scale: Float, rotationDeg: Float) -> Unit)? = null,
+    onToggleClipTransformKeyframe: ((clipId: String) -> Unit)? = null,
 ) {
     val palette = NexoTheme.colors
     val sourceAspect = remember(project.width, project.height) {
@@ -153,6 +167,8 @@ internal fun VideoPreviewPane(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             useController = false
+                            setKeepContentOnPlayerReset(true)
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                             player = exoPlayer
                             this.resizeMode = resizeMode
                             layoutParams = FrameLayout.LayoutParams(
@@ -172,17 +188,165 @@ internal fun VideoPreviewPane(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (!useGlPreviewEffects) {
+                            if (!useGlPreviewEffects && activeClip != null) {
                                 Modifier.graphicsLayer {
-                                    rotationZ = clipRot
-                                    scaleX = flipH
-                                    scaleY = flipV
+                                    rotationZ = clipRot + activeClip.transformRotationDeg
+                                    scaleX = flipH * activeClip.scale
+                                    scaleY = flipV * activeClip.scale
+                                    translationX = (activeClip.posX - 0.5f) * size.width
+                                    translationY = (activeClip.posY - 0.5f) * size.height
                                 }
                             } else {
                                 Modifier
                             }
                         ),
                 )
+            }
+
+            // Direct 2-finger pinch/rotate + 1-finger drag transform gesture layer for the active video clip
+            val allowDirectTransform = activeClip != null &&
+                !isCropActive &&
+                selectedOverlayId == null &&
+                onPreviewClipTransform != null
+            if (allowDirectTransform && activeClip != null) {
+                val curClip by rememberUpdatedState(activeClip)
+                val curPreviewCb by rememberUpdatedState(onPreviewClipTransform)
+                val curCommitCb by rememberUpdatedState(onCommitClipTransform)
+                var isTransforming by remember { mutableStateOf(false) }
+                var snapX by remember { mutableStateOf(false) }
+                var snapY by remember { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(activeClip.id) {
+                            detectTapGestures(
+                                onTap = { onSelectOverlay(null) },
+                                onDoubleTap = {
+                                    val c = curClip
+                                    curCommitCb?.invoke(c.id, 0.5f, 0.5f, 1f, 0f)
+                                },
+                            )
+                        }
+                        .pointerInput(activeClip.id) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                var localX = curClip.posX
+                                var localY = curClip.posY
+                                var localScale = curClip.scale
+                                var localRot = curClip.transformRotationDeg
+                                var moved = false
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val pan = event.calculatePan()
+                                    val zoom = event.calculateZoom()
+                                    val rot = event.calculateRotation()
+                                    val hasDelta = pan != Offset.Zero || abs(zoom - 1f) > 0.001f || abs(rot) > 0.05f
+                                    if (hasDelta) {
+                                        val w = size.width.toFloat().coerceAtLeast(1f)
+                                        val h = size.height.toFloat().coerceAtLeast(1f)
+                                        localX = (localX + pan.x / w).coerceIn(-0.5f, 1.5f)
+                                        localY = (localY + pan.y / h).coerceIn(-0.5f, 1.5f)
+                                        localScale = (localScale * zoom).coerceIn(0.25f, 5f)
+                                        localRot = ((localRot + rot) % 360f + 360f) % 360f
+                                        val sx = abs(localX - 0.5f) < 0.025f
+                                        val sy = abs(localY - 0.5f) < 0.025f
+                                        snapX = sx
+                                        snapY = sy
+                                        val sendX = if (sx) 0.5f else localX
+                                        val sendY = if (sy) 0.5f else localY
+                                        moved = true
+                                        isTransforming = true
+                                        curPreviewCb?.invoke(curClip.id, sendX, sendY, localScale, localRot)
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                                if (moved) {
+                                    val finalX = if (snapX) 0.5f else localX
+                                    val finalY = if (snapY) 0.5f else localY
+                                    isTransforming = false
+                                    snapX = false
+                                    snapY = false
+                                    curCommitCb?.invoke(curClip.id, finalX, finalY, localScale, localRot)
+                                }
+                            }
+                        }
+                        .testTag("preview_video_transform_surface"),
+                ) {
+                    if (isTransforming && snapX) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .fillMaxHeight()
+                                .width(1.dp)
+                                .background(Color(0xFF2DD4BF)),
+                        )
+                    }
+                    if (isTransforming && snapY) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Color(0xFF2DD4BF)),
+                        )
+                    }
+                    val hasCustomTransform = abs(activeClip.posX - 0.5f) > 0.01f ||
+                        abs(activeClip.posY - 0.5f) > 0.01f ||
+                        abs(activeClip.scale - 1f) > 0.02f ||
+                        abs(activeClip.transformRotationDeg) > 0.5f
+                    if (hasCustomTransform || isTransforming) {
+                        Surface(
+                            shape = NexoShapes.Pill,
+                            color = Color(0xCC0D1017),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 10.dp)
+                                .testTag("preview_transform_hud"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "${String.format(java.util.Locale.US, "%.2fx", activeClip.scale)} • ${activeClip.transformRotationDeg.roundToInt()}°",
+                                    color = Color(0xFF2DD4BF),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (onToggleClipTransformKeyframe != null) {
+                                    Text(
+                                        text = "◇ KF",
+                                        color = Color(0xFFFFD54F),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clickable {
+                                                curCommitCb?.invoke(activeClip.id, activeClip.posX, activeClip.posY, activeClip.scale, activeClip.transformRotationDeg)
+                                                onToggleClipTransformKeyframe(activeClip.id)
+                                            }
+                                            .testTag("preview_transform_kf_btn"),
+                                    )
+                                }
+                                Text(
+                                    text = "Đặt lại",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable {
+                                            isTransforming = false
+                                            snapX = false
+                                            snapY = false
+                                            curCommitCb?.invoke(activeClip.id, 0.5f, 0.5f, 1f, 0f)
+                                        }
+                                        .testTag("preview_transform_reset_btn"),
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Fallback filter tint overlay when Media3 GL effects are unavailable (e.g., Robolectric/legacy)

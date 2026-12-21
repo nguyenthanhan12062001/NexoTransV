@@ -58,3 +58,29 @@ Các tính năng sau **chủ đích để làm cuối cùng** sau khi lõi dựn
 - **Mô tả:** Bật chế độ `stream: true` (Server-Sent Events) khi gọi Kilo Free / Gemini API để cập nhật hiển thị từng câu phụ đề đang dịch theo thời gian thực trong `ProcessingOverlay`.
 - **Lý do hoãn:** Dịch phụ đề hiện xử lý theo lô JSON có cấu trúc (`{"translations": [...]}`), cần hoàn tất payload để ánh xạ chính xác `id` và kiểm tra chất lượng (`TranslationQualityGuard`). Non-streaming với timeout 90 giây hiện gọn, ít lỗi parse và ổn định hơn.
 - **Ghi chú:** Không đưa **OpenCode Zen** hay hệ thống `tool_calls` / `/responses` kiểu coding agent vào lộ trình vì Zen đã ngừng hỗ trợ anonymous free và không phù hợp với bài toán dịch phụ đề stateless.
+
+---
+
+## 5. Hạng mục CHỈ DÙNG CHO BẢN CÁ NHÂN (Bắt buộc chỉnh sửa trước khi phát hành lên Google Play)
+
+> **Cảnh báo:** Theo yêu cầu sử dụng cá nhân không phát hành, app hiện đang tận dụng quyền truy cập bộ nhớ rộng để quét trực tiếp toàn bộ thư viện `MediaStore` giống CapCut. **Trước khi đăng lên Google Play / Creator Program**, bắt buộc hoàn tác toàn bộ mục sau:
+
+### 5.1 Quyền bộ nhớ rộng trong `app/src/main/AndroidManifest.xml`
+Xóa 4 thẻ `<uses-permission>` sau:
+- `android.permission.READ_MEDIA_VIDEO`
+- `android.permission.READ_MEDIA_IMAGES`
+- `android.permission.READ_MEDIA_VISUAL_USER_SELECTED`
+- `android.permission.READ_EXTERNAL_STORAGE` (`android:maxSdkVersion="32"`)
+
+### 5.2 Trình chọn Media (`StudioMediaPickerSheet.kt` & `MediaStoreScanner.kt`)
+- **Hiện tại (Bản cá nhân):**
+  - Tự động xin quyền runtime (`RequestMultiplePermissions`) và quét trực tiếp `MediaStore.Video.Media.EXTERNAL_CONTENT_URI` + `MediaStore.Images.Media.EXTERNAL_CONTENT_URI` (hỗ trợ cả chế độ cấp một phần trên Android 14+ qua `READ_MEDIA_VISUAL_USER_SELECTED`).
+  - Hiển thị trực tiếp toàn bộ tab **Video**, **Ảnh**, **Album** (lưới 2 cột có ảnh bìa + số lượng tệp), thumbnail tải lười qua `loadThumbnail()`, thời lượng từ cột `DURATION`, xem trước toàn màn hình (phát video bằng `ExoPlayer` / phóng to ảnh).
+- **Khi chuyển phát hành:**
+  - Xóa hoặc vô hiệu hóa các hàm quét `MediaStore` (`scanDeviceMedia`, `queryVideos`, `queryImages`, `requiredMediaPermissions`) trong `MediaStoreScanner.kt`.
+  - Chuyển `StudioMediaPickerSheet.kt` về thuần **Android Photo Picker không cần quyền** (`ActivityResultContracts.PickMultipleVisualMedia`) + **SAF** (`ActivityResultContracts.OpenMultipleDocuments`).
+
+### 5.3 Rà soát thêm trước phát hành
+- Kiểm tra lại `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` trong `AndroidManifest.xml` (Google Play hạn chế quyền này trừ khi app thuộc nhóm whitelist hợp lệ).
+- Kiểm tra lại mục đích sử dụng `FOREGROUND_SERVICE_DATA_SYNC` và khai báo Data Safety / video demo nếu phát hành công khai.
+

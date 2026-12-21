@@ -223,6 +223,12 @@ vec2 applyVfxUv(vec2 uv, int effId, float amt, float t) {
     if (effId == 19) { // wave_distort
         return vec2(uv.x + sin(uv.y * 22.0 + t * 5.0) * 0.025 * amt, uv.y);
     }
+    if (effId == 25) { // fisheye_distort
+        vec2 p = uv - vec2(0.5);
+        float r = length(p);
+        float k = 1.0 + amt * 1.45 * r * r;
+        return p * k + vec2(0.5);
+    }
     return uv;
 }
 
@@ -260,6 +266,15 @@ void main() {
         baseRgb.b = sampleOes(uv - vec2(shift, 0.0)).b;
         float line = sin(uv.y * 420.0 + uEffectTimeSec * 12.0) * 0.04 * effAmt;
         baseRgb += vec3(line);
+    } else if (uEffectId == 21 && effAmt > 0.01) { // rgb_split
+        float shift = 0.026 * effAmt * (0.65 + 0.35 * sin(uEffectTimeSec * 7.0));
+        baseRgb.r = sampleOes(uv + vec2(shift, shift * 0.35)).r;
+        baseRgb.b = sampleOes(uv - vec2(shift, shift * 0.35)).b;
+    } else if (uEffectId == 22 && effAmt > 0.01) { // motion_blur
+        vec2 dir = vec2(cos(uEffectTimeSec * 0.8), sin(uEffectTimeSec * 0.8)) * (0.014 * effAmt);
+        baseRgb = (src.rgb * 2.0 +
+            sampleOes(uv + dir).rgb + sampleOes(uv - dir).rgb +
+            sampleOes(uv + dir * 2.0).rgb + sampleOes(uv - dir * 2.0).rgb) / 6.0;
     }
 
     if (uTransKind == 10 && uTransProgress < 0.999) { // BLUR_DISSOLVE
@@ -337,6 +352,13 @@ void main() {
     } else if (uEffectId == 15 && effAmt > 0.01) { // neon_glow
         float lum = dot(c, vec3(0.299, 0.587, 0.114));
         c += vec3(0.48, 0.36, 1.0) * smoothstep(0.55, 0.95, lum) * 0.55 * effAmt;
+    } else if (uEffectId == 23 && effAmt > 0.01) { // noise_static
+        float n = (hash12(floor(vFrameUv * 240.0) + vec2(uEffectTimeSec * 41.3, uEffectTimeSec * 29.1)) - 0.5) * 0.55 * effAmt;
+        c += vec3(n);
+    } else if (uEffectId == 24 && effAmt > 0.01) { // light_bloom
+        float lum = dot(c, vec3(0.299, 0.587, 0.114));
+        float bloom = smoothstep(0.48, 0.98, lum) * 0.52 * effAmt;
+        c += vec3(1.0, 0.95, 0.88) * bloom;
     }
 
     // Vignette (adjustment + VFX #3)
@@ -486,6 +508,11 @@ int effectIdToIndex(const std::string& effectId) {
     if (effectId == "kaleidoscope") return 18;
     if (effectId == "wave_distort") return 19;
     if (effectId == "chromatic") return 20;
+    if (effectId == "rgb_split") return 21;
+    if (effectId == "motion_blur") return 22;
+    if (effectId == "noise_static") return 23;
+    if (effectId == "light_bloom") return 24;
+    if (effectId == "fisheye_distort") return 25;
     return 0;
 }
 

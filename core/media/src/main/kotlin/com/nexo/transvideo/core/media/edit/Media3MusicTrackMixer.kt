@@ -45,12 +45,13 @@ internal object Media3MusicTrackMixer {
                 .coerceIn(0, totalFrames)
             if (startFrame >= totalFrames) continue
 
+            val trimOffsetMs = (track.trimOffsetUs / 1_000L).coerceAtLeast(0L)
             val requestedDurMs = if (track.durationUs > 0L) {
-                (track.durationUs / 1_000L).coerceAtLeast(100L)
+                trimOffsetMs + (track.durationUs / 1_000L).coerceAtLeast(100L)
             } else {
-                ((totalDurationUs - track.startUs).coerceAtLeast(1_000L) / 1_000L)
+                trimOffsetMs + ((totalDurationUs - track.startUs).coerceAtLeast(1_000L) / 1_000L)
             }
-            val decoded = runCatching {
+            val decodedFull = runCatching {
                 MediaPcmDecoder.decodeToStereoPcm(
                     context = context,
                     uriString = track.uriString,
@@ -58,6 +59,15 @@ internal object Media3MusicTrackMixer {
                     maxDurationMs = requestedDurMs,
                 )
             }.getOrNull() ?: continue
+            val trimFrames = ((trimOffsetMs * TARGET_SAMPLE_RATE) / 1_000L).toInt().coerceAtLeast(0)
+            val decoded = if (trimFrames > 0 && trimFrames * CHANNELS < decodedFull.size) {
+                decodedFull.copyOfRange(trimFrames * CHANNELS, decodedFull.size)
+            } else if (trimFrames > 0) {
+                continue
+            } else {
+                decodedFull
+            }
+            AudioFxUtil.applyInPlace(decoded, TARGET_SAMPLE_RATE, track.audioEffect)
             val srcFrames = decoded.size / CHANNELS
             if (srcFrames <= 0) continue
 

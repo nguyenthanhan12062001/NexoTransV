@@ -39,6 +39,7 @@ import com.nexo.transvideo.core.model.ChromaKeySpec
 import com.nexo.transvideo.core.model.ClipFilter
 import com.nexo.transvideo.core.model.ClipTransition
 import com.nexo.transvideo.core.model.ColorAdjustments
+import com.nexo.transvideo.core.model.EasingKind
 import com.nexo.transvideo.core.model.EffectInstance
 import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.NormalizedRect
@@ -125,6 +126,13 @@ internal fun ClipToolPanel(
     onToggleClipVolumeKeyframeAtPlayhead: (String) -> Unit = {},
     onSetFreezeHoldMs: (clipId: String, holdMs: Long) -> Unit = { _, _ -> },
     onToggleMusicAnchor: (String) -> Unit = {},
+    onUpdateEffect: (EffectInstance) -> Unit = {},
+    onToggleEffectEnabled: (String) -> Unit = {},
+    onReplaceEffect: (effectId: String, newEffectTypeId: String) -> Unit = { _, _ -> },
+    onToggleEffectKeyframe: (effectId: String, easing: EasingKind) -> Unit = { _, _ -> },
+    onSplitMusicTrackAtPlayhead: (String) -> Unit = {},
+    onMoveMusicTrack: (String, Long) -> Unit = { _, _ -> },
+    onTrimMusicTrackEnd: (String, Long) -> Unit = { _, _ -> },
 ) {
     val titleRes = when (tool) {
         ClipTool.SPEED -> R.string.dubbing_edit_speed
@@ -231,6 +239,10 @@ internal fun ClipToolPanel(
                 onDetectBeats = onDetectBeats,
                 playheadMs = playheadMs,
                 onToggleAnchor = onToggleMusicAnchor,
+                onSplitTrackAtPlayhead = onSplitMusicTrackAtPlayhead,
+                onMoveTrack = onMoveMusicTrack,
+                onTrimTrackEnd = onTrimMusicTrackEnd,
+                totalDurationMs = totalDurationMs,
             )
             ClipTool.FILTER -> {
                 val clip = selectedClip ?: fallbackClip ?: return@StudioDockedPanel
@@ -264,6 +276,10 @@ internal fun ClipToolPanel(
                 onDeleteMarker = onDeleteMarker,
                 onToggleMainTrackMagnet = onToggleMainTrackMagnet,
                 onSplitAllAtPlayhead = onSplitAllAtPlayhead,
+                onUpdateEffect = onUpdateEffect,
+                onToggleEffectEnabled = onToggleEffectEnabled,
+                onReplaceEffect = onReplaceEffect,
+                onToggleEffectKeyframe = onToggleEffectKeyframe,
             )
             ClipTool.LAYER_MASK -> {
                 val clip = selectedClip ?: return@StudioDockedPanel

@@ -14,6 +14,8 @@ import com.nexo.transvideo.core.model.ClipTransition
 import com.nexo.transvideo.core.model.ColorAdjustments
 import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.EasingKind
+import com.nexo.transvideo.core.model.EasingSpec
 import com.nexo.transvideo.core.model.EffectInstance
 import com.nexo.transvideo.core.model.ExportPlatformPreset
 import com.nexo.transvideo.core.model.FloatKeyframe
@@ -194,6 +196,24 @@ internal class DubbingStudioEditHandler(
             is DubbingStudioUiEvent.ApplyExportPlatformPreset -> handleApplyExportPlatformPreset(event.preset)
             is DubbingStudioUiEvent.UpdateExportConfig -> handleUpdateExportConfig(event.config)
             is DubbingStudioUiEvent.DetectMusicBeats -> handleDetectMusicBeats(event.trackId)
+            is DubbingStudioUiEvent.PreviewClipTransform -> previewClipTransform {
+                EditOps.setClipTransform(it, emptyList(), emptyList(), event.clipId, event.posX, event.posY, event.scale, event.rotationDeg)
+            }
+            is DubbingStudioUiEvent.SetClipTransform -> commitClipTransform {
+                EditOps.setClipTransform(it.videoClips, it.segments, it.importedSegments, event.clipId, event.posX, event.posY, event.scale, event.rotationDeg)
+            }
+            is DubbingStudioUiEvent.ToggleClipTransformKeyframeAtPlayhead -> handleToggleClipTransformKeyframe(event.clipId, event.easing)
+            is DubbingStudioUiEvent.MoveClipKeyframe -> handleMoveClipKeyframe(event.clipId, event.oldRelMs, event.newRelMs)
+            is DubbingStudioUiEvent.SetClipKeyframeEasing -> handleSetClipKeyframeEasing(event.clipId, event.relMs, event.easing)
+            is DubbingStudioUiEvent.DeleteClipKeyframe -> handleDeleteClipKeyframe(event.clipId, event.relMs)
+            is DubbingStudioUiEvent.UpdateEffectClip -> handleUpdateEffectClip(event.effect)
+            is DubbingStudioUiEvent.ToggleEffectEnabled -> handleToggleEffectEnabled(event.effectId)
+            is DubbingStudioUiEvent.ReplaceEffectClip -> handleReplaceEffectClip(event.effectId, event.newEffectTypeId)
+            is DubbingStudioUiEvent.ToggleEffectIntensityKeyframe -> handleToggleEffectIntensityKeyframe(event.effectId, event.easing)
+            is DubbingStudioUiEvent.SplitMusicTrackAtPlayhead -> handleSplitMusicTrackAtPlayhead(event.trackId)
+            is DubbingStudioUiEvent.MoveMusicTrack -> handleMoveMusicTrack(event.trackId, event.newStartMs)
+            is DubbingStudioUiEvent.TrimMusicTrackEnd -> handleTrimMusicTrackEnd(event.trackId, event.newDurationMs)
+            is DubbingStudioUiEvent.AddMediaBatchFromUris -> handleAddMediaBatchFromUris(event.items)
             else -> return false
         }
         return true
@@ -451,7 +471,16 @@ internal class DubbingStudioEditHandler(
             newOriginId = newOriginId,
         )
         if (result.clips == snapshot.videoClips) return
-        commitEdit(proj, result.clips, result.segments, result.importedSegments, nextSelectedClipId = newClipId)
+        val dupIdx = result.clips.indexOfFirst { it.id == newClipId }
+        val dupStartMs = if (dupIdx >= 0) TimelineMapper.clipStartMs(result.clips, dupIdx) else null
+        commitEdit(
+            proj = proj,
+            nextClips = result.clips,
+            nextSegments = result.segments,
+            nextImported = result.importedSegments,
+            nextSelectedClipId = newClipId,
+            seekAfterMs = dupStartMs,
+        )
     }
 
     private fun handleMoveClip(fromIndex: Int, toIndex: Int) {
@@ -936,6 +965,202 @@ internal class DubbingStudioEditHandler(
                         canRedo = undoStack.canRedo,
                     )
                 }
+            }
+        }
+    }
+
+    private fun handleToggleClipTransformKeyframe(clipId: String, easing: EasingKind) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val idx = snapshot.videoClips.indexOfFirst { it.id == clipId }
+        if (idx < 0) return
+        val clip = snapshot.videoClips[idx]
+        val startMs = TimelineMapper.clipStartMs(snapshot.videoClips, idx)
+        val relMs = (localState.value.playheadMs - startMs).coerceIn(0L, clip.timelineDurationMs)
+        val hasKf = clip.keyframesScale.any { kotlin.math.abs(it.tMs - relMs) <= 50L } ||
+            clip.keyframesX.any { kotlin.math.abs(it.tMs - relMs) <= 50L } ||
+            clip.keyframesRotation.any { kotlin.math.abs(it.tMs - relMs) <= 50L }
+        val spec = EasingSpec(easing)
+        val updated = if (hasKf) {
+            clip.copy(
+                keyframesX = EditOps.deleteFloatKeyframe(clip.keyframesX, relMs, 50L),
+                keyframesY = EditOps.deleteFloatKeyframe(clip.keyframesY, relMs, 50L),
+                keyframesScale = EditOps.deleteFloatKeyframe(clip.keyframesScale, relMs, 50L),
+                keyframesRotation = EditOps.deleteFloatKeyframe(clip.keyframesRotation, relMs, 50L),
+                keyframesOpacity = EditOps.deleteFloatKeyframe(clip.keyframesOpacity, relMs, 50L),
+            )
+        } else {
+            clip.copy(
+                keyframesX = EditOps.addOrUpdateFloatKeyframe(clip.keyframesX, FloatKeyframe(relMs, clip.posX, spec), 50L),
+                keyframesY = EditOps.addOrUpdateFloatKeyframe(clip.keyframesY, FloatKeyframe(relMs, clip.posY, spec), 50L),
+                keyframesScale = EditOps.addOrUpdateFloatKeyframe(clip.keyframesScale, FloatKeyframe(relMs, clip.scale, spec), 50L),
+                keyframesRotation = EditOps.addOrUpdateFloatKeyframe(clip.keyframesRotation, FloatKeyframe(relMs, clip.transformRotationDeg, spec), 50L),
+                keyframesOpacity = EditOps.addOrUpdateFloatKeyframe(clip.keyframesOpacity, FloatKeyframe(relMs, clip.opacity, spec), 50L),
+            )
+        }
+        val nextClips = snapshot.videoClips.toMutableList().apply { set(idx, updated) }
+        commitEdit(proj, nextClips, snapshot.segments, snapshot.importedSegments)
+    }
+
+    private fun handleMoveClipKeyframe(clipId: String, oldRelMs: Long, newRelMs: Long) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val idx = snapshot.videoClips.indexOfFirst { it.id == clipId }
+        if (idx < 0) return
+        val clip = snapshot.videoClips[idx]
+        val maxMs = clip.timelineDurationMs
+        val updated = clip.copy(
+            keyframesX = EditOps.moveFloatKeyframe(clip.keyframesX, oldRelMs, newRelMs, maxMs),
+            keyframesY = EditOps.moveFloatKeyframe(clip.keyframesY, oldRelMs, newRelMs, maxMs),
+            keyframesScale = EditOps.moveFloatKeyframe(clip.keyframesScale, oldRelMs, newRelMs, maxMs),
+            keyframesRotation = EditOps.moveFloatKeyframe(clip.keyframesRotation, oldRelMs, newRelMs, maxMs),
+            keyframesOpacity = EditOps.moveFloatKeyframe(clip.keyframesOpacity, oldRelMs, newRelMs, maxMs),
+            volumeKeyframes = EditOps.moveFloatKeyframe(clip.volumeKeyframes, oldRelMs, newRelMs, maxMs),
+        )
+        val nextClips = snapshot.videoClips.toMutableList().apply { set(idx, updated) }
+        commitEdit(proj, nextClips, snapshot.segments, snapshot.importedSegments)
+    }
+
+    private fun handleSetClipKeyframeEasing(clipId: String, relMs: Long, easing: EasingKind) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val idx = snapshot.videoClips.indexOfFirst { it.id == clipId }
+        if (idx < 0) return
+        val clip = snapshot.videoClips[idx]
+        val spec = EasingSpec(easing)
+        val updated = clip.copy(
+            keyframesX = EditOps.setFloatKeyframeEasing(clip.keyframesX, relMs, spec),
+            keyframesY = EditOps.setFloatKeyframeEasing(clip.keyframesY, relMs, spec),
+            keyframesScale = EditOps.setFloatKeyframeEasing(clip.keyframesScale, relMs, spec),
+            keyframesRotation = EditOps.setFloatKeyframeEasing(clip.keyframesRotation, relMs, spec),
+            keyframesOpacity = EditOps.setFloatKeyframeEasing(clip.keyframesOpacity, relMs, spec),
+            volumeKeyframes = EditOps.setFloatKeyframeEasing(clip.volumeKeyframes, relMs, spec),
+        )
+        val nextClips = snapshot.videoClips.toMutableList().apply { set(idx, updated) }
+        commitEdit(proj, nextClips, snapshot.segments, snapshot.importedSegments)
+    }
+
+    private fun handleDeleteClipKeyframe(clipId: String, relMs: Long) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val idx = snapshot.videoClips.indexOfFirst { it.id == clipId }
+        if (idx < 0) return
+        val clip = snapshot.videoClips[idx]
+        val updated = clip.copy(
+            keyframesX = EditOps.deleteFloatKeyframe(clip.keyframesX, relMs, 50L),
+            keyframesY = EditOps.deleteFloatKeyframe(clip.keyframesY, relMs, 50L),
+            keyframesScale = EditOps.deleteFloatKeyframe(clip.keyframesScale, relMs, 50L),
+            keyframesRotation = EditOps.deleteFloatKeyframe(clip.keyframesRotation, relMs, 50L),
+            keyframesOpacity = EditOps.deleteFloatKeyframe(clip.keyframesOpacity, relMs, 50L),
+            volumeKeyframes = EditOps.deleteFloatKeyframe(clip.volumeKeyframes, relMs, 50L),
+        )
+        val nextClips = snapshot.videoClips.toMutableList().apply { set(idx, updated) }
+        commitEdit(proj, nextClips, snapshot.segments, snapshot.importedSegments)
+    }
+
+    private fun handleUpdateEffectClip(effect: EffectInstance) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextEffects = EditOps.updateEffectClip(snapshot.effectClips, effect)
+        if (nextEffects == snapshot.effectClips) return
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextEffectClips = nextEffects)
+    }
+
+    private fun handleToggleEffectEnabled(effectId: String) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextEffects = EditOps.toggleEffectEnabled(snapshot.effectClips, effectId)
+        if (nextEffects == snapshot.effectClips) return
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextEffectClips = nextEffects)
+    }
+
+    private fun handleReplaceEffectClip(effectId: String, newEffectTypeId: String) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextEffects = EditOps.replaceEffectClip(snapshot.effectClips, effectId, newEffectTypeId)
+        if (nextEffects == snapshot.effectClips) return
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextEffectClips = nextEffects)
+    }
+
+    private fun handleToggleEffectIntensityKeyframe(effectId: String, easing: EasingKind) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextEffects = EditOps.toggleEffectIntensityKeyframe(
+            effects = snapshot.effectClips,
+            effectId = effectId,
+            playheadMs = localState.value.playheadMs,
+            easing = EasingSpec(easing),
+        )
+        if (nextEffects == snapshot.effectClips) return
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextEffectClips = nextEffects)
+    }
+
+    private fun handleSplitMusicTrackAtPlayhead(trackId: String) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val rightId = "aud_${UUID.randomUUID().toString().take(8)}"
+        val nextTracks = EditOps.splitAudioTrack(snapshot.musicTracks, trackId, localState.value.playheadMs, rightId)
+        if (nextTracks == snapshot.musicTracks) return
+        localState.update { it.copy(selectedMusicTrackId = rightId) }
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextMusicTracks = nextTracks)
+    }
+
+    private fun handleMoveMusicTrack(trackId: String, newStartMs: Long) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextTracks = EditOps.moveAudioTrack(snapshot.musicTracks, trackId, newStartMs)
+        if (nextTracks == snapshot.musicTracks) return
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextMusicTracks = nextTracks)
+    }
+
+    private fun handleTrimMusicTrackEnd(trackId: String, newDurationMs: Long) {
+        val proj = currentState().project ?: return
+        val snapshot = currentSnapshot(proj)
+        val nextTracks = EditOps.trimAudioTrackEnd(snapshot.musicTracks, trackId, newDurationMs)
+        if (nextTracks == snapshot.musicTracks) return
+        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, nextMusicTracks = nextTracks)
+    }
+
+    private fun handleAddMediaBatchFromUris(items: List<Pair<String, String>>) {
+        if (items.isEmpty()) return
+        val proj = currentState().project ?: return
+        val before = currentSnapshot(proj)
+        undoStack.pushBeforeEdit(before)
+        localState.update {
+            it.copy(
+                canUndo = undoStack.canUndo,
+                canRedo = undoStack.canRedo,
+                lastExportedEditRevision = it.lastExportedEditRevision ?: proj.editRevision,
+            )
+        }
+        scope.launch {
+            var lastAddedId: String? = null
+            var anyAdded = false
+            for ((uriStr, name) in items) {
+                dubbingRepository.addMediaSourceAndClip(
+                    projectId = projectId,
+                    videoUriString = uriStr,
+                    displayName = name,
+                    insertAtTimelineMs = null,
+                ).onSuccess { updated ->
+                    anyAdded = true
+                    lastAddedId = updated.videoClips.lastOrNull()?.id
+                }
+            }
+            if (anyAdded) {
+                localState.update {
+                    it.copy(
+                        studioMode = StudioMode.EDIT,
+                        selectedClipId = lastAddedId ?: it.selectedClipId,
+                        canUndo = undoStack.canUndo,
+                        canRedo = undoStack.canRedo,
+                    )
+                }
+                sendEffect(DubbingStudioEffect.TriggerHaptic)
+            } else {
+                undoStack.discardLastUndo()
+                localState.update { it.copy(canUndo = undoStack.canUndo, canRedo = undoStack.canRedo) }
+                sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_add_clip_err)))
             }
         }
     }

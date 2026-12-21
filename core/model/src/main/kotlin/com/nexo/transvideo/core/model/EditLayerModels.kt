@@ -318,6 +318,9 @@ data class EffectInstance(
     val speed: Float = 1.0f,
     val params: Map<String, Float> = emptyMap(),
     val applyToAll: Boolean = true,
+    val enabled: Boolean = true,
+    val clipId: String? = null,
+    val intensityKeyframes: List<FloatKeyframe> = emptyList(),
 )
 
 @Serializable
@@ -443,6 +446,11 @@ object BuiltInEditCatalog {
         Triple("kaleidoscope", "Kính vạn hoa", EffectCategory.DISTORT),
         Triple("wave_distort", "Gợn sóng", EffectCategory.DISTORT),
         Triple("chromatic", "Tách sắc", EffectCategory.DISTORT),
+        Triple("rgb_split", "Tách RGB", EffectCategory.GLITCH),
+        Triple("motion_blur", "Mờ chuyển động", EffectCategory.BASIC),
+        Triple("noise_static", "Nhiễu hạt TV", EffectCategory.GLITCH),
+        Triple("light_bloom", "Hào quang sáng", EffectCategory.LIGHT),
+        Triple("fisheye_distort", "Mắt cá", EffectCategory.DISTORT),
     )
 
     val textTemplates: List<TextTemplatePreset> = listOf(

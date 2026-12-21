@@ -13,6 +13,8 @@ import com.nexo.transvideo.core.model.DubSegment
 import com.nexo.transvideo.core.model.DubbingAudioConfig
 import com.nexo.transvideo.core.model.DubbingGlossaryEntry
 import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.EasingKind
+import com.nexo.transvideo.core.model.EffectInstance
 import com.nexo.transvideo.core.model.ExportPlatformPreset
 import com.nexo.transvideo.core.model.FloatKeyframe
 import com.nexo.transvideo.core.model.LayerMask
@@ -380,6 +382,20 @@ sealed interface DubbingStudioUiEvent {
     data class SetClipVolumeKeyframes(val clipId: String, val keyframes: List<FloatKeyframe>) : DubbingStudioUiEvent
     data class ToggleClipVolumeKeyframeAtPlayhead(val clipId: String) : DubbingStudioUiEvent
     data class SetClipFreezeHoldMs(val clipId: String, val holdMs: Long) : DubbingStudioUiEvent
+    data class PreviewClipTransform(val clipId: String, val posX: Float, val posY: Float, val scale: Float, val rotationDeg: Float) : DubbingStudioUiEvent
+    data class SetClipTransform(val clipId: String, val posX: Float, val posY: Float, val scale: Float, val rotationDeg: Float) : DubbingStudioUiEvent
+    data class ToggleClipTransformKeyframeAtPlayhead(val clipId: String, val easing: EasingKind = EasingKind.LINEAR) : DubbingStudioUiEvent
+    data class MoveClipKeyframe(val clipId: String, val oldRelMs: Long, val newRelMs: Long) : DubbingStudioUiEvent
+    data class SetClipKeyframeEasing(val clipId: String, val relMs: Long, val easing: EasingKind) : DubbingStudioUiEvent
+    data class DeleteClipKeyframe(val clipId: String, val relMs: Long) : DubbingStudioUiEvent
+    data class UpdateEffectClip(val effect: EffectInstance) : DubbingStudioUiEvent
+    data class ToggleEffectEnabled(val effectId: String) : DubbingStudioUiEvent
+    data class ReplaceEffectClip(val effectId: String, val newEffectTypeId: String) : DubbingStudioUiEvent
+    data class ToggleEffectIntensityKeyframe(val effectId: String, val easing: EasingKind = EasingKind.LINEAR) : DubbingStudioUiEvent
+    data class SplitMusicTrackAtPlayhead(val trackId: String) : DubbingStudioUiEvent
+    data class MoveMusicTrack(val trackId: String, val newStartMs: Long) : DubbingStudioUiEvent
+    data class TrimMusicTrackEnd(val trackId: String, val newDurationMs: Long) : DubbingStudioUiEvent
+    data class AddMediaBatchFromUris(val items: List<Pair<String, String>>) : DubbingStudioUiEvent
 }
 
 sealed interface DubbingStudioEffect {

@@ -690,4 +690,8 @@
     <string name="dubbing_edit_batch_mute">Tắt tiếng</string>
     <string name="dubbing_edit_batch_speed_2x">2.0x</string>
     <string name="dubbing_edit_batch_delete">Xóa (%1$d)</string>
+    <string name="dubbing_edit_kf_delete_short">Xóa ◇</string>
+    <string name="dubbing_edit_music_split_btn">Tách âm tại con trỏ</string>
+    <string name="dubbing_media_picker_title">Chọn Media</string>
+    <string name="dubbing_media_picker_subtitle">Video, Ảnh &amp; Album trên thiết bị</string>
 </resources>

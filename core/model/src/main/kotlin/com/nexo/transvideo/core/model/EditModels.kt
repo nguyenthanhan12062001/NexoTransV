@@ -155,6 +155,9 @@ data class AudioOverlayTrack(
     val sourceClipId: String? = null,
     val muted: Boolean = false,
     val keyframesVolume: List<FloatKeyframe> = emptyList(),
+    val audioEffect: String = "NONE",
+    val trimOffsetMs: Long = 0L,
+    val sourceDurationMs: Long = 0L,
 )
 
 @Serializable
@@ -199,6 +202,15 @@ data class VideoClip(
     val animIn: AnimSpec? = null,
     val animOut: AnimSpec? = null,
     val animLoop: AnimSpec? = null,
+    val posX: Float = 0.5f,
+    val posY: Float = 0.5f,
+    val scale: Float = 1f,
+    val transformRotationDeg: Float = 0f,
+    val keyframesX: List<FloatKeyframe> = emptyList(),
+    val keyframesY: List<FloatKeyframe> = emptyList(),
+    val keyframesScale: List<FloatKeyframe> = emptyList(),
+    val keyframesRotation: List<FloatKeyframe> = emptyList(),
+    val keyframesOpacity: List<FloatKeyframe> = emptyList(),
 ) {
     val safeSpeed: Float
         get() = speed.coerceIn(MIN_SPEED, MAX_SPEED)

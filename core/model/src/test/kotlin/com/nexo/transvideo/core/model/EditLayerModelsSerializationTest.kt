@@ -109,7 +109,7 @@ class EditLayerModelsSerializationTest {
         val decoded = json.decodeFromString<DubbingProject>(encoded)
         assertEquals(project, decoded)
         assertNotNull(decoded.videoClips.first().speedCurve)
-        assertEquals(20, BuiltInEditCatalog.videoEffects.size)
+        assertEquals(25, BuiltInEditCatalog.videoEffects.size)
         assertEquals(12, BuiltInEditCatalog.textTemplates.size)
         assertEquals(12, BuiltInEditCatalog.builtInStickers.size)
     }

@@ -101,31 +101,60 @@ object Media3EffectFactory {
     /**
      * Builds per-clip Media3 video effects for [Media3VideoEditEngine] export.
      */
-    fun buildClipVideoEffects(clip: EditPlanClip): List<Effect> {
+    fun planUsesDynamicShader(plan: EditPlan): Boolean =
+        plan.effects.any { it.enabled } ||
+            plan.clips.any {
+                it.mask != null ||
+                    it.chromaKey?.enabled == true ||
+                    it.posX != 0.5f ||
+                    it.posY != 0.5f ||
+                    it.scale != 1f ||
+                    it.transformRotationDeg != 0f ||
+                    it.opacity < 0.999f ||
+                    it.keyframesX.isNotEmpty() ||
+                    it.keyframesY.isNotEmpty() ||
+                    it.keyframesScale.isNotEmpty() ||
+                    it.keyframesRotation.isNotEmpty() ||
+                    it.keyframesOpacity.isNotEmpty() ||
+                    (it.adjustments?.let { adj ->
+                        adj.vignette > 0.005f || adj.grain > 0.005f || adj.sharpen > 0.01f ||
+                            abs(adj.temperature) > 0.005f || abs(adj.tint) > 0.005f || adj.fade > 0.005f
+                    } == true)
+            }
+
+    /**
+     * Builds per-clip Media3 video effects for [Media3VideoEditEngine] export.
+     */
+    fun buildClipVideoEffects(
+        clip: EditPlanClip,
+        skipVisualsForUnifiedShader: Boolean = false,
+    ): List<Effect> {
         val effects = mutableListOf<Effect>()
-        clip.crop?.takeIf {
-            it.right > it.left && it.bottom > it.top &&
-                (it.left > 0.002f || it.top > 0.002f || it.right < 0.998f || it.bottom < 0.998f)
-        }?.let { crop ->
-            val ndcLeft = (crop.left * 2f - 1f).coerceIn(-1f, 0.99f)
-            val ndcRight = (crop.right * 2f - 1f).coerceIn((ndcLeft + 0.01f).coerceAtMost(1f), 1f)
-            val ndcBottom = (1f - crop.bottom * 2f).coerceIn(-1f, 0.99f)
-            val ndcTop = (1f - crop.top * 2f).coerceIn((ndcBottom + 0.01f).coerceAtMost(1f), 1f)
-            effects += Crop(ndcLeft, ndcRight, ndcBottom, ndcTop)
-        }
+        if (!skipVisualsForUnifiedShader) {
+            clip.crop?.takeIf {
+                it.right > it.left && it.bottom > it.top &&
+                    (it.left > 0.002f || it.top > 0.002f || it.right < 0.998f || it.bottom < 0.998f)
+            }?.let { crop ->
+                val ndcLeft = (crop.left * 2f - 1f).coerceIn(-1f, 0.99f)
+                val ndcRight = (crop.right * 2f - 1f).coerceIn((ndcLeft + 0.01f).coerceAtMost(1f), 1f)
+                val ndcBottom = (1f - crop.bottom * 2f).coerceIn(-1f, 0.99f)
+                val ndcTop = (1f - crop.top * 2f).coerceIn((ndcBottom + 0.01f).coerceAtMost(1f), 1f)
+                effects += Crop(ndcLeft, ndcRight, ndcBottom, ndcTop)
+            }
 
-        val normRot = ((clip.rotationDeg % 360) + 360) % 360
-        val sx = if (clip.flipH) -1f else 1f
-        val sy = if (clip.flipV) -1f else 1f
-        if (normRot != 0 || sx < 0f || sy < 0f) {
-            effects += ScaleAndRotateTransformation.Builder()
-                .setScale(sx, sy)
-                .setRotationDegrees(-normRot.toFloat())
-                .build()
-        }
+            val normRot = ((clip.rotationDeg % 360) + 360) % 360
+            val sx = if (clip.flipH) -1f else 1f
+            val sy = if (clip.flipV) -1f else 1f
+            if (normRot != 0 || sx < 0f || sy < 0f) {
+                effects += ScaleAndRotateTransformation.Builder()
+                    .setScale(sx, sy)
+                    .setRotationDegrees(-normRot.toFloat())
+                    .build()
+            }
 
-        buildColorMatrixForFilterAndAdjustments(clip.filter, clip.adjustments)?.let { matrix ->
-            effects += StaticRgbMatrix(matrix)
+            buildColorMatrixForFilterAndAdjustments(clip.filter, clip.adjustments)?.let { matrix ->
+                effects += StaticRgbMatrix(matrix)
+            }
         }
 
         val isFreezeHold = clip.freezeAtSrcUs != null && clip.freezeHoldUs > 0L
@@ -165,6 +194,9 @@ object Media3EffectFactory {
             Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
         } else {
             Presentation.LAYOUT_SCALE_TO_FIT
+        }
+        if (planUsesDynamicShader(plan)) {
+            effects += DynamicStudioGlEffect.forExportPlan(plan)
         }
         effects += Presentation.createForWidthAndHeight(targetW, targetH, layout)
 

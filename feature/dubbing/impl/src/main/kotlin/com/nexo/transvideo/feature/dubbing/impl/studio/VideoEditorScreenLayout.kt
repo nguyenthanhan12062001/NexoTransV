@@ -7,10 +7,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import com.nexo.transvideo.core.model.DubbingProject
+import com.nexo.transvideo.core.model.EasingKind
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.feature.dubbing.impl.ClipTool
 import com.nexo.transvideo.feature.dubbing.impl.DockedProcessingBanner
@@ -54,6 +59,8 @@ internal fun VideoEditorScreenLayout(
     modifier: Modifier = Modifier,
     useGlPreviewEffects: Boolean = false,
 ) {
+    var showMediaPicker by remember { mutableStateOf(false) }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isPortrait = maxHeight > maxWidth
         val laneHeight = if (isPortrait) 40.dp else 36.dp
@@ -128,6 +135,15 @@ internal fun VideoEditorScreenLayout(
                     onUpdateOverlay = { onEvent(DubbingStudioUiEvent.UpdateOverlay(it)) },
                     onDeleteOverlay = { onEvent(DubbingStudioUiEvent.DeleteOverlay(it)) },
                     useGlPreviewEffects = useGlPreviewEffects,
+                    onPreviewClipTransform = { clipId, x, y, scale, rot ->
+                        onEvent(DubbingStudioUiEvent.PreviewClipTransform(clipId, x, y, scale, rot))
+                    },
+                    onCommitClipTransform = { clipId, x, y, scale, rot ->
+                        onEvent(DubbingStudioUiEvent.SetClipTransform(clipId, x, y, scale, rot))
+                    },
+                    onToggleClipTransformKeyframe = { clipId ->
+                        onEvent(DubbingStudioUiEvent.ToggleClipTransformKeyframeAtPlayhead(clipId, EasingKind.EASE_IN_OUT))
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -234,6 +250,13 @@ internal fun VideoEditorScreenLayout(
                     onToggleClipVolumeKeyframeAtPlayhead = { onEvent(DubbingStudioUiEvent.ToggleClipVolumeKeyframeAtPlayhead(it)) },
                     onSetFreezeHoldMs = { id, holdMs -> onEvent(DubbingStudioUiEvent.SetClipFreezeHoldMs(id, holdMs)) },
                     onToggleMusicAnchor = { onEvent(DubbingStudioUiEvent.ToggleMusicTrackAnchor(it)) },
+                    onUpdateEffect = { onEvent(DubbingStudioUiEvent.UpdateEffectClip(it)) },
+                    onToggleEffectEnabled = { onEvent(DubbingStudioUiEvent.ToggleEffectEnabled(it)) },
+                    onReplaceEffect = { fxId, newType -> onEvent(DubbingStudioUiEvent.ReplaceEffectClip(fxId, newType)) },
+                    onToggleEffectKeyframe = { fxId, easing -> onEvent(DubbingStudioUiEvent.ToggleEffectIntensityKeyframe(fxId, easing)) },
+                    onSplitMusicTrackAtPlayhead = { onEvent(DubbingStudioUiEvent.SplitMusicTrackAtPlayhead(it)) },
+                    onMoveMusicTrack = { id, startMs -> onEvent(DubbingStudioUiEvent.MoveMusicTrack(id, startMs)) },
+                    onTrimMusicTrackEnd = { id, durMs -> onEvent(DubbingStudioUiEvent.TrimMusicTrackEnd(id, durMs)) },
                 )
             } else {
                 MultiTrackTimeline(
@@ -275,7 +298,7 @@ internal fun VideoEditorScreenLayout(
                     onPreviewTrimStart = { id, ms -> onEvent(DubbingStudioUiEvent.PreviewTrimClipStart(id, ms)) },
                     onPreviewTrimEnd = { id, ms -> onEvent(DubbingStudioUiEvent.PreviewTrimClipEnd(id, ms)) },
                     onCommitTrim = { onEvent(DubbingStudioUiEvent.CommitTrim) },
-                    onAddClipClick = onOpenAddClipPicker,
+                    onAddClipClick = { showMediaPicker = true },
                     overlays = project.overlays,
                     selectedOverlayId = state.selectedOverlayId,
                     musicTracks = project.musicTracks,
@@ -285,6 +308,18 @@ internal fun VideoEditorScreenLayout(
                     markers = project.markers,
                     mainTrackMagnet = project.mainTrackMagnet,
                     selectedClipIds = state.selectedClipIds,
+                    onToggleClipTransformKeyframe = { clipId, easing ->
+                        onEvent(DubbingStudioUiEvent.ToggleClipTransformKeyframeAtPlayhead(clipId, easing))
+                    },
+                    onMoveClipKeyframe = { clipId, oldMs, newMs ->
+                        onEvent(DubbingStudioUiEvent.MoveClipKeyframe(clipId, oldMs, newMs))
+                    },
+                    onSetClipKeyframeEasing = { clipId, relMs, easing ->
+                        onEvent(DubbingStudioUiEvent.SetClipKeyframeEasing(clipId, relMs, easing))
+                    },
+                    onDeleteClipKeyframe = { clipId, relMs ->
+                        onEvent(DubbingStudioUiEvent.DeleteClipKeyframe(clipId, relMs))
+                    },
                 )
             }
 
@@ -300,7 +335,7 @@ internal fun VideoEditorScreenLayout(
                 onSelectMode = { onEvent(DubbingStudioUiEvent.SetStudioMode(it)) },
                 onOpenSheet = { onEvent(DubbingStudioUiEvent.OpenSheetTab(it)) },
                 onEditBackLevel = { onEvent(DubbingStudioUiEvent.ClearClipSelection) },
-                onEditAddClip = onOpenAddClipPicker,
+                onEditAddClip = { showMediaPicker = true },
                 onEditSplitClip = { onEvent(DubbingStudioUiEvent.SplitClipAtPlayhead) },
                 onEditDeleteClip = { onEvent(DubbingStudioUiEvent.DeleteSelectedClip) },
                 onEditDuplicateClip = { onEvent(DubbingStudioUiEvent.DuplicateSelectedClip) },
@@ -319,5 +354,17 @@ internal fun VideoEditorScreenLayout(
                 onEditSetCoverFrame = { onEvent(DubbingStudioUiEvent.SetCoverFrameAtPlayhead) },
             )
         }
+    }
+
+    if (showMediaPicker) {
+        StudioMediaPickerDialog(
+            onDismiss = { showMediaPicker = false },
+            onConfirmSelection = { items ->
+                showMediaPicker = false
+                if (items.isNotEmpty()) {
+                    onEvent(DubbingStudioUiEvent.AddMediaBatchFromUris(items))
+                }
+            },
+        )
     }
 }

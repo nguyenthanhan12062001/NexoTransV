@@ -419,32 +419,51 @@ internal fun VideoClipLaneContent(
                 val startCd = stringResource(R.string.dubbing_edit_trim_start_cd)
                 val endCd = stringResource(R.string.dubbing_edit_trim_end_cd)
 
-                if (leftX in -touchHalfPx..(viewportWidthPx + touchHalfPx)) {
+                val startDragSrc = rememberUpdatedState(clip.srcStartMs)
+                val endDragSrc = rememberUpdatedState(clip.srcEndMs)
+                val curClip = rememberUpdatedState(clip)
+                val curPxPerSec = rememberUpdatedState(pxPerSec)
+                val curStartTl = rememberUpdatedState(clipStartTl)
+                val curEndTl = rememberUpdatedState(clipEndTl)
+                var isDraggingStart by remember(clip.id) { mutableStateOf(false) }
+                var isDraggingEnd by remember(clip.id) { mutableStateOf(false) }
+
+                if (isDraggingStart || leftX in -touchHalfPx..(viewportWidthPx + touchHalfPx)) {
                     var dragStartSrc by remember(clip.id) { mutableFloatStateOf(clip.srcStartMs.toFloat()) }
+                    var originStartTl by remember(clip.id) { mutableStateOf(clipStartTl) }
+                    var originSrcStart by remember(clip.id) { mutableStateOf(clip.srcStartMs) }
                     TrimHandleOverlay(
                         isStart = true,
                         stateDesc = startCd,
                         color = selectionColor,
-                        offsetX = (leftX - touchHalfPx).roundToInt(),
+                        offsetX = (leftX - touchHalfPx).roundToInt().coerceIn(-touchHalfPx.roundToInt(), (viewportWidthPx - touchHalfPx).roundToInt()),
                         testTag = "clip_trim_start_handle",
-                        onDragStart = { dragStartSrc = clip.srcStartMs.toFloat() },
+                        onDragStart = {
+                            isDraggingStart = true
+                            originSrcStart = startDragSrc.value
+                            originStartTl = curStartTl.value
+                            dragStartSrc = originSrcStart.toFloat()
+                        },
                         onDragDelta = { dx ->
-                            dragStartSrc += (dx / pxPerSec) * 1000f * clip.safeSpeed
-                            val deltaFromOrig = ((dragStartSrc.roundToLong() - clip.srcStartMs) / clip.safeSpeed).toLong()
-                            val snappedTl = computeSnap(clipStartTl + deltaFromOrig, clip.id)
+                            val c = curClip.value
+                            val pps = curPxPerSec.value.coerceAtLeast(1f)
+                            dragStartSrc += (dx / pps) * 1000f * c.safeSpeed
+                            val deltaTl = ((dragStartSrc.roundToLong() - originSrcStart) / c.safeSpeed).toLong()
+                            val snappedTl = computeSnap(originStartTl + deltaTl, c.id)
                             snapLineMs = snappedTl
                             if (snappedTl != null && snappedTl != lastSnappedMs) {
                                 lastSnappedMs = snappedTl
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
                             val targetSrc = if (snappedTl != null) {
-                                clip.srcStartMs + ((snappedTl - clipStartTl) * clip.safeSpeed).toLong()
+                                originSrcStart + ((snappedTl - originStartTl) * c.safeSpeed).toLong()
                             } else {
                                 dragStartSrc.roundToLong()
                             }
-                            latestOnPreviewStart(clip.id, targetSrc)
+                            latestOnPreviewStart(c.id, targetSrc)
                         },
                         onDragEnd = {
+                            isDraggingStart = false
                             snapLineMs = null
                             lastSnappedMs = null
                             latestOnCommitTrim()
@@ -452,32 +471,42 @@ internal fun VideoClipLaneContent(
                     )
                 }
 
-                if (rightX in -touchHalfPx..(viewportWidthPx + touchHalfPx)) {
+                if (isDraggingEnd || rightX in -touchHalfPx..(viewportWidthPx + touchHalfPx)) {
                     var dragEndSrc by remember(clip.id) { mutableFloatStateOf(clip.srcEndMs.toFloat()) }
+                    var originEndTl by remember(clip.id) { mutableStateOf(clipEndTl) }
+                    var originSrcEnd by remember(clip.id) { mutableStateOf(clip.srcEndMs) }
                     TrimHandleOverlay(
                         isStart = false,
                         stateDesc = endCd,
                         color = selectionColor,
-                        offsetX = (rightX - touchHalfPx).roundToInt(),
+                        offsetX = (rightX - touchHalfPx).roundToInt().coerceIn(-touchHalfPx.roundToInt(), (viewportWidthPx - touchHalfPx).roundToInt()),
                         testTag = "clip_trim_end_handle",
-                        onDragStart = { dragEndSrc = clip.srcEndMs.toFloat() },
+                        onDragStart = {
+                            isDraggingEnd = true
+                            originSrcEnd = endDragSrc.value
+                            originEndTl = curEndTl.value
+                            dragEndSrc = originSrcEnd.toFloat()
+                        },
                         onDragDelta = { dx ->
-                            dragEndSrc += (dx / pxPerSec) * 1000f * clip.safeSpeed
-                            val deltaFromOrig = ((dragEndSrc.roundToLong() - clip.srcEndMs) / clip.safeSpeed).toLong()
-                            val snappedTl = computeSnap(clipEndTl + deltaFromOrig, clip.id)
+                            val c = curClip.value
+                            val pps = curPxPerSec.value.coerceAtLeast(1f)
+                            dragEndSrc += (dx / pps) * 1000f * c.safeSpeed
+                            val deltaTl = ((dragEndSrc.roundToLong() - originSrcEnd) / c.safeSpeed).toLong()
+                            val snappedTl = computeSnap(originEndTl + deltaTl, c.id)
                             snapLineMs = snappedTl
                             if (snappedTl != null && snappedTl != lastSnappedMs) {
                                 lastSnappedMs = snappedTl
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
                             val targetSrc = if (snappedTl != null) {
-                                clip.srcEndMs + ((snappedTl - clipEndTl) * clip.safeSpeed).toLong()
+                                originSrcEnd + ((snappedTl - originEndTl) * c.safeSpeed).toLong()
                             } else {
                                 dragEndSrc.roundToLong()
                             }
-                            latestOnPreviewEnd(clip.id, targetSrc)
+                            latestOnPreviewEnd(c.id, targetSrc)
                         },
                         onDragEnd = {
+                            isDraggingEnd = false
                             snapLineMs = null
                             lastSnappedMs = null
                             latestOnCommitTrim()
@@ -500,6 +529,9 @@ private fun TrimHandleOverlay(
     onDragDelta: (Float) -> Unit,
     onDragEnd: () -> Unit,
 ) {
+    val latestOnStart by rememberUpdatedState(onDragStart)
+    val latestOnDelta by rememberUpdatedState(onDragDelta)
+    val latestOnEnd by rememberUpdatedState(onDragEnd)
     val barShape = if (isStart) {
         RoundedCornerShape(topStart = 5.dp, bottomStart = 5.dp)
     } else {
@@ -512,12 +544,12 @@ private fun TrimHandleOverlay(
             .fillMaxHeight()
             .pointerInput(isStart) {
                 detectHorizontalDragGestures(
-                    onDragStart = { onDragStart() },
-                    onDragEnd = { onDragEnd() },
-                    onDragCancel = { onDragEnd() },
+                    onDragStart = { latestOnStart() },
+                    onDragEnd = { latestOnEnd() },
+                    onDragCancel = { latestOnEnd() },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        onDragDelta(dragAmount)
+                        latestOnDelta(dragAmount)
                     },
                 )
             }

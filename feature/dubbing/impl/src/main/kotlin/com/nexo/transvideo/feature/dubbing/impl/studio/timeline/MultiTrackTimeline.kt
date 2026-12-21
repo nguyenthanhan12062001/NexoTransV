@@ -73,8 +73,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexo.transvideo.core.common.TimelineMapper
 import com.nexo.transvideo.core.model.AudioOverlayTrack
 import com.nexo.transvideo.core.model.DubSegment
+import com.nexo.transvideo.core.model.EasingKind
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.OverlayItem
 import com.nexo.transvideo.core.model.SubtitleLane
@@ -136,6 +138,10 @@ internal fun MultiTrackTimeline(
     markers: List<TimelineMarker> = emptyList(),
     mainTrackMagnet: Boolean = true,
     selectedClipIds: Set<String> = emptySet(),
+    onToggleClipTransformKeyframe: ((clipId: String, easing: EasingKind) -> Unit)? = null,
+    onMoveClipKeyframe: ((clipId: String, oldRelMs: Long, newRelMs: Long) -> Unit)? = null,
+    onSetClipKeyframeEasing: ((clipId: String, relMs: Long, easing: EasingKind) -> Unit)? = null,
+    onDeleteClipKeyframe: ((clipId: String, relMs: Long) -> Unit)? = null,
 ) {
     val safeDurationMs = durationMs.coerceAtLeast(1_000L)
     val palette = NexoTheme.colors
@@ -510,6 +516,34 @@ internal fun MultiTrackTimeline(
                         mainTrackMagnet = mainTrackMagnet,
                         selectedClipIds = selectedClipIds,
                     )
+                }
+
+                // Track 1b: CapCut-style draggable Keyframe diamond bar for selected clip
+                if (isEditMode && selectedClipId != null && onToggleClipTransformKeyframe != null) {
+                    val selIdx = effectiveClips.indexOfFirst { it.id == selectedClipId }
+                    if (selIdx >= 0) {
+                        val selClip = effectiveClips[selIdx]
+                        val selStartMs = TimelineMapper.clipStartMs(effectiveClips, selIdx)
+                        ClipKeyframeStrip(
+                            clip = selClip,
+                            clipStartTlMs = selStartMs,
+                            playheadMs = playheadMs,
+                            pxPerSec = pxPerSec,
+                            onScrubTo = onScrubTo,
+                            onToggleKeyframeAtPlayhead = { easing ->
+                                onToggleClipTransformKeyframe(selClip.id, easing)
+                            },
+                            onMoveKeyframe = { oldMs, newMs ->
+                                onMoveClipKeyframe?.invoke(selClip.id, oldMs, newMs)
+                            },
+                            onSetKeyframeEasing = { relMs, easing ->
+                                onSetClipKeyframeEasing?.invoke(selClip.id, relMs, easing)
+                            },
+                            onDeleteKeyframe = { relMs ->
+                                onDeleteClipKeyframe?.invoke(selClip.id, relMs)
+                            },
+                        )
+                    }
                 }
 
                 // Track 2: Original Audio Waveform
