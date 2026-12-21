@@ -45,6 +45,11 @@ internal class EditUndoStack(
         return next
     }
 
+    fun discardLastUndo(): ProjectEditSnapshot? {
+        if (undoDeque.isEmpty()) return null
+        return undoDeque.removeLast()
+    }
+
     fun clear() {
         undoDeque.clear()
         redoDeque.clear()

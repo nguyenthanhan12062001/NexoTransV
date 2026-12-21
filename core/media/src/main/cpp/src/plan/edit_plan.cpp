@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -48,7 +49,11 @@ struct JsonValue {
     }
 
     int32_t asInt32(int32_t def = 0) const {
-        return (type == Type::Number) ? static_cast<int32_t>(std::llround(numVal)) : def;
+        if (type != Type::Number || !std::isfinite(numVal)) return def;
+        const long long v = std::llround(numVal);
+        if (v < std::numeric_limits<int32_t>::min()) return std::numeric_limits<int32_t>::min();
+        if (v > std::numeric_limits<int32_t>::max()) return std::numeric_limits<int32_t>::max();
+        return static_cast<int32_t>(v);
     }
 
     bool asBool(bool def = false) const {
@@ -139,7 +144,6 @@ private:
                     case 't': out.push_back('\t'); break;
                     case 'u': {
                         if (pos_ + 4 > src_.size()) return false;
-                        // Keep basic ASCII \u00xx escapes; replace higher code points as UTF-8.
                         unsigned int cp = 0;
                         for (int i = 0; i < 4; ++i) {
                             char h = src_[pos_++];
@@ -149,15 +153,38 @@ private:
                             else if (h >= 'A' && h <= 'F') cp |= static_cast<unsigned int>(10 + h - 'A');
                             else return false;
                         }
-                        if (cp <= 0x7F) {
+                        // Decode UTF-16 surrogate pairs (e.g. emojis in stickers/text).
+                        if (cp >= 0xD800u && cp <= 0xDBFFu && pos_ + 6 <= src_.size() &&
+                            src_[pos_] == '\\' && src_[pos_ + 1] == 'u') {
+                            unsigned int low = 0;
+                            bool okLow = true;
+                            for (int i = 0; i < 4; ++i) {
+                                char h = src_[pos_ + 2 + static_cast<size_t>(i)];
+                                low <<= 4;
+                                if (h >= '0' && h <= '9') low |= static_cast<unsigned int>(h - '0');
+                                else if (h >= 'a' && h <= 'f') low |= static_cast<unsigned int>(10 + h - 'a');
+                                else if (h >= 'A' && h <= 'F') low |= static_cast<unsigned int>(10 + h - 'A');
+                                else { okLow = false; break; }
+                            }
+                            if (okLow && low >= 0xDC00u && low <= 0xDFFFu) {
+                                pos_ += 6;
+                                cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
+                            }
+                        }
+                        if (cp <= 0x7Fu) {
                             out.push_back(static_cast<char>(cp));
-                        } else if (cp <= 0x7FF) {
-                            out.push_back(static_cast<char>(0xC0 | ((cp >> 6) & 0x1F)));
-                            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                        } else if (cp <= 0x7FFu) {
+                            out.push_back(static_cast<char>(0xC0u | ((cp >> 6) & 0x1Fu)));
+                            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+                        } else if (cp <= 0xFFFFu) {
+                            out.push_back(static_cast<char>(0xE0u | ((cp >> 12) & 0x0Fu)));
+                            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+                            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
                         } else {
-                            out.push_back(static_cast<char>(0xE0 | ((cp >> 12) & 0x0F)));
-                            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-                            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                            out.push_back(static_cast<char>(0xF0u | ((cp >> 18) & 0x07u)));
+                            out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+                            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+                            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
                         }
                         break;
                     }
@@ -254,6 +281,98 @@ void parseKeyframeArray(const JsonValue* arrVal, std::vector<KeyframeNative>& ou
     std::sort(out.begin(), out.end(), [](const KeyframeNative& a, const KeyframeNative& b) {
         return a.tUs < b.tUs;
     });
+}
+
+void parseAnimSpec(const JsonValue* obj, AnimSpecNative& out) {
+    if (!obj || obj->type != JsonValue::Type::Object) return;
+    if (auto* v = obj->get("kind")) out.kind = v->asString("NONE");
+    if (auto* v = obj->get("durationUs")) out.durationUs = std::max<int64_t>(0, v->asInt64(0));
+}
+
+void parseMaskSpec(const JsonValue* m, MaskSpec& out) {
+    if (!m || m->type != JsonValue::Type::Object) return;
+    if (auto* v = m->get("shape")) out.shape = v->asString("NONE");
+    if (auto* v = m->get("centerX")) out.centerX = v->asDouble(0.5);
+    if (auto* v = m->get("centerY")) out.centerY = v->asDouble(0.5);
+    if (auto* v = m->get("width")) out.width = v->asDouble(0.6);
+    if (auto* v = m->get("height")) out.height = v->asDouble(0.6);
+    if (auto* v = m->get("cornerRadius")) out.cornerRadius = v->asDouble(0.08);
+    if (auto* v = m->get("rotationDeg")) out.rotationDeg = v->asDouble(0.0);
+    if (auto* v = m->get("feather")) out.feather = v->asDouble(0.05);
+    if (auto* v = m->get("invert")) out.invert = v->asBool(false);
+}
+
+void parseChromaKeySpec(const JsonValue* ck, ChromaKeySpecNative& out) {
+    if (!ck || ck->type != JsonValue::Type::Object) return;
+    if (auto* v = ck->get("enabled")) out.enabled = v->asBool(false);
+    if (auto* v = ck->get("keyColorArgb")) {
+        out.keyColorArgb = static_cast<uint32_t>(v->asInt64(0xFF00FF00LL) & 0xFFFFFFFFLL);
+    }
+    if (auto* v = ck->get("strength")) out.strength = v->asDouble(0.35);
+    if (auto* v = ck->get("shadow")) out.shadow = v->asDouble(0.15);
+    if (auto* v = ck->get("edgeSpill")) out.edgeSpill = v->asDouble(0.2);
+}
+
+void parseColorWheel(const JsonValue* w, ColorWheelNative& out) {
+    if (!w || w->type != JsonValue::Type::Object) return;
+    if (auto* v = w->get("r")) out.r = v->asDouble(0.0);
+    if (auto* v = w->get("g")) out.g = v->asDouble(0.0);
+    if (auto* v = w->get("b")) out.b = v->asDouble(0.0);
+    if (auto* v = w->get("luminance")) out.luminance = v->asDouble(0.0);
+}
+
+void parseDoubleArray(const JsonValue* arr, std::vector<double>& out) {
+    if (!arr || arr->type != JsonValue::Type::Array) return;
+    out.clear();
+    for (const auto& elem : arr->arrVal) {
+        if (elem && elem->type == JsonValue::Type::Number) {
+            out.push_back(elem->asDouble(0.0));
+        }
+    }
+}
+
+void parseAdjustmentsSpec(const JsonValue* adj, ColorAdjustmentsNative& out) {
+    if (!adj || adj->type != JsonValue::Type::Object) return;
+    if (auto* v = adj->get("exposure")) out.exposure = v->asDouble(0.0);
+    if (auto* v = adj->get("brightness")) out.brightness = v->asDouble(0.0);
+    if (auto* v = adj->get("contrast")) out.contrast = v->asDouble(0.0);
+    if (auto* v = adj->get("saturation")) out.saturation = v->asDouble(0.0);
+    if (auto* v = adj->get("vibrance")) out.vibrance = v->asDouble(0.0);
+    if (auto* v = adj->get("highlights")) out.highlights = v->asDouble(0.0);
+    if (auto* v = adj->get("shadows")) out.shadows = v->asDouble(0.0);
+    if (auto* v = adj->get("whites")) out.whites = v->asDouble(0.0);
+    if (auto* v = adj->get("blacks")) out.blacks = v->asDouble(0.0);
+    if (auto* v = adj->get("temperature")) out.temperature = v->asDouble(0.0);
+    if (auto* v = adj->get("tint")) out.tint = v->asDouble(0.0);
+    if (auto* v = adj->get("vignette")) out.vignette = v->asDouble(0.0);
+    if (auto* v = adj->get("fade")) out.fade = v->asDouble(0.0);
+    if (auto* v = adj->get("sharpen")) out.sharpen = v->asDouble(0.0);
+    if (auto* v = adj->get("grain")) out.grain = v->asDouble(0.0);
+    if (auto* bands = adj->get("hslBands"); bands && bands->type == JsonValue::Type::Array) {
+        out.hslBands.clear();
+        for (const auto& item : bands->arrVal) {
+            if (!item || item->type != JsonValue::Type::Object) continue;
+            HslBandNative band;
+            if (auto* v = item->get("hueShift")) band.hueShift = v->asDouble(0.0);
+            if (auto* v = item->get("saturation")) band.saturation = v->asDouble(0.0);
+            if (auto* v = item->get("lightness")) band.lightness = v->asDouble(0.0);
+            out.hslBands.push_back(band);
+        }
+    }
+    if (auto* wh = adj->get("wheels"); wh && wh->type == JsonValue::Type::Object) {
+        parseColorWheel(wh->get("shadows"), out.wheels.shadows);
+        parseColorWheel(wh->get("midtones"), out.wheels.midtones);
+        parseColorWheel(wh->get("highlights"), out.wheels.highlights);
+    }
+    if (auto* cv = adj->get("curves"); cv && cv->type == JsonValue::Type::Object) {
+        parseDoubleArray(cv->get("lumaPoints"), out.curves.lumaPoints);
+        parseDoubleArray(cv->get("redPoints"), out.curves.redPoints);
+        parseDoubleArray(cv->get("greenPoints"), out.curves.greenPoints);
+        parseDoubleArray(cv->get("bluePoints"), out.curves.bluePoints);
+    }
+    if (auto* v = adj->get("lutPath")) out.lutPath = v->asString();
+    if (auto* v = adj->get("lutSize")) out.lutSize = v->asInt32(0);
+    if (auto* v = adj->get("lutIntensity")) out.lutIntensity = v->asDouble(1.0);
 }
 
 }  // namespace
@@ -422,41 +541,12 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
                     }
                 }
             }
-            if (auto* m = c->get("mask"); m && m->type == JsonValue::Type::Object) {
-                if (auto* v = m->get("shape")) spec.mask.shape = v->asString("NONE");
-                if (auto* v = m->get("centerX")) spec.mask.centerX = v->asDouble(0.5);
-                if (auto* v = m->get("centerY")) spec.mask.centerY = v->asDouble(0.5);
-                if (auto* v = m->get("width")) spec.mask.width = v->asDouble(0.6);
-                if (auto* v = m->get("height")) spec.mask.height = v->asDouble(0.6);
-                if (auto* v = m->get("cornerRadius")) spec.mask.cornerRadius = v->asDouble(0.08);
-                if (auto* v = m->get("rotationDeg")) spec.mask.rotationDeg = v->asDouble(0.0);
-                if (auto* v = m->get("feather")) spec.mask.feather = v->asDouble(0.05);
-                if (auto* v = m->get("invert")) spec.mask.invert = v->asBool(false);
-            }
-            if (auto* ck = c->get("chromaKey"); ck && ck->type == JsonValue::Type::Object) {
-                if (auto* v = ck->get("enabled")) spec.chromaKey.enabled = v->asBool(false);
-                if (auto* v = ck->get("keyColorArgb")) {
-                    spec.chromaKey.keyColorArgb = static_cast<uint32_t>(v->asInt64(0xFF00FF00LL) & 0xFFFFFFFFLL);
-                }
-                if (auto* v = ck->get("strength")) spec.chromaKey.strength = v->asDouble(0.35);
-                if (auto* v = ck->get("shadow")) spec.chromaKey.shadow = v->asDouble(0.15);
-                if (auto* v = ck->get("edgeSpill")) spec.chromaKey.edgeSpill = v->asDouble(0.2);
-            }
-            if (auto* adj = c->get("adjustments"); adj && adj->type == JsonValue::Type::Object) {
-                if (auto* v = adj->get("exposure")) spec.adjustments.exposure = v->asDouble(0.0);
-                if (auto* v = adj->get("brightness")) spec.adjustments.brightness = v->asDouble(0.0);
-                if (auto* v = adj->get("contrast")) spec.adjustments.contrast = v->asDouble(0.0);
-                if (auto* v = adj->get("saturation")) spec.adjustments.saturation = v->asDouble(0.0);
-                if (auto* v = adj->get("temperature")) spec.adjustments.temperature = v->asDouble(0.0);
-                if (auto* v = adj->get("tint")) spec.adjustments.tint = v->asDouble(0.0);
-                if (auto* v = adj->get("vignette")) spec.adjustments.vignette = v->asDouble(0.0);
-                if (auto* v = adj->get("fade")) spec.adjustments.fade = v->asDouble(0.0);
-                if (auto* v = adj->get("sharpen")) spec.adjustments.sharpen = v->asDouble(0.0);
-                if (auto* v = adj->get("grain")) spec.adjustments.grain = v->asDouble(0.0);
-                if (auto* v = adj->get("lutPath")) spec.adjustments.lutPath = v->asString();
-                if (auto* v = adj->get("lutSize")) spec.adjustments.lutSize = v->asInt32(0);
-                if (auto* v = adj->get("lutIntensity")) spec.adjustments.lutIntensity = v->asDouble(1.0);
-            }
+            parseMaskSpec(c->get("mask"), spec.mask);
+            parseChromaKeySpec(c->get("chromaKey"), spec.chromaKey);
+            parseAdjustmentsSpec(c->get("adjustments"), spec.adjustments);
+            parseAnimSpec(c->get("animIn"), spec.animIn);
+            parseAnimSpec(c->get("animOut"), spec.animOut);
+            parseAnimSpec(c->get("animLoop"), spec.animLoop);
             parseKeyframeArray(c->get("volumeKeyframes"), spec.volumeKeyframes);
             out.clips.push_back(std::move(spec));
         }
@@ -474,14 +564,30 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
             if (auto* v = ov->get("bitmapPath")) spec.bitmapPath = v->asString();
             if (auto* v = ov->get("bitmapWidth")) spec.bitmapWidth = v->asInt32(0);
             if (auto* v = ov->get("bitmapHeight")) spec.bitmapHeight = v->asInt32(0);
+            if (auto* v = ov->get("sourceId")) spec.sourceId = v->asString();
+            if (auto* v = ov->get("srcStartUs")) spec.srcStartUs = v->asInt64(0);
+            if (auto* v = ov->get("srcEndUs")) spec.srcEndUs = v->asInt64(0);
             if (auto* v = ov->get("timelineStartUs")) spec.timelineStartUs = v->asInt64(0);
             if (auto* v = ov->get("timelineEndUs")) spec.timelineEndUs = v->asInt64(0);
             if (auto* v = ov->get("centerX")) spec.centerX = v->asDouble(0.5);
             if (auto* v = ov->get("centerY")) spec.centerY = v->asDouble(0.85);
             if (auto* v = ov->get("scale")) spec.scale = v->asDouble(1.0);
+            if (auto* v = ov->get("scaleY")) spec.scaleY = v->asDouble(spec.scale);
+            else spec.scaleY = spec.scale;
             if (auto* v = ov->get("rotationDeg")) spec.rotationDeg = v->asDouble(0.0);
             if (auto* v = ov->get("opacity")) spec.opacity = v->asDouble(1.0);
             if (auto* v = ov->get("blendMode")) spec.blendMode = v->asString("NORMAL");
+            parseMaskSpec(ov->get("mask"), spec.mask);
+            parseChromaKeySpec(ov->get("chromaKey"), spec.chromaKey);
+            parseAdjustmentsSpec(ov->get("adjustments"), spec.adjustments);
+            parseAnimSpec(ov->get("animIn"), spec.animIn);
+            parseAnimSpec(ov->get("animOut"), spec.animOut);
+            parseAnimSpec(ov->get("animLoop"), spec.animLoop);
+            parseKeyframeArray(ov->get("keyframesX"), spec.keyframesX);
+            parseKeyframeArray(ov->get("keyframesY"), spec.keyframesY);
+            parseKeyframeArray(ov->get("keyframesScale"), spec.keyframesScale);
+            parseKeyframeArray(ov->get("keyframesRotation"), spec.keyframesRotation);
+            parseKeyframeArray(ov->get("keyframesOpacity"), spec.keyframesOpacity);
             out.overlays.push_back(std::move(spec));
         }
     }

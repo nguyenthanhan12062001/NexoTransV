@@ -119,6 +119,9 @@ internal class EditFakeDubbingRepository(initialProjects: List<DubbingProject>) 
         mainTrackMagnet: Boolean?,
         coverFrameMs: Long?,
         subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec?,
+        audioConfig: DubbingAudioConfig?,
+        speakerProfiles: List<SpeakerVoiceProfile>?,
+        glossary: List<DubbingGlossaryEntry>?,
     ): Result<DubbingProject> {
         savedEditCount++
         val current = _projects.value.firstOrNull { it.id == projectId }
@@ -140,6 +143,9 @@ internal class EditFakeDubbingRepository(initialProjects: List<DubbingProject>) 
             mainTrackMagnet = mainTrackMagnet ?: current.mainTrackMagnet,
             coverFrameMs = coverFrameMs ?: current.coverFrameMs,
             subtitleTextStyle = subtitleTextStyle ?: current.subtitleTextStyle,
+            audioConfig = audioConfig ?: current.audioConfig,
+            speakerProfiles = speakerProfiles ?: current.speakerProfiles,
+            glossary = glossary ?: current.glossary,
             durationMs = totalMs,
             stage = if (nextSegments.isNotEmpty()) ProjectStage.REVIEW_READY else ProjectStage.CREATED,
             outputVideoPath = null,
@@ -165,6 +171,9 @@ internal class EditFakeDubbingRepository(initialProjects: List<DubbingProject>) 
         overlays = snapshot.overlays,
         musicTracks = snapshot.musicTracks,
         exportConfig = snapshot.exportConfig,
+        audioConfig = snapshot.audioConfig,
+        speakerProfiles = snapshot.speakerProfiles,
+        glossary = snapshot.glossary,
     )
 
     override suspend fun exportEditedVideoOnly(projectId: String): Result<DubbingProject> {

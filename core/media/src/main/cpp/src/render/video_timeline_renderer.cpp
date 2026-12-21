@@ -18,6 +18,7 @@
 
 #include "gl/frame_compositor.h"
 #include "media/media_helpers.h"
+#include "plan/anim_eval.h"
 #include "plan/timeline_math.h"
 
 namespace nexo::edit {
@@ -186,16 +187,29 @@ std::vector<OverlayDrawItem> collectActiveOverlays(const EditPlanSpec& plan, int
     for (const auto& ov : plan.overlays) {
         if (ov.bitmapPath.empty() || ov.bitmapWidth <= 0 || ov.bitmapHeight <= 0) continue;
         if (timelineUs >= ov.timelineStartUs && timelineUs <= ov.timelineEndUs) {
+            const int64_t localUs = timelineUs - ov.timelineStartUs;
+            const int64_t durUs = std::max<int64_t>(1, ov.timelineEndUs - ov.timelineStartUs);
+            const AnimTransform anim = evalItemAnimation(ov.animIn, ov.animOut, ov.animLoop, localUs, durUs);
+
+            const double kfX = evalKeyframes(ov.keyframesX, localUs, ov.centerX);
+            const double kfY = evalKeyframes(ov.keyframesY, localUs, ov.centerY);
+            const double kfScale = evalKeyframes(ov.keyframesScale, localUs, ov.scale);
+            const double scaleRatio = (std::abs(ov.scale) > 1e-4) ? (ov.scaleY / ov.scale) : 1.0;
+            const double kfRot = evalKeyframes(ov.keyframesRotation, localUs, ov.rotationDeg);
+            const double kfOpacity = evalKeyframes(ov.keyframesOpacity, localUs, ov.opacity);
+
             OverlayDrawItem item;
             item.id = ov.id;
             item.bitmapPath = ov.bitmapPath;
             item.width = ov.bitmapWidth;
             item.height = ov.bitmapHeight;
-            item.centerX = static_cast<float>(ov.centerX);
-            item.centerY = static_cast<float>(ov.centerY);
-            item.scale = static_cast<float>(ov.scale);
-            item.rotationDeg = static_cast<float>(ov.rotationDeg);
-            item.opacity = static_cast<float>(ov.opacity);
+            item.centerX = static_cast<float>(kfX) + anim.offsetX;
+            item.centerY = static_cast<float>(kfY) + anim.offsetY;
+            item.scale = static_cast<float>(kfScale) * anim.scaleX;
+            item.scaleY = static_cast<float>(kfScale * scaleRatio) * anim.scaleY;
+            item.rotationDeg = static_cast<float>(kfRot) + anim.rotationDeg;
+            item.opacity = std::clamp(static_cast<float>(kfOpacity) * anim.alpha, 0.0f, 1.0f);
+            item.blendMode = ov.blendMode.empty() ? "NORMAL" : ov.blendMode;
             out.push_back(std::move(item));
         }
     }
@@ -233,6 +247,15 @@ FrameDrawParams buildFrameParams(
             0.0f, 1.0f);
     } else {
         fp.transitionProgress = 1.0f;
+    }
+    // Bind first active VFX effect covering this timeline timestamp.
+    for (const auto& eff : plan.effects) {
+        if (!eff.effectId.empty() && timelineUs >= eff.timelineStartUs && timelineUs <= eff.timelineEndUs) {
+            fp.activeEffect = eff;
+            fp.effectTimeSec = static_cast<float>(static_cast<double>(timelineUs - eff.timelineStartUs) / 1'000'000.0) *
+                               static_cast<float>(std::max(0.1, eff.speed));
+            break;
+        }
     }
     fp.presentationTimeNs = timelineUs * 1000LL;
     fp.activeOverlays = collectActiveOverlays(plan, timelineUs);

@@ -218,7 +218,22 @@ object OverlayBitmapRasterizer {
                 style = TextRasterStyle(
                     strokeColorArgb = ov.strokeColorArgb.toInt(),
                     strokeWidthPx = ov.strokeWidthPx,
+                    shadowColorArgb = ov.shadowColorArgb.toInt(),
+                    shadowOffsetX = ov.shadowOffsetX,
+                    shadowOffsetY = ov.shadowOffsetY,
                     shadowBlurPx = ov.shadowBlurPx,
+                    bgCornerRadiusPx = ov.bgCornerRadiusPx,
+                    gradientEndArgb = ov.gradientEndArgb?.toInt(),
+                    align = when (ov.align) {
+                        "LEFT" -> Layout.Alignment.ALIGN_NORMAL
+                        "RIGHT" -> Layout.Alignment.ALIGN_OPPOSITE
+                        else -> Layout.Alignment.ALIGN_CENTER
+                    },
+                    letterSpacing = ov.letterSpacing,
+                    lineSpacingMultiplier = ov.lineHeightMultiplier,
+                    bold = ov.bold,
+                    italic = ov.italic,
+                    highlightColorArgb = ov.karaokeActiveColorArgb.toInt(),
                     typeface = typefaceResolver(ov.fontId),
                 ),
             ).getOrNull()

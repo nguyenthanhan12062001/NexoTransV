@@ -78,7 +78,7 @@ Java_com_nexo_transvideo_core_media_edit_NativeEditBridge_nativeCapabilitiesJson
     JNIEnv* env,
     jobject /*thiz*/) {
     const std::string json =
-        R"({"engine":"nexo_edit","version":3,"nativeEnabled":true,"pipelines":{"validatePlan":true,"probeMedia":true,"scanSyncSamples":true,"renderAudio":true,"renderVideo":true,"mixDub":true,"thumbStrip":true,"previewCompositor":true},"status":"E3_COMPLETE"})";
+        R"({"engine":"nexo_edit","version":4,"nativeEnabled":true,"pipelines":{"validatePlan":true,"probeMedia":true,"scanSyncSamples":true,"renderAudio":true,"renderVideo":true,"mixDub":true,"thumbStrip":true,"previewCompositor":true},"features":{"lut3d":true,"transitions":24,"vfxEffects":20,"animEval":true,"audioFx":true,"utf16Surrogates":true},"status":"V2_2_READY"})";
     return stdToJstring(env, json);
 }
 

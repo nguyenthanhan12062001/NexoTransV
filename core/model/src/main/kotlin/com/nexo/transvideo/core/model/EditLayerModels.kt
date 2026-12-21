@@ -295,6 +295,7 @@ data class ColorAdjustments(
             vignette == 0f && grain == 0f &&
             hslBands.all { it.hueShift == 0f && it.saturation == 0f && it.lightness == 0f } &&
             wheels == ColorWheels() &&
+            curves == ToneCurves() &&
             lutRef == null
 }
 

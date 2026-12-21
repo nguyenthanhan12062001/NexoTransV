@@ -241,6 +241,9 @@ internal class DubbingStudioEditHandler(
             mainTrackMagnet = proj.mainTrackMagnet,
             coverFrameMs = proj.coverFrameMs,
             subtitleTextStyle = proj.subtitleTextStyle,
+            audioConfig = proj.audioConfig,
+            speakerProfiles = proj.speakerProfiles,
+            glossary = proj.glossary,
         )
     }
 
@@ -333,7 +336,7 @@ internal class DubbingStudioEditHandler(
                 }
                 sendEffect(DubbingStudioEffect.TriggerHaptic)
             }.onFailure { err ->
-                undoStack.popUndo(before)
+                undoStack.discardLastUndo()
                 localState.update {
                     it.copy(canUndo = undoStack.canUndo, canRedo = undoStack.canRedo)
                 }
@@ -488,7 +491,7 @@ internal class DubbingStudioEditHandler(
                 }
                 sendEffect(DubbingStudioEffect.TriggerHaptic)
             }.onFailure { err ->
-                undoStack.popUndo(before)
+                undoStack.discardLastUndo()
                 localState.update {
                     it.copy(canUndo = undoStack.canUndo, canRedo = undoStack.canRedo)
                 }
@@ -909,7 +912,7 @@ internal class DubbingStudioEditHandler(
                                 )
                             )
                         } else {
-                            undoStack.popUndo(before)
+                            undoStack.discardLastUndo()
                             sendEffect(
                                 DubbingStudioEffect.ShowMessage(
                                     DubbingUiText.Resource(R.string.dubbing_edit_music_beats_none)
@@ -918,7 +921,7 @@ internal class DubbingStudioEditHandler(
                         }
                     }
                     .onFailure { err ->
-                        undoStack.popUndo(before)
+                        undoStack.discardLastUndo()
                         sendEffect(
                             DubbingStudioEffect.ShowMessage(
                                 err.toDubbingUiText(R.string.dubbing_edit_music_beats_none)

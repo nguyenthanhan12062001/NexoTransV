@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
 class NativeVideoEditEngine(
     private val dispatchers: DispatcherProvider = DefaultDispatcherProvider(),
     private val fdProvider: ((String) -> Int?)? = null,
+    private val audioOverrideMuxer: (suspend (videoOnlyMp4Path: String, wavPath: String, outMp4Path: String, onProgress: (Float) -> Unit) -> Result<String>)? = null,
 ) : VideoEditGateway {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -94,6 +95,55 @@ class NativeVideoEditEngine(
         val jobId = nextJobId.getAndIncrement()
         activeJobId = jobId
         try {
+            val overrideWav = plan.video.audioWavOverridePath?.takeIf { it.isNotBlank() }
+            val muxer = audioOverrideMuxer
+            if (overrideWav != null && muxer != null && File(overrideWav).exists()) {
+                val outFile = File(plan.video.outputMp4Path)
+                val tempVideoOnly = File(outFile.parentFile ?: outFile.absoluteFile.parentFile, "${outFile.nameWithoutExtension}.gltmp.mp4")
+                try {
+                    val videoOnlyPlan = plan.copy(
+                        video = plan.video.copy(
+                            outputMp4Path = tempVideoOnly.absolutePath,
+                            audioWavOverridePath = null,
+                        )
+                    )
+                    val planJson = json.encodeToString(EditPlan.serializer(), videoOnlyPlan)
+                    val statusCode = NativeEditBridge.nativeRenderVideo(
+                        jobId = jobId,
+                        planJson = planJson,
+                        outMp4Path = tempVideoOnly.absolutePath,
+                        sink = callbackSink { f, stage -> onProgress(f * 0.85f, stage) },
+                    )
+                    val status = EditStatus.fromCode(statusCode)
+                    if (status != EditStatus.OK) {
+                        return@withContext Result.failure(
+                            VideoEditException(status, NativeEditBridge.nativeLastError().ifBlank { status.name })
+                        )
+                    }
+                    onProgress(0.86f, "Đang ghép âm thanh vào video GL...")
+                    muxer(
+                        tempVideoOnly.absolutePath,
+                        overrideWav,
+                        plan.video.outputMp4Path,
+                    ) { muxFrac ->
+                        onProgress(0.86f + muxFrac.coerceIn(0f, 1f) * 0.14f, "Đang đóng gói MP4...")
+                    }.getOrElse { err ->
+                        return@withContext Result.failure(
+                            VideoEditException(EditStatus.CODEC_ERROR, err.message ?: "Mux audio override failed", err)
+                        )
+                    }
+                    return@withContext Result.success(
+                        TimelineVideoResult(
+                            outputMp4Path = plan.video.outputMp4Path,
+                            durationMs = plan.expectedDurationUs / 1_000L,
+                            backendLabel = "nexo_edit+mux",
+                        )
+                    )
+                } finally {
+                    runCatching { if (tempVideoOnly.exists()) tempVideoOnly.delete() }
+                }
+            }
+
             val planJson = json.encodeToString(EditPlan.serializer(), plan)
             val statusCode = NativeEditBridge.nativeRenderVideo(
                 jobId = jobId,

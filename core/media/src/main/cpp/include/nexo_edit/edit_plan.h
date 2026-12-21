@@ -67,17 +67,58 @@ struct ChromaKeySpecNative {
     double edgeSpill = 0.2;
 };
 
+struct AnimSpecNative {
+    std::string kind = "NONE";
+    int64_t durationUs = 0;
+
+    bool isEnabled() const { return !kind.empty() && kind != "NONE" && durationUs > 0; }
+};
+
+struct HslBandNative {
+    double hueShift = 0.0;
+    double saturation = 0.0;
+    double lightness = 0.0;
+};
+
+struct ColorWheelNative {
+    double r = 0.0;
+    double g = 0.0;
+    double b = 0.0;
+    double luminance = 0.0;
+};
+
+struct ColorWheelsNative {
+    ColorWheelNative shadows{};
+    ColorWheelNative midtones{};
+    ColorWheelNative highlights{};
+};
+
+struct ToneCurvesNative {
+    std::vector<double> lumaPoints{0.0, 0.0, 0.5, 0.5, 1.0, 1.0};
+    std::vector<double> redPoints{0.0, 0.0, 1.0, 1.0};
+    std::vector<double> greenPoints{0.0, 0.0, 1.0, 1.0};
+    std::vector<double> bluePoints{0.0, 0.0, 1.0, 1.0};
+};
+
 struct ColorAdjustmentsNative {
     double exposure = 0.0;
     double brightness = 0.0;
     double contrast = 0.0;
     double saturation = 0.0;
+    double vibrance = 0.0;
+    double highlights = 0.0;
+    double shadows = 0.0;
+    double whites = 0.0;
+    double blacks = 0.0;
     double temperature = 0.0;
     double tint = 0.0;
     double vignette = 0.0;
     double fade = 0.0;
     double sharpen = 0.0;
     double grain = 0.0;
+    std::vector<HslBandNative> hslBands;
+    ColorWheelsNative wheels{};
+    ToneCurvesNative curves{};
     std::string lutPath;
     int32_t lutSize = 0;
     double lutIntensity = 1.0;
@@ -143,6 +184,9 @@ struct ClipSpec {
     ChromaKeySpecNative chromaKey{};
     ColorAdjustmentsNative adjustments{};
     std::vector<KeyframeNative> volumeKeyframes;
+    AnimSpecNative animIn{};
+    AnimSpecNative animOut{};
+    AnimSpecNative animLoop{};
 };
 
 struct OverlaySpec {
@@ -152,16 +196,29 @@ struct OverlaySpec {
     std::string bitmapPath;
     int32_t bitmapWidth = 0;
     int32_t bitmapHeight = 0;
+    std::string sourceId;
+    int64_t srcStartUs = 0;
+    int64_t srcEndUs = 0;
     int64_t timelineStartUs = 0;
     int64_t timelineEndUs = 0;
     double centerX = 0.5;
     double centerY = 0.85;
     double scale = 1.0;
+    double scaleY = 1.0;
     double rotationDeg = 0.0;
     double opacity = 1.0;
     std::string blendMode = "NORMAL";
     MaskSpec mask{};
     ChromaKeySpecNative chromaKey{};
+    ColorAdjustmentsNative adjustments{};
+    AnimSpecNative animIn{};
+    AnimSpecNative animOut{};
+    AnimSpecNative animLoop{};
+    std::vector<KeyframeNative> keyframesX;
+    std::vector<KeyframeNative> keyframesY;
+    std::vector<KeyframeNative> keyframesScale;
+    std::vector<KeyframeNative> keyframesRotation;
+    std::vector<KeyframeNative> keyframesOpacity;
 };
 
 struct MusicTrackSpec {

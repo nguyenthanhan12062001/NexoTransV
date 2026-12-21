@@ -385,6 +385,8 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     if(NOT sherpa_onnx_POPULATED)
         FetchContent_Populate(sherpa_onnx)
         nexo_prepare_sherpa_cmake_deps("${sherpa_onnx_SOURCE_DIR}")
+    endif()
+    if(NOT TARGET sherpa-onnx-c-api)
         list(APPEND CMAKE_MODULE_PATH
             "${sherpa_onnx_SOURCE_DIR}/cmake/Modules"
             "${sherpa_onnx_SOURCE_DIR}/cmake")
@@ -449,7 +451,7 @@ if(ANDROID)
 endif()
 
 if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
-    set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB32_SETUP FALSE)
+    set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB32_PATHS FALSE)
     target_compile_definitions(nexo_tts PRIVATE NEXO_HAS_LLAMA=1 NEXO_HAS_SHERPA=1)
     if(NEXO_ENABLE_DIARIZATION)
         target_compile_definitions(nexo_tts PRIVATE NEXO_HAS_SHERPA_DIARIZATION=1)

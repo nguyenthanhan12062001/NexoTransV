@@ -42,7 +42,8 @@ class JsonProjectStorage(
                     val f = File(dir, "project.json")
                     if (!f.exists()) null
                     else runCatching {
-                        json.decodeFromString(DubbingProject.serializer(), f.readText(Charsets.UTF_8))
+                        val raw = json.decodeFromString(DubbingProject.serializer(), f.readText(Charsets.UTF_8))
+                        ProjectSchemaMigrator.migrateToLatest(raw)
                     }.getOrNull()
                 }
             }

@@ -3,25 +3,50 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.1.0",
-    "versionCode": 36,
+    "versionName": "2.2.0",
+    "versionCode": 38,
     "status": "draft",
     "releasedAt": "2026-12-20",
-    "tag": "v2.1.0",
+    "tag": "v2.2.0",
     "commitSha": "",
-    "releaseNotes": "v2.1.0: Live ExoPlayer GL preview parity, upgraded Media3 export effects & multi-track BGM mixing, direct-on-canvas overlay drag/pinch/rotate with snap guides, music auto-beat detection, fade ramps, keyframe diamonds, and ruler beat markers."
+    "releaseNotes": "v2.2.0: Completed CapCut-style editor audit Phases A–D with expanded C++17 libnexo_edit.so engine (3D .cube LUT atlas, 24 transitions, 20 VFX, anim_eval keyframes/presets, audio_fx biquad/gate/soft limiter, UTF-16 surrogate JSON parsing), 2-stage native GL + audio override muxing, full TextStyleSpec & BGM keyframe parity, ProjectSchemaMigrator, and static CMake fixes."
   },
   "beta": {
-    "versionName": "2.1.0-beta.17",
-    "versionCode": 37,
-    "baseStableVersionCode": 36,
+    "versionName": "2.2.0-beta.1",
+    "versionCode": 39,
+    "baseStableVersionCode": 38,
     "status": "draft",
     "releasedAt": "2026-12-20",
-    "tag": "beta-v2.1.0-beta.17",
+    "tag": "beta-v2.2.0-beta.1",
     "commitSha": "",
-    "releaseNotes": "Beta v2.1.0-beta.17 aligned with v2.1.0 live GL preview, upgraded Media3 fallback effects/BGM mixing, direct canvas overlay gestures, and beat detection."
+    "releaseNotes": "Beta v2.2.0-beta.1 aligned with v2.2.0 C++ native editing upgrades, preview/export parity, schema migration, and CMake audit fixes."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.2.0",
+      "versionCode": 38,
+      "date": "2026-12-20",
+      "tag": "v2.2.0",
+      "notes": [
+        "Added pure C++17 host-testable modules in libnexo_edit.so: anim_eval (easing, keyframes, animIn/Out/Loop presets), lut_loader (Adobe .cube 3D LUT to 2D RGBA8 atlas), and audio_fx (Direct Form II Transposed biquad filter, soft-knee noise gate, tanh soft limiter).",
+        "Upgraded GLES 3.0 shaders in frame_compositor.cpp (capabilities v4) to support 3D LUT atlas sampling, 24 TransitionKinds (fixing WIPE_LEFT vs WIPE_RIGHT), 20 VFX effects, rotated SDF masks + FILMSTRIP + rounded RECTANGLE, color-aware chroma key shadow, 3-way color wheels/vibrance/highlights/shadows/whites/blacks/sharpen/grain, and DARKEN/LIGHTEN blend equations.",
+        "Fixed edit_plan.cpp integer clamping and added full UTF-16 surrogate pair decoding for emoji text overlays; wired parsed EditPlan JSON validation in preview_compositor_jni.cpp.",
+        "Completed Kotlin preview/export parity: OverlayBitmapRasterizer full TextStyleSpec rendering, LiveDubOverlayAudioProcessor fade-in/out + volume keyframes + fromAudioUri + tanh soft limiter, NativeVideoEditEngine + NativeWorkerService 2-stage audioOverrideMuxer for dubbed GL exports, and Media3 MOV fallback progress notice.",
+        "Fixed core contracts and persistence: ColorAdjustments.isIdentity() checks ToneCurves, EditUndoStack.discardLastUndo() avoids polluting redo stack on async rollback, ProjectEditSnapshot/saveProjectEdit persist audioConfig/speakerProfiles/glossary, ProjectSchemaMigrator upgrades legacy projects, and EditPlanBuilder derives audio track mute state strictly from TrackKind.AUDIO.",
+        "Fixed CMake issues across both modules: registered anim_eval/lut_loader/audio_fx with explicit PRIVATE linkage in core/media CMakeLists.txt; fixed FIND_LIBRARY_USE_LIB32_SETUP typo to FIND_LIBRARY_USE_LIB32_PATHS and guarded sherpa-onnx add_subdirectory by TARGET existence in core/speech CMakeLists.txt."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.2.0-beta.1",
+      "versionCode": 39,
+      "date": "2026-12-20",
+      "tag": "beta-v2.2.0-beta.1",
+      "notes": [
+        "Aligned beta channel with v2.2.0 C++ native editing upgrades, preview/export parity, schema migration, and CMake audit fixes."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.1.0",

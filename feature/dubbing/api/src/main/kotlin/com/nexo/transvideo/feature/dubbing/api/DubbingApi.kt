@@ -40,6 +40,9 @@ data class ProjectEditSnapshot(
     val mainTrackMagnet: Boolean = true,
     val coverFrameMs: Long = 0L,
     val subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec? = null,
+    val audioConfig: DubbingAudioConfig? = null,
+    val speakerProfiles: List<SpeakerVoiceProfile>? = null,
+    val glossary: List<DubbingGlossaryEntry>? = null,
 )
 
 @Serializable
@@ -213,6 +216,9 @@ interface DubbingRepository {
         mainTrackMagnet: Boolean? = null,
         coverFrameMs: Long? = null,
         subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec? = null,
+        audioConfig: DubbingAudioConfig? = null,
+        speakerProfiles: List<SpeakerVoiceProfile>? = null,
+        glossary: List<DubbingGlossaryEntry>? = null,
     ): Result<DubbingProject> = Result.failure(UnsupportedOperationException("Not implemented"))
 
     suspend fun restoreEditSnapshot(
@@ -234,6 +240,9 @@ interface DubbingRepository {
         mainTrackMagnet = snapshot.mainTrackMagnet,
         coverFrameMs = snapshot.coverFrameMs,
         subtitleTextStyle = snapshot.subtitleTextStyle,
+        audioConfig = snapshot.audioConfig,
+        speakerProfiles = snapshot.speakerProfiles,
+        glossary = snapshot.glossary,
     )
 
     suspend fun addMediaSourceAndClip(

@@ -9,6 +9,8 @@
 #include <fstream>
 #include <vector>
 
+#include "plan/lut_loader.h"
+
 namespace nexo::edit {
 namespace {
 
@@ -17,46 +19,93 @@ constexpr EGLint kEglRecordableAndroid = 0x3142;
 const char* kOesVertexShader = R"(#version 300 es
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoord;
-uniform mat4 uStMatrix;
 uniform mat4 uTransform;
-uniform vec4 uCropRect; // left, top, right, bottom
-out vec2 vTexCoord;
+out vec2 vFrameUv;
 void main() {
     gl_Position = uTransform * vec4(aPos, 0.0, 1.0);
-    vec2 cropped = vec2(
-        mix(uCropRect.x, uCropRect.z, aTexCoord.x),
-        mix(uCropRect.y, uCropRect.w, aTexCoord.y)
-    );
-    vTexCoord = (uStMatrix * vec4(cropped, 0.0, 1.0)).xy;
+    vFrameUv = aTexCoord;
 }
 )";
 
 const char* kOesFragmentShader = R"(#version 300 es
 #extension GL_OES_EGL_image_external_essl3 : require
 precision mediump float;
-in vec2 vTexCoord;
+in vec2 vFrameUv;
 uniform samplerExternalOES uTex;
+uniform sampler2D uLutTex;
+uniform mat4 uStMatrix;
+uniform vec4 uCropRect; // left, top, right, bottom
+uniform vec2 uTexelStep;
 uniform float uBrightness;
 uniform float uContrast;
 uniform float uSaturation;
+uniform float uVibrance;
 uniform float uExposure;
+uniform float uHighlights;
+uniform float uShadows;
+uniform float uWhites;
+uniform float uBlacks;
 uniform float uTemperature;
 uniform float uTint;
 uniform float uVignette;
 uniform float uFade;
+uniform float uSharpen;
+uniform float uGrain;
+uniform vec4 uWheelShadow; // rgb + luma
+uniform vec4 uWheelMid;
+uniform vec4 uWheelHigh;
+uniform int uLutSize;
+uniform float uLutIntensity;
 uniform int uFilterPreset;
 uniform float uFilterIntensity;
 uniform float uAlpha;
-uniform float uWipeEdge; // >= 0.0 enables horizontal wipe mask
-uniform int uMaskShape;  // 0=NONE, 1=LINEAR, 2=MIRROR, 3=CIRCLE, 4=RECT, 5=HEART, 6=STAR, 7=SPLIT
-uniform vec4 uMaskRect;  // cx, cy, w, h
+uniform int uTransKind; // 0=NONE,1=CROSSFADE,2=DIP_BLACK,3=DIP_WHITE,4=WIPE_LEFT,5=WIPE_RIGHT,6=WIPE_UP,7=WIPE_DOWN,8=CIRCLE_REVEAL,9=HEART_REVEAL,10=BLUR_DISSOLVE,11=GLITCH_FLASH,12=LIGHT_FLASH,13=SPLIT_OPEN,14=SPLIT_CLOSE
+uniform float uTransProgress;
+uniform int uEffectId; // 0=NONE, 1..20 matching BuiltInEditCatalog.videoEffects
+uniform float uEffectIntensity;
+uniform float uEffectTimeSec;
+uniform int uMaskShape; // 0=NONE, 1=LINEAR, 2=MIRROR, 3=CIRCLE, 4=RECT, 5=HEART, 6=STAR, 7=SPLIT, 8=FILMSTRIP
+uniform vec4 uMaskRect; // cx, cy, w, h
+uniform float uMaskCornerRadius;
+uniform float uMaskRotationRad;
 uniform float uMaskFeather;
 uniform int uMaskInvert;
 uniform int uChromaEnabled;
 uniform vec3 uChromaKey;
 uniform float uChromaStrength;
+uniform float uChromaShadow;
 uniform float uChromaSpill;
 out vec4 fragColor;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec4 sampleOes(vec2 frameUv) {
+    vec2 c = clamp(frameUv, vec2(0.0), vec2(1.0));
+    vec2 cropped = vec2(mix(uCropRect.x, uCropRect.z, c.x), mix(uCropRect.y, uCropRect.w, c.y));
+    vec2 stUv = (uStMatrix * vec4(cropped, 0.0, 1.0)).xy;
+    return texture(uTex, stUv);
+}
+
+vec3 sampleLutAtlas(vec3 color, int lutN) {
+    float n = float(lutN);
+    float maxIdx = n - 1.0;
+    float atlasW = n * n;
+    vec3 cl = clamp(color, vec3(0.0), vec3(1.0));
+    float bSlice = cl.b * maxIdx;
+    float b0 = floor(bSlice);
+    float b1 = min(b0 + 1.0, maxIdx);
+    float bf = bSlice - b0;
+    float u0 = (b0 * n + cl.r * maxIdx + 0.5) / atlasW;
+    float u1 = (b1 * n + cl.r * maxIdx + 0.5) / atlasW;
+    float v = (cl.g * maxIdx + 0.5) / n;
+    vec3 c0 = texture(uLutTex, vec2(u0, v)).rgb;
+    vec3 c1 = texture(uLutTex, vec2(u1, v)).rgb;
+    return mix(c0, c1, bf);
+}
 
 vec3 applyPreset(vec3 c, int preset) {
     float l = dot(c, vec3(0.299, 0.587, 0.114));
@@ -85,6 +134,11 @@ vec3 applyPreset(vec3 c, int preset) {
 float evalMask(vec2 uv) {
     if (uMaskShape == 0) return 1.0;
     vec2 p = uv - uMaskRect.xy;
+    if (abs(uMaskRotationRad) > 0.0001) {
+        float cr = cos(uMaskRotationRad);
+        float sr = sin(uMaskRotationRad);
+        p = vec2(p.x * cr - p.y * sr, p.x * sr + p.y * cr);
+    }
     vec2 halfSz = max(uMaskRect.zw * 0.5, vec2(0.01));
     float d = 1.0;
     if (uMaskShape == 1) { // LINEAR
@@ -93,54 +147,244 @@ float evalMask(vec2 uv) {
         d = abs(p.y) - halfSz.y * 0.5;
     } else if (uMaskShape == 3) { // CIRCLE
         d = length(p / halfSz) - 1.0;
-    } else if (uMaskShape == 4) { // RECT
-        vec2 q = abs(p) - halfSz;
-        d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+    } else if (uMaskShape == 4) { // RECTANGLE with rounded corners
+        float cr = clamp(uMaskCornerRadius, 0.0, min(halfSz.x, halfSz.y));
+        vec2 q = abs(p) - (halfSz - vec2(cr));
+        d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - cr;
     } else if (uMaskShape == 5) { // HEART
         vec2 h = vec2(p.x / halfSz.x, -p.y / halfSz.y) * 1.3;
         h.y -= sqrt(abs(h.x) + 0.001) * 0.65;
         d = length(h) - 0.85;
-    } else if (uMaskShape == 6) { // STAR (approx 5-point radial)
+    } else if (uMaskShape == 6) { // STAR (5-point radial)
         float a = atan(p.y, p.x);
         float r = length(p / halfSz);
         d = r - (0.65 + 0.35 * cos(a * 5.0));
     } else if (uMaskShape == 7) { // SPLIT
         d = abs(p.x) - halfSz.x * 0.5;
+    } else if (uMaskShape == 8) { // FILMSTRIP
+        d = abs(p.y) - halfSz.y * 0.65;
     }
     float f = max(uMaskFeather, 0.005);
     float m = 1.0 - smoothstep(-f, f, d);
     return (uMaskInvert != 0) ? (1.0 - m) : m;
 }
 
-void main() {
-    if (uWipeEdge >= 0.0 && gl_FragCoord.x > uWipeEdge) {
-        discard;
+float evalTransitionAlpha(vec2 uv) {
+    if (uTransProgress >= 0.999) return 1.0;
+    float p = clamp(uTransProgress, 0.0, 1.0);
+    if (uTransKind == 4) return smoothstep(p - 0.02, p + 0.02, 1.0 - uv.x); // WIPE_LEFT (reveal right->left)
+    if (uTransKind == 5) return smoothstep(1.0 - p - 0.02, 1.0 - p + 0.02, uv.x); // WIPE_RIGHT (reveal left->right)
+    if (uTransKind == 6) return smoothstep(p - 0.02, p + 0.02, 1.0 - uv.y); // WIPE_UP
+    if (uTransKind == 7) return smoothstep(1.0 - p - 0.02, 1.0 - p + 0.02, uv.y); // WIPE_DOWN
+    if (uTransKind == 8) { // CIRCLE_REVEAL
+        float r = length(uv - vec2(0.5)) / 0.72;
+        return 1.0 - smoothstep(p - 0.04, p + 0.04, r);
     }
-    vec4 src = texture(uTex, vTexCoord);
-    vec3 presetCol = applyPreset(src.rgb, uFilterPreset);
-    vec3 c = mix(src.rgb, presetCol, clamp(uFilterIntensity, 0.0, 1.0));
+    if (uTransKind == 9) { // HEART_REVEAL
+        vec2 h = vec2((uv.x - 0.5) * 2.2, -(uv.y - 0.5) * 2.2);
+        h.y -= sqrt(abs(h.x) + 0.001) * 0.6;
+        float r = length(h) / max(0.05, p * 1.65);
+        return 1.0 - smoothstep(0.92, 1.05, r);
+    }
+    if (uTransKind == 13) { // SPLIT_OPEN
+        float d = abs(uv.x - 0.5);
+        return 1.0 - smoothstep(p * 0.5 - 0.02, p * 0.5 + 0.02, d);
+    }
+    if (uTransKind == 14) { // SPLIT_CLOSE
+        float d = abs(uv.x - 0.5);
+        return smoothstep((1.0 - p) * 0.5 - 0.02, (1.0 - p) * 0.5 + 0.02, d);
+    }
+    return 1.0;
+}
+
+vec2 applyVfxUv(vec2 uv, int effId, float amt, float t) {
+    if (effId == 5) { // zoom_pulse
+        float z = 1.0 + 0.12 * amt * (0.5 + 0.5 * sin(t * 6.0));
+        return (uv - vec2(0.5)) / z + vec2(0.5);
+    }
+    if (effId == 6) { // camera_shake
+        vec2 jitter = vec2(sin(t * 37.0), cos(t * 43.0)) * (0.018 * amt);
+        return uv + jitter;
+    }
+    if (effId == 16) { // pixelate
+        float blocks = mix(160.0, 22.0, clamp(amt, 0.0, 1.0));
+        return floor(uv * blocks) / blocks;
+    }
+    if (effId == 17) { // mirror_split
+        return vec2(abs(uv.x - 0.5) * 2.0, uv.y);
+    }
+    if (effId == 18) { // kaleidoscope
+        vec2 p = uv - vec2(0.5);
+        float r = length(p);
+        float seg = 6.2831853 / max(3.0, floor(mix(4.0, 8.0, amt)));
+        float a = abs(mod(atan(p.y, p.x) + seg * 0.5, seg) - seg * 0.5);
+        return vec2(cos(a), sin(a)) * r + vec2(0.5);
+    }
+    if (effId == 19) { // wave_distort
+        return vec2(uv.x + sin(uv.y * 22.0 + t * 5.0) * 0.025 * amt, uv.y);
+    }
+    return uv;
+}
+
+void main() {
+    float effAmt = clamp(uEffectIntensity, 0.0, 1.0);
+    vec2 uv = applyVfxUv(vFrameUv, uEffectId, effAmt, uEffectTimeSec);
+
+    if (uTransKind == 11 && uTransProgress < 0.999) { // GLITCH_FLASH UV jitter
+        float stripe = floor(uv.y * 24.0);
+        uv.x += (hash12(vec2(stripe, floor(uEffectTimeSec * 30.0))) - 0.5) * 0.08 * (1.0 - uTransProgress);
+    }
+
+    vec4 src = sampleOes(uv);
+    vec3 baseRgb = src.rgb;
+
+    // Spatial VFX sampling (blur / chromatic / sharpen / vhs / glitch_rgb)
+    if (uEffectId == 1 && effAmt > 0.01) { // blur_gaussian
+        vec2 d = uTexelStep * (1.5 + effAmt * 4.5);
+        baseRgb = (src.rgb * 4.0 +
+            sampleOes(uv + vec2(d.x, 0.0)).rgb + sampleOes(uv - vec2(d.x, 0.0)).rgb +
+            sampleOes(uv + vec2(0.0, d.y)).rgb + sampleOes(uv - vec2(0.0, d.y)).rgb +
+            sampleOes(uv + d).rgb + sampleOes(uv - d).rgb +
+            sampleOes(uv + vec2(d.x, -d.y)).rgb + sampleOes(uv + vec2(-d.x, d.y)).rgb) / 12.0;
+    } else if (uEffectId == 2 && effAmt > 0.01) { // blur_radial
+        vec2 dir = (uv - vec2(0.5)) * (0.018 * effAmt);
+        baseRgb = (src.rgb + sampleOes(uv - dir).rgb + sampleOes(uv - dir * 2.0).rgb + sampleOes(uv - dir * 3.0).rgb) * 0.25;
+    } else if ((uEffectId == 7 || uEffectId == 20) && effAmt > 0.01) { // glitch_rgb / chromatic
+        float shift = (uEffectId == 7 ? 0.022 : 0.012) * effAmt;
+        float wave = (uEffectId == 7) ? sin(uEffectTimeSec * 40.0 + uv.y * 18.0) : 1.0;
+        baseRgb.r = sampleOes(uv + vec2(shift * wave, 0.0)).r;
+        baseRgb.b = sampleOes(uv - vec2(shift * wave, 0.0)).b;
+    } else if (uEffectId == 9 && effAmt > 0.01) { // vhs
+        float shift = 0.008 * effAmt;
+        baseRgb.r = sampleOes(uv + vec2(shift, 0.0)).r;
+        baseRgb.b = sampleOes(uv - vec2(shift, 0.0)).b;
+        float line = sin(uv.y * 420.0 + uEffectTimeSec * 12.0) * 0.04 * effAmt;
+        baseRgb += vec3(line);
+    }
+
+    if (uTransKind == 10 && uTransProgress < 0.999) { // BLUR_DISSOLVE
+        vec2 d = uTexelStep * (1.0 - uTransProgress) * 6.0;
+        baseRgb = (baseRgb * 2.0 + sampleOes(uv + vec2(d.x, 0.0)).rgb + sampleOes(uv - vec2(d.x, 0.0)).rgb +
+                   sampleOes(uv + vec2(0.0, d.y)).rgb + sampleOes(uv - vec2(0.0, d.y)).rgb) / 6.0;
+    }
+
+    vec3 presetCol = applyPreset(baseRgb, uFilterPreset);
+    vec3 c = mix(baseRgb, presetCol, clamp(uFilterIntensity, 0.0, 1.0));
+
+    // Sharpen (combining adjustment + VFX effect #4)
+    float totalSharpen = clamp(uSharpen + (uEffectId == 4 ? effAmt * 0.9 : 0.0), 0.0, 1.5);
+    if (totalSharpen > 0.01) {
+        vec3 neighbors = (sampleOes(uv + vec2(uTexelStep.x, 0.0)).rgb + sampleOes(uv - vec2(uTexelStep.x, 0.0)).rgb +
+                          sampleOes(uv + vec2(0.0, uTexelStep.y)).rgb + sampleOes(uv - vec2(0.0, uTexelStep.y)).rgb) * 0.25;
+        c += (baseRgb - neighbors) * totalSharpen;
+    }
+
     c *= exp2(uExposure);
     c = (c - 0.5) * uContrast + 0.5 + uBrightness;
     c.r += uTemperature * 0.14;
     c.b -= uTemperature * 0.14;
     c.g += uTint * 0.10;
+
     float luma = dot(c, vec3(0.299, 0.587, 0.114));
-    c = mix(vec3(luma), c, uSaturation);
+    // Highlights / Shadows / Whites / Blacks
+    float highMask = smoothstep(0.45, 0.95, luma);
+    float shadMask = 1.0 - smoothstep(0.05, 0.55, luma);
+    float whiteMask = smoothstep(0.75, 1.0, luma);
+    float blackMask = 1.0 - smoothstep(0.0, 0.25, luma);
+    c += vec3(uHighlights * highMask * 0.28 + uShadows * shadMask * 0.28 +
+              uWhites * whiteMask * 0.22 + uBlacks * blackMask * 0.22);
+
+    // 3-way Color Wheels
+    float midMask = clamp(1.0 - highMask - shadMask, 0.0, 1.0);
+    c += (uWheelShadow.rgb + vec3(uWheelShadow.a)) * shadMask * 0.25;
+    c += (uWheelMid.rgb + vec3(uWheelMid.a)) * midMask * 0.25;
+    c += (uWheelHigh.rgb + vec3(uWheelHigh.a)) * highMask * 0.25;
+
+    // Vibrance & Saturation
+    float maxC = max(c.r, max(c.g, c.b));
+    float minC = min(c.r, min(c.g, c.b));
+    float curSat = maxC - minC;
+    float vibScale = 1.0 + uVibrance * (1.0 - curSat);
+    luma = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(vec3(luma), c, max(0.0, uSaturation * vibScale));
+
+    // Fade
     c = mix(c, vec3(0.08), clamp(uFade, 0.0, 1.0) * 0.6);
-    if (uVignette > 0.005) {
-        float dist = length(vTexCoord - vec2(0.5));
-        float vig = smoothstep(0.35, 0.85, dist);
-        c *= (1.0 - vig * clamp(uVignette, 0.0, 1.0) * 0.75);
+
+    // 3D LUT (.cube atlas)
+    if (uLutSize >= 2 && uLutIntensity > 0.005) {
+        vec3 lutCol = sampleLutAtlas(c, uLutSize);
+        c = mix(c, lutCol, clamp(uLutIntensity, 0.0, 1.0));
     }
-    float alpha = src.a * uAlpha * evalMask(vTexCoord);
+
+    // Remaining VFX stylization passes
+    if (uEffectId == 8 && effAmt > 0.01) { // scanline
+        float s = 0.85 + 0.15 * sin(vFrameUv.y * 600.0 + uEffectTimeSec * 8.0);
+        c *= mix(1.0, s, effAmt);
+    } else if (uEffectId == 11 && effAmt > 0.01) { // sepia_old
+        vec3 sep = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)), dot(c, vec3(0.272, 0.534, 0.131)));
+        c = mix(c, sep, effAmt);
+    } else if (uEffectId == 12 && effAmt > 0.01) { // duotone
+        float g = dot(c, vec3(0.299, 0.587, 0.114));
+        vec3 duo = mix(vec3(0.16, 0.08, 0.36), vec3(0.18, 0.84, 0.76), g);
+        c = mix(c, duo, effAmt);
+    } else if (uEffectId == 13 && effAmt > 0.01) { // light_leak
+        float leak = smoothstep(0.2, 1.0, 1.0 - vFrameUv.x + 0.3 * sin(uEffectTimeSec * 1.6));
+        c += vec3(1.0, 0.45, 0.18) * leak * 0.42 * effAmt;
+    } else if (uEffectId == 14 && effAmt > 0.01) { // flash_white
+        float pulse = pow(0.5 + 0.5 * sin(uEffectTimeSec * 9.0), 4.0);
+        c = mix(c, vec3(1.0), pulse * 0.65 * effAmt);
+    } else if (uEffectId == 15 && effAmt > 0.01) { // neon_glow
+        float lum = dot(c, vec3(0.299, 0.587, 0.114));
+        c += vec3(0.48, 0.36, 1.0) * smoothstep(0.55, 0.95, lum) * 0.55 * effAmt;
+    }
+
+    // Vignette (adjustment + VFX #3)
+    float totalVig = clamp(uVignette + (uEffectId == 3 ? effAmt * 0.85 : 0.0), 0.0, 1.0);
+    if (totalVig > 0.005) {
+        float dist = length(vFrameUv - vec2(0.5));
+        float vig = smoothstep(0.35, 0.85, dist);
+        c *= (1.0 - vig * totalVig * 0.75);
+    }
+
+    // Film grain (adjustment + VFX #10)
+    float totalGrain = clamp(uGrain + (uEffectId == 10 ? effAmt * 0.75 : 0.0), 0.0, 1.0);
+    if (totalGrain > 0.005) {
+        float n = (hash12(vFrameUv * 512.0 + vec2(uEffectTimeSec * 13.7, uEffectTimeSec * 7.3)) - 0.5) * 0.18 * totalGrain;
+        c += vec3(n);
+    }
+
+    // Transition flashes / dips
+    if (uTransProgress < 0.999) {
+        float p = clamp(uTransProgress, 0.0, 1.0);
+        if (uTransKind == 2) { // DIP_BLACK
+            c *= p;
+        } else if (uTransKind == 3) { // DIP_WHITE
+            c = mix(vec3(1.0), c, p);
+        } else if (uTransKind == 12) { // LIGHT_FLASH
+            c = mix(vec3(1.0, 0.96, 0.85), c, smoothstep(0.0, 0.85, p));
+        }
+    }
+
+    float alpha = src.a * uAlpha * evalMask(vFrameUv) * evalTransitionAlpha(vFrameUv);
     if (uChromaEnabled != 0) {
         float dist = distance(src.rgb, uChromaKey);
         float thresh = max(uChromaStrength, 0.01);
-        float keyAlpha = smoothstep(thresh * 0.6, thresh * 1.15, dist);
+        float shadAdj = thresh * (0.55 - clamp(uChromaShadow, 0.0, 0.5) * 0.35);
+        float keyAlpha = smoothstep(shadAdj, thresh * 1.15, dist);
         alpha *= keyAlpha;
         if (uChromaSpill > 0.01) {
-            float gExcess = max(0.0, c.g - max(c.r, c.b));
-            c.g -= gExcess * uChromaSpill;
+            // Color-aware spill suppression targeting the dominant channel of uChromaKey.
+            if (uChromaKey.g >= uChromaKey.r && uChromaKey.g >= uChromaKey.b) {
+                float excess = max(0.0, c.g - max(c.r, c.b));
+                c.g -= excess * uChromaSpill;
+            } else if (uChromaKey.b >= uChromaKey.r) {
+                float excess = max(0.0, c.b - max(c.r, c.g));
+                c.b -= excess * uChromaSpill;
+            } else {
+                float excess = max(0.0, c.r - max(c.g, c.b));
+                c.r -= excess * uChromaSpill;
+            }
         }
     }
     fragColor = vec4(clamp(c, 0.0, 1.0) * alpha, alpha);
@@ -199,18 +443,70 @@ int maskShapeToIndex(const std::string& shape) {
     if (shape == "HEART") return 5;
     if (shape == "STAR") return 6;
     if (shape == "SPLIT") return 7;
+    if (shape == "FILMSTRIP") return 8;
+    return 0;
+}
+
+int transitionKindToIndex(const std::string& kind) {
+    if (kind == "CROSSFADE") return 1;
+    if (kind == "DIP_BLACK") return 2;
+    if (kind == "DIP_WHITE") return 3;
+    if (kind == "WIPE_LEFT") return 4;
+    if (kind == "WIPE_RIGHT") return 5;
+    if (kind == "WIPE_UP") return 6;
+    if (kind == "WIPE_DOWN") return 7;
+    if (kind == "CIRCLE_REVEAL") return 8;
+    if (kind == "HEART_REVEAL") return 9;
+    if (kind == "BLUR_DISSOLVE") return 10;
+    if (kind == "GLITCH_FLASH") return 11;
+    if (kind == "LIGHT_FLASH") return 12;
+    if (kind == "SPLIT_OPEN") return 13;
+    if (kind == "SPLIT_CLOSE") return 14;
+    return 0;
+}
+
+int effectIdToIndex(const std::string& effectId) {
+    if (effectId == "blur_gaussian") return 1;
+    if (effectId == "blur_radial") return 2;
+    if (effectId == "vignette") return 3;
+    if (effectId == "sharpen") return 4;
+    if (effectId == "zoom_pulse") return 5;
+    if (effectId == "camera_shake") return 6;
+    if (effectId == "glitch_rgb") return 7;
+    if (effectId == "scanline") return 8;
+    if (effectId == "vhs") return 9;
+    if (effectId == "film_grain") return 10;
+    if (effectId == "sepia_old") return 11;
+    if (effectId == "duotone") return 12;
+    if (effectId == "light_leak") return 13;
+    if (effectId == "flash_white") return 14;
+    if (effectId == "neon_glow") return 15;
+    if (effectId == "pixelate") return 16;
+    if (effectId == "mirror_split") return 17;
+    if (effectId == "kaleidoscope") return 18;
+    if (effectId == "wave_distort") return 19;
+    if (effectId == "chromatic") return 20;
     return 0;
 }
 
 void applyBlendMode(const std::string& mode) {
-    if (mode == "ADD") {
+    if (mode == "DARKEN") {
+        glBlendEquation(GL_MIN);
         glBlendFunc(GL_ONE, GL_ONE);
-    } else if (mode == "SCREEN") {
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR);
-    } else if (mode == "MULTIPLY") {
-        glBlendFunc(GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA);
+    } else if (mode == "LIGHTEN") {
+        glBlendEquation(GL_MAX);
+        glBlendFunc(GL_ONE, GL_ONE);
     } else {
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glBlendEquation(GL_FUNC_ADD);
+        if (mode == "ADD") {
+            glBlendFunc(GL_ONE, GL_ONE);
+        } else if (mode == "SCREEN") {
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR);
+        } else if (mode == "MULTIPLY") {
+            glBlendFunc(GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA);
+        } else {
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        }
     }
 }
 
@@ -464,7 +760,36 @@ GLuint FrameCompositor::getOrLoadOverlayTexture(const std::string& path, int32_t
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-    overlayCache_[path] = CachedTex{tex, width, height};
+    overlayCache_[path] = CachedTex{tex, width, height, 0};
+    return tex;
+}
+
+GLuint FrameCompositor::getOrLoadLutTexture(const std::string& path, int32_t& outSize) {
+    outSize = 0;
+    if (path.empty()) return 0;
+    auto it = lutCache_.find(path);
+    if (it != lutCache_.end()) {
+        outSize = it->second.size;
+        return it->second.id;
+    }
+
+    Lut3DAtlas atlas;
+    std::string err;
+    if (!loadCubeLutFile(path, atlas, err) || !atlas.valid()) {
+        lutCache_[path] = CachedTex{0, 0, 0, 0};
+        return 0;
+    }
+
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, atlas.width, atlas.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, atlas.rgba.data());
+    lutCache_[path] = CachedTex{tex, atlas.width, atlas.height, atlas.size};
+    outSize = atlas.size;
     return tex;
 }
 
@@ -473,6 +798,9 @@ void FrameCompositor::drawQuadOes(
     const float stMatrix[16],
     const FrameDrawParams& params,
     float xShiftNdc,
+    float yShiftNdc,
+    float extraScale,
+    float extraRotDeg,
     float alpha) {
     const int32_t totalRot = ((params.srcRotationDeg + params.clipRotationDeg) % 360 + 360) % 360;
     const bool swapped = (totalRot == 90 || totalRot == 270);
@@ -495,11 +823,13 @@ void FrameCompositor::drawQuadOes(
         if (srcAspect > dstAspect) scaleY = dstAspect / srcAspect;
         else scaleX = srcAspect / dstAspect;
     }
+    scaleX *= extraScale;
+    scaleY *= extraScale;
     if (params.flipH) scaleX = -scaleX;
     if (params.flipV) scaleY = -scaleY;
 
     float transform[16];
-    buildTransform2D(xShiftNdc, 0.0f, scaleX, scaleY, static_cast<float>(-params.clipRotationDeg), transform);
+    buildTransform2D(xShiftNdc, yShiftNdc, scaleX, scaleY, static_cast<float>(-params.clipRotationDeg) + extraRotDeg, transform);
 
     glUseProgram(oesProgram_);
     glUniformMatrix4fv(glGetUniformLocation(oesProgram_, "uStMatrix"), 1, GL_FALSE, stMatrix);
@@ -510,18 +840,68 @@ void FrameCompositor::drawQuadOes(
     const float cR = params.hasCrop ? static_cast<float>(params.crop.right) : 1.0f;
     const float cB = params.hasCrop ? static_cast<float>(params.crop.bottom) : 1.0f;
     glUniform4f(glGetUniformLocation(oesProgram_, "uCropRect"), cL, cT, cR, cB);
+    glUniform2f(glGetUniformLocation(oesProgram_, "uTexelStep"), 1.0f / std::max(1.0f, dstW), 1.0f / std::max(1.0f, dstH));
 
-    glUniform1f(glGetUniformLocation(oesProgram_, "uBrightness"), static_cast<float>(params.filter.brightness + params.adjustments.brightness));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uContrast"), static_cast<float>(params.filter.contrast + params.adjustments.contrast * 0.5));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uSaturation"), static_cast<float>(params.filter.saturation + params.adjustments.saturation));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uExposure"), static_cast<float>(params.adjustments.exposure));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uTemperature"), static_cast<float>(params.adjustments.temperature));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uTint"), static_cast<float>(params.adjustments.tint));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uVignette"), static_cast<float>(params.adjustments.vignette));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uFade"), static_cast<float>(params.adjustments.fade));
+    const auto& adj = params.adjustments;
+    glUniform1f(glGetUniformLocation(oesProgram_, "uBrightness"), static_cast<float>(params.filter.brightness + adj.brightness));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uContrast"), static_cast<float>(params.filter.contrast + adj.contrast * 0.5));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uSaturation"), static_cast<float>(params.filter.saturation + adj.saturation));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uVibrance"), static_cast<float>(adj.vibrance));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uExposure"), static_cast<float>(adj.exposure));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uHighlights"), static_cast<float>(adj.highlights));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uShadows"), static_cast<float>(adj.shadows));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uWhites"), static_cast<float>(adj.whites));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uBlacks"), static_cast<float>(adj.blacks));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uTemperature"), static_cast<float>(adj.temperature));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uTint"), static_cast<float>(adj.tint));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uVignette"), static_cast<float>(adj.vignette));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uFade"), static_cast<float>(adj.fade));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uSharpen"), static_cast<float>(adj.sharpen));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uGrain"), static_cast<float>(adj.grain));
+    glUniform4f(
+        glGetUniformLocation(oesProgram_, "uWheelShadow"),
+        static_cast<float>(adj.wheels.shadows.r),
+        static_cast<float>(adj.wheels.shadows.g),
+        static_cast<float>(adj.wheels.shadows.b),
+        static_cast<float>(adj.wheels.shadows.luminance));
+    glUniform4f(
+        glGetUniformLocation(oesProgram_, "uWheelMid"),
+        static_cast<float>(adj.wheels.midtones.r),
+        static_cast<float>(adj.wheels.midtones.g),
+        static_cast<float>(adj.wheels.midtones.b),
+        static_cast<float>(adj.wheels.midtones.luminance));
+    glUniform4f(
+        glGetUniformLocation(oesProgram_, "uWheelHigh"),
+        static_cast<float>(adj.wheels.highlights.r),
+        static_cast<float>(adj.wheels.highlights.g),
+        static_cast<float>(adj.wheels.highlights.b),
+        static_cast<float>(adj.wheels.highlights.luminance));
+
+    int32_t loadedLutSize = 0;
+    const GLuint lutTex = (!adj.lutPath.empty()) ? getOrLoadLutTexture(adj.lutPath, loadedLutSize) : 0;
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, lutTex);
+    glUniform1i(glGetUniformLocation(oesProgram_, "uLutTex"), 1);
+    glUniform1i(glGetUniformLocation(oesProgram_, "uLutSize"), lutTex ? loadedLutSize : 0);
+    glUniform1f(glGetUniformLocation(oesProgram_, "uLutIntensity"), lutTex ? static_cast<float>(adj.lutIntensity) : 0.0f);
+
     glUniform1i(glGetUniformLocation(oesProgram_, "uFilterPreset"), presetToIndex(params.filter.preset));
     glUniform1f(glGetUniformLocation(oesProgram_, "uFilterIntensity"), static_cast<float>(params.filter.intensity));
     glUniform1f(glGetUniformLocation(oesProgram_, "uAlpha"), alpha * std::clamp(params.opacity, 0.0f, 1.0f));
+
+    const int transIdx = (params.transition.isEnabled() && params.transitionProgress < 1.0f)
+        ? transitionKindToIndex(params.transition.kind)
+        : 0;
+    glUniform1i(glGetUniformLocation(oesProgram_, "uTransKind"), transIdx);
+    glUniform1f(glGetUniformLocation(oesProgram_, "uTransProgress"), std::clamp(params.transitionProgress, 0.0f, 1.0f));
+
+    const int effIdx = (!params.activeEffect.effectId.empty())
+        ? effectIdToIndex(params.activeEffect.effectId)
+        : 0;
+    glUniform1i(glGetUniformLocation(oesProgram_, "uEffectId"), effIdx);
+    glUniform1f(glGetUniformLocation(oesProgram_, "uEffectIntensity"), static_cast<float>(params.activeEffect.intensity));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uEffectTimeSec"), params.effectTimeSec);
+
     glUniform1i(glGetUniformLocation(oesProgram_, "uMaskShape"), maskShapeToIndex(params.mask.shape));
     glUniform4f(
         glGetUniformLocation(oesProgram_, "uMaskRect"),
@@ -529,8 +909,13 @@ void FrameCompositor::drawQuadOes(
         static_cast<float>(params.mask.centerY),
         static_cast<float>(params.mask.width),
         static_cast<float>(params.mask.height));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uMaskCornerRadius"), static_cast<float>(params.mask.cornerRadius));
+    glUniform1f(
+        glGetUniformLocation(oesProgram_, "uMaskRotationRad"),
+        static_cast<float>(params.mask.rotationDeg * 3.1415926535 / 180.0));
     glUniform1f(glGetUniformLocation(oesProgram_, "uMaskFeather"), static_cast<float>(params.mask.feather));
     glUniform1i(glGetUniformLocation(oesProgram_, "uMaskInvert"), params.mask.invert ? 1 : 0);
+
     glUniform1i(glGetUniformLocation(oesProgram_, "uChromaEnabled"), params.chromaKey.enabled ? 1 : 0);
     const uint32_t ck = params.chromaKey.keyColorArgb;
     glUniform3f(
@@ -539,13 +924,8 @@ void FrameCompositor::drawQuadOes(
         static_cast<float>((ck >> 8) & 0xFF) / 255.0f,
         static_cast<float>(ck & 0xFF) / 255.0f);
     glUniform1f(glGetUniformLocation(oesProgram_, "uChromaStrength"), static_cast<float>(params.chromaKey.strength));
+    glUniform1f(glGetUniformLocation(oesProgram_, "uChromaShadow"), static_cast<float>(params.chromaKey.shadow));
     glUniform1f(glGetUniformLocation(oesProgram_, "uChromaSpill"), static_cast<float>(params.chromaKey.edgeSpill));
-
-    float wipeEdge = -1.0f;
-    if ((params.transition.kind == "WIPE_LEFT" || params.transition.kind == "WIPE_RIGHT") && params.transitionProgress < 1.0f) {
-        wipeEdge = params.transitionProgress * static_cast<float>(width_);
-    }
-    glUniform1f(glGetUniformLocation(oesProgram_, "uWipeEdge"), wipeEdge);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, oesTex);
@@ -561,7 +941,7 @@ void FrameCompositor::drawOverlayQuad(GLuint tex, const OverlayDrawItem& item, i
     const float ndcX = item.centerX * 2.0f - 1.0f;
     const float ndcY = 1.0f - item.centerY * 2.0f;
     const float scaleX = (static_cast<float>(item.width) / static_cast<float>(canvasW)) * item.scale;
-    const float scaleY = (static_cast<float>(item.height) / static_cast<float>(canvasH)) * item.scale;
+    const float scaleY = (static_cast<float>(item.height) / static_cast<float>(canvasH)) * item.scaleY;
 
     float transform[16];
     buildTransform2D(ndcX, ndcY, scaleX, scaleY, -item.rotationDeg, transform);
@@ -597,21 +977,43 @@ Status FrameCompositor::drawFrame(
     glClear(GL_COLOR_BUFFER_BIT);
 
     glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
     float alpha = 1.0f;
     float xShift = 0.0f;
+    float yShift = 0.0f;
+    float extraScale = 1.0f;
+    float extraRotDeg = 0.0f;
     if (params.transition.isEnabled() && params.transitionProgress < 1.0f) {
         const float p = std::clamp(params.transitionProgress, 0.0f, 1.0f);
-        if (params.transition.kind == "CROSSFADE") {
-            alpha = p;
-        } else if (params.transition.kind == "SLIDE_LEFT") {
-            xShift = (1.0f - p) * 2.0f;
+        const float eased = 1.0f - (1.0f - p) * (1.0f - p);
+        const std::string& kind = params.transition.kind;
+        if (kind == "CROSSFADE" || kind == "BLUR_DISSOLVE") {
+            alpha = eased;
+        } else if (kind == "SLIDE_LEFT" || kind == "PUSH_LEFT" || kind == "WHIP_PAN") {
+            xShift = (1.0f - eased) * 2.0f;
+        } else if (kind == "SLIDE_RIGHT") {
+            xShift = -(1.0f - eased) * 2.0f;
+        } else if (kind == "SLIDE_UP") {
+            yShift = -(1.0f - eased) * 2.0f;
+        } else if (kind == "SLIDE_DOWN") {
+            yShift = (1.0f - eased) * 2.0f;
+        } else if (kind == "ZOOM_IN") {
+            extraScale = 0.55f + 0.45f * eased;
+            alpha = eased;
+        } else if (kind == "ZOOM_OUT") {
+            extraScale = 1.55f - 0.55f * eased;
+            alpha = eased;
+        } else if (kind == "SPIN") {
+            extraScale = 0.45f + 0.55f * eased;
+            extraRotDeg = (1.0f - eased) * 180.0f;
+            alpha = eased;
         }
     }
 
     applyBlendMode(params.blendMode);
-    drawQuadOes(oesTextureId, stMatrix, params, xShift, alpha);
+    drawQuadOes(oesTextureId, stMatrix, params, xShift, yShift, extraScale, extraRotDeg, alpha);
 
     for (const auto& ov : params.activeOverlays) {
         if (ov.bitmapPath.empty()) continue;
@@ -622,6 +1024,7 @@ Status FrameCompositor::drawFrame(
         }
     }
 
+    glBlendEquation(GL_FUNC_ADD);
     glDisable(GL_BLEND);
     return Status::Ok;
 }
@@ -643,9 +1046,14 @@ bool FrameCompositor::swapBuffers() {
 void FrameCompositor::clearOverlayCache() {
     for (const auto& kv : overlayCache_) {
         GLuint id = kv.second.id;
-        glDeleteTextures(1, &id);
+        if (id) glDeleteTextures(1, &id);
     }
     overlayCache_.clear();
+    for (const auto& kv : lutCache_) {
+        GLuint id = kv.second.id;
+        if (id) glDeleteTextures(1, &id);
+    }
+    lutCache_.clear();
 }
 
 void FrameCompositor::release() {

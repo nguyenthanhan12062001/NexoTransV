@@ -23,6 +23,7 @@ struct OverlayDrawItem {
     float centerX = 0.5f;
     float centerY = 0.85f;
     float scale = 1.0f;
+    float scaleY = 1.0f;
     float rotationDeg = 0.0f;
     float opacity = 1.0f;
     std::string blendMode = "NORMAL";
@@ -46,6 +47,8 @@ struct FrameDrawParams {
     float opacity = 1.0f;
     TransitionSpec transition{};
     float transitionProgress = 1.0f;  // [0..1] within transition window
+    EffectSpec activeEffect{};
+    float effectTimeSec = 0.0f;
     int64_t presentationTimeNs = 0;
     std::vector<OverlayDrawItem> activeOverlays;
 };
@@ -53,9 +56,11 @@ struct FrameDrawParams {
 // EGL + GLES 3.0 frame compositor supporting:
 // - External OES video frames with surface transform matrix
 // - Rotation/flip/crop + CONTAIN/COVER canvas with background fill
-// - Built-in filter presets + brightness/contrast/saturation
-// - Premultiplied RGBA overlay textures (.rgba files from Kotlin StaticLayout rasterizer)
-// - Transitions: CROSSFADE, SLIDE_LEFT, WIPE_LEFT (against a black/fade edge or previous frame)
+// - Built-in filter presets, full color grading (vibrance, highlights/shadows/whites/blacks,
+//   sharpen, grain, color wheels), and 3D .cube LUT (2D atlas)
+// - Rotated SDF masks (LINEAR/MIRROR/CIRCLE/RECT/HEART/STAR/SPLIT/FILMSTRIP) and color-aware chroma key
+// - All 24 TransitionKinds and 20 VFX EffectInstance post-processing shaders
+// - Premultiplied RGBA overlay textures with scaleY, rotation, opacity, and blend modes
 class FrameCompositor {
 public:
     FrameCompositor() = default;
@@ -72,14 +77,23 @@ public:
     void setPresentationTimeNs(int64_t ptsNs);
     bool swapBuffers();
 
-    // Clears cached overlay GPU textures (must be called on GL thread).
+    // Clears cached overlay and LUT GPU textures (must be called on GL thread).
     void clearOverlayCache();
     void release();
 
 private:
     bool compilePrograms(std::string& errorOut);
     GLuint getOrLoadOverlayTexture(const std::string& path, int32_t width, int32_t height);
-    void drawQuadOes(GLuint oesTex, const float stMatrix[16], const FrameDrawParams& params, float xShiftNdc, float alpha);
+    GLuint getOrLoadLutTexture(const std::string& path, int32_t& outSize);
+    void drawQuadOes(
+        GLuint oesTex,
+        const float stMatrix[16],
+        const FrameDrawParams& params,
+        float xShiftNdc,
+        float yShiftNdc,
+        float extraScale,
+        float extraRotDeg,
+        float alpha);
     void drawOverlayQuad(GLuint tex, const OverlayDrawItem& item, int32_t canvasW, int32_t canvasH);
 
     EGLDisplay eglDisplay_ = EGL_NO_DISPLAY;
@@ -100,8 +114,10 @@ private:
         GLuint id = 0;
         int32_t w = 0;
         int32_t h = 0;
+        int32_t size = 0;
     };
     std::unordered_map<std::string, CachedTex> overlayCache_;
+    std::unordered_map<std::string, CachedTex> lutCache_;
 };
 
 }  // namespace nexo::edit

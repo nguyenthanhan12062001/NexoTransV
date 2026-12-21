@@ -98,6 +98,36 @@ data class EditPlanChromaKey(
 )
 
 @Serializable
+data class EditPlanHslBand(
+    val hueShift: Float = 0f,
+    val saturation: Float = 0f,
+    val lightness: Float = 0f,
+)
+
+@Serializable
+data class EditPlanColorWheel(
+    val r: Float = 0f,
+    val g: Float = 0f,
+    val b: Float = 0f,
+    val luminance: Float = 0f,
+)
+
+@Serializable
+data class EditPlanColorWheels(
+    val shadows: EditPlanColorWheel = EditPlanColorWheel(),
+    val midtones: EditPlanColorWheel = EditPlanColorWheel(),
+    val highlights: EditPlanColorWheel = EditPlanColorWheel(),
+)
+
+@Serializable
+data class EditPlanToneCurves(
+    val lumaPoints: List<Float> = listOf(0f, 0f, 0.5f, 0.5f, 1f, 1f),
+    val redPoints: List<Float> = listOf(0f, 0f, 1f, 1f),
+    val greenPoints: List<Float> = listOf(0f, 0f, 1f, 1f),
+    val bluePoints: List<Float> = listOf(0f, 0f, 1f, 1f),
+)
+
+@Serializable
 data class EditPlanColorAdjustments(
     val exposure: Float = 0f,
     val brightness: Float = 0f,
@@ -114,6 +144,9 @@ data class EditPlanColorAdjustments(
     val sharpen: Float = 0f,
     val vignette: Float = 0f,
     val grain: Float = 0f,
+    val hslBands: List<EditPlanHslBand> = emptyList(),
+    val wheels: EditPlanColorWheels = EditPlanColorWheels(),
+    val curves: EditPlanToneCurves = EditPlanToneCurves(),
     val lutPath: String? = null,
     val lutSize: Int = 0,
     val lutIntensity: Float = 1f,
@@ -152,6 +185,9 @@ data class EditPlanMusicTrack(
     val fadeInUs: Long = 0L,
     val fadeOutUs: Long = 0L,
     val volumeKeyframes: List<EditPlanKeyframe> = emptyList(),
+    val anchorClipId: String? = null,
+    val anchorOffsetMs: Long = 0L,
+    val sourceClipId: String? = null,
 )
 
 @Serializable
@@ -184,6 +220,7 @@ data class EditPlanClip(
     val volumeKeyframes: List<EditPlanKeyframe> = emptyList(),
     val animIn: EditPlanAnimSpec? = null,
     val animOut: EditPlanAnimSpec? = null,
+    val animLoop: EditPlanAnimSpec? = null,
 )
 
 @Serializable
@@ -196,6 +233,7 @@ data class EditPlanOverlay(
     val centerX: Float = 0.5f,
     val centerY: Float = 0.85f,
     val scale: Float = 1f,
+    val scaleY: Float = 1f,
     val rotationDeg: Float = 0f,
     val opacity: Float = 1f,
     val colorArgb: Long = 0xFFFFFFFFL,
@@ -222,8 +260,19 @@ data class EditPlanOverlay(
     val fontId: String = "plus_jakarta_sans",
     val strokeColorArgb: Long = 0xFF000000L,
     val strokeWidthPx: Float = 0f,
+    val shadowColorArgb: Long = 0x99000000L,
+    val shadowOffsetX: Float = 0f,
+    val shadowOffsetY: Float = 2f,
     val shadowBlurPx: Float = 0f,
+    val bgCornerRadiusPx: Float = 12f,
+    val gradientEndArgb: Long? = null,
+    val align: String = "CENTER",
+    val letterSpacing: Float = 0f,
+    val lineHeightMultiplier: Float = 1.15f,
+    val bold: Boolean = true,
+    val italic: Boolean = false,
     val karaokeEnabled: Boolean = false,
+    val karaokeActiveColorArgb: Long = 0xFFFFD54FL,
 )
 
 @Serializable

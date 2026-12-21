@@ -1,5 +1,7 @@
 package com.nexo.transvideo.core.media
 
+import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
@@ -10,7 +12,9 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.tanh
 
 /**
  * In-memory pre-decoded dub clip used for real-time ExoPlayer preview mixing
@@ -23,8 +27,45 @@ data class LiveDubOverlayClip(
     val samplesMono: FloatArray,
     val volume: Float = 1.0f,
     val isVoiceDub: Boolean = true,
+    val fadeInMs: Long = 0L,
+    val fadeOutMs: Long = 0L,
+    val volumeKeyframes: List<Pair<Long, Float>> = emptyList(),
 ) {
     val endMs: Long get() = startMs + maxDurationMs.coerceAtLeast(1L)
+
+    fun evaluateGain(relMs: Long): Float {
+        var gain = volume
+        if (volumeKeyframes.isNotEmpty()) {
+            val sorted = volumeKeyframes
+            gain = when {
+                relMs <= sorted.first().first -> sorted.first().second
+                relMs >= sorted.last().first -> sorted.last().second
+                else -> {
+                    var res = sorted.last().second
+                    for (i in 0 until sorted.lastIndex) {
+                        val (t0, v0) = sorted[i]
+                        val (t1, v1) = sorted[i + 1]
+                        if (relMs in t0..t1) {
+                            val span = (t1 - t0).coerceAtLeast(1L).toFloat()
+                            val frac = ((relMs - t0).toFloat() / span).coerceIn(0f, 1f)
+                            res = v0 + (v1 - v0) * frac
+                            break
+                        }
+                    }
+                    res
+                }
+            }
+        }
+        if (fadeInMs > 0L && relMs < fadeInMs) {
+            gain *= (relMs.toFloat() / fadeInMs.toFloat()).coerceIn(0f, 1f)
+        }
+        val dur = maxDurationMs.coerceAtLeast(1L)
+        if (fadeOutMs > 0L && relMs > dur - fadeOutMs) {
+            val rem = (dur - relMs).coerceAtLeast(0L)
+            gain *= (rem.toFloat() / fadeOutMs.toFloat()).coerceIn(0f, 1f)
+        }
+        return gain.coerceIn(0f, 2f)
+    }
 
     companion object {
         fun fromWavFile(
@@ -33,6 +74,9 @@ data class LiveDubOverlayClip(
             maxDurationMs: Long,
             volume: Float = 1.0f,
             isVoiceDub: Boolean = true,
+            fadeInMs: Long = 0L,
+            fadeOutMs: Long = 0L,
+            volumeKeyframes: List<Pair<Long, Float>> = emptyList(),
         ): LiveDubOverlayClip? {
             val file = File(wavPath)
             if (!file.exists() || file.length() <= 44L) return null
@@ -58,6 +102,54 @@ data class LiveDubOverlayClip(
                 samplesMono = mono,
                 volume = volume,
                 isVoiceDub = isVoiceDub,
+                fadeInMs = fadeInMs.coerceAtLeast(0L),
+                fadeOutMs = fadeOutMs.coerceAtLeast(0L),
+                volumeKeyframes = volumeKeyframes.sortedBy { it.first },
+            )
+        }
+
+        /**
+         * Decodes any supported audio URI (local WAV/MP3/M4A or content://) for live preview mixing.
+         */
+        fun fromAudioUri(
+            context: Context,
+            uriString: String,
+            startMs: Long,
+            maxDurationMs: Long,
+            volume: Float = 1.0f,
+            isVoiceDub: Boolean = false,
+            fadeInMs: Long = 0L,
+            fadeOutMs: Long = 0L,
+            volumeKeyframes: List<Pair<Long, Float>> = emptyList(),
+        ): LiveDubOverlayClip? {
+            if (uriString.isBlank()) return null
+            val localPath = if (uriString.startsWith("file://")) Uri.parse(uriString).path else uriString
+            if (!localPath.isNullOrBlank() && localPath.endsWith(".wav", ignoreCase = true) && File(localPath).exists()) {
+                return fromWavFile(
+                    wavPath = localPath,
+                    startMs = startMs,
+                    maxDurationMs = maxDurationMs,
+                    volume = volume,
+                    isVoiceDub = isVoiceDub,
+                    fadeInMs = fadeInMs,
+                    fadeOutMs = fadeOutMs,
+                    volumeKeyframes = volumeKeyframes,
+                )
+            }
+            val safeDur = maxDurationMs.coerceIn(100L, 180_000L)
+            val mono = runCatching {
+                MediaPcmDecoder.decodeTo16kMonoSamples(context, uriString, maxDurationMs = safeDur)
+            }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+            return LiveDubOverlayClip(
+                startMs = startMs,
+                maxDurationMs = safeDur,
+                sampleRate = PcmAudioResampler.TARGET_ASR_SAMPLE_RATE,
+                samplesMono = mono,
+                volume = volume,
+                isVoiceDub = isVoiceDub,
+                fadeInMs = fadeInMs.coerceAtLeast(0L),
+                fadeOutMs = fadeOutMs.coerceAtLeast(0L),
+                volumeKeyframes = volumeKeyframes.sortedBy { it.first },
             )
         }
     }
@@ -128,7 +220,8 @@ class LiveDubOverlayAudioProcessor(
                     val relMs = (posMs - clip.startMs).toDouble()
                     val srcIdx = ((relMs * clip.sampleRate.toDouble()) / 1_000.0).toInt()
                     if (srcIdx in clip.samplesMono.indices) {
-                        overlaySample += clip.samplesMono[srcIdx] * clip.volume
+                        val gain = clip.evaluateGain(posMs - clip.startMs)
+                        overlaySample += clip.samplesMono[srcIdx] * gain
                         if (clip.isVoiceDub) hasActiveDub = true
                     }
                 }
@@ -140,8 +233,14 @@ class LiveDubOverlayAudioProcessor(
             }
             for (c in 0 until ch) {
                 val orig = inBuf.short.toFloat() / 32768f
-                val mixed = (orig * origGain + overlaySample).coerceIn(-1f, 1f)
-                outBuf.putShort((mixed * 32767f).roundToInt().toShort())
+                val raw = orig * origGain + overlaySample
+                val soft = if (abs(raw) > 0.85f) {
+                    val sign = if (raw >= 0f) 1f else -1f
+                    sign * (0.85f + 0.13f * tanh(((abs(raw) - 0.85f) / 0.13f).toDouble()).toFloat())
+                } else {
+                    raw
+                }
+                outBuf.putShort((soft.coerceIn(-1f, 1f) * 32767f).roundToInt().toShort())
             }
         }
         outBuf.flip()

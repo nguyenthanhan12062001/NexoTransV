@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "dsp/audio_fx.h"
 #include "dsp/gain_fade.h"
 #include "dsp/resampler.h"
 #include "dsp/wav_io.h"
@@ -371,10 +372,13 @@ Status renderAudioTimeline(
             for (int32_t c = 0; c < targetCh; ++c) {
                 const size_t dstIdx = (startFrame + f) * static_cast<size_t>(targetCh) + static_cast<size_t>(c);
                 const size_t srcIdx = f * static_cast<size_t>(targetCh) + static_cast<size_t>(c);
-                mixed[dstIdx] = std::clamp(mixed[dstIdx] + resampled[srcIdx], -1.0f, 1.0f);
+                mixed[dstIdx] += resampled[srcIdx];
             }
         }
     }
+
+    // Transparent soft-knee limiting avoids harsh clipping when voice + music sum above 0 dBFS.
+    applySoftLimiter(mixed, 0.98f, 0.82f);
 
     const std::string tmpWav = outWavPath + ".tmp";
     WavData wav;

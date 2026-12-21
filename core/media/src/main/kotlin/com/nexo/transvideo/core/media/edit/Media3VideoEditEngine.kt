@@ -417,7 +417,11 @@ class Media3VideoEditEngine(
             )
         }
 
-        onProgress(0.05f, "Đang khởi tạo bộ xuất Media3...")
+        if (plan.video.container.equals("MOV", ignoreCase = true)) {
+            onProgress(0.05f, "Media3 xuất định dạng tương thích MP4...")
+        } else {
+            onProgress(0.05f, "Đang khởi tạo bộ xuất Media3...")
+        }
         val parentContext = coroutineContext
         return@withContext runCatching {
             suspendCancellableCoroutine<String> { cont ->

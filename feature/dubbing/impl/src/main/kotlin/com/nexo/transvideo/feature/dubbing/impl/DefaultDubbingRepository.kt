@@ -391,6 +391,9 @@ class DefaultDubbingRepository(
         mainTrackMagnet: Boolean?,
         coverFrameMs: Long?,
         subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec?,
+        audioConfig: DubbingAudioConfig?,
+        speakerProfiles: List<SpeakerVoiceProfile>?,
+        glossary: List<DubbingGlossaryEntry>?,
     ): Result<DubbingProject> =
         projectManager.saveProjectEdit(
             projectId = projectId,
@@ -408,6 +411,9 @@ class DefaultDubbingRepository(
             mainTrackMagnet = mainTrackMagnet,
             coverFrameMs = coverFrameMs,
             subtitleTextStyle = subtitleTextStyle,
+            audioConfig = audioConfig,
+            speakerProfiles = speakerProfiles,
+            glossary = glossary,
         )
 
     override suspend fun restoreEditSnapshot(

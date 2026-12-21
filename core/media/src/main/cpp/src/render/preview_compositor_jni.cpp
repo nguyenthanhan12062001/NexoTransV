@@ -6,6 +6,7 @@
 #include <string>
 
 #include "gl/frame_compositor.h"
+#include "nexo_edit/edit_plan.h"
 #include "nexo_edit/status.h"
 
 namespace {
@@ -13,6 +14,8 @@ namespace {
 struct PreviewCompositorHandle {
     std::mutex mutex;
     nexo::edit::FrameCompositor compositor;
+    nexo::edit::EditPlanSpec parsedPlan;
+    bool hasValidPlan = false;
     ANativeWindow* window = nullptr;
     std::string stateJson;
 
@@ -85,7 +88,15 @@ Java_com_nexo_transvideo_core_media_edit_NativeEditBridge_nativeCompositorSetSta
     if (!handlePtr) return static_cast<jint>(nexo::edit::Status::InvalidPlan);
     auto* handle = reinterpret_cast<PreviewCompositorHandle*>(handlePtr);
     std::lock_guard<std::mutex> lock(handle->mutex);
-    handle->stateJson = jstringToStd(env, stateJson);
+    const std::string json = jstringToStd(env, stateJson);
+    nexo::edit::EditPlanSpec parsed;
+    const auto res = nexo::edit::parseEditPlanJson(json, parsed);
+    if (res.status != nexo::edit::Status::Ok) {
+        return static_cast<jint>(res.status);
+    }
+    handle->stateJson = json;
+    handle->parsedPlan = std::move(parsed);
+    handle->hasValidPlan = true;
     return static_cast<jint>(nexo::edit::Status::Ok);
 }
 

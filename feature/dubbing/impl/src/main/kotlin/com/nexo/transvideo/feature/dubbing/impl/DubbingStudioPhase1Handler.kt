@@ -207,7 +207,7 @@ internal class DubbingStudioPhase1Handler(
                     sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_extract_audio_done)))
                 }
                 .onFailure { err ->
-                    undoStack.popUndo(before)
+                    undoStack.discardLastUndo()
                     localState.update { it.copy(canUndo = undoStack.canUndo, canRedo = undoStack.canRedo) }
                     sendEffect(DubbingStudioEffect.ShowMessage(err.toDubbingUiText(R.string.dubbing_edit_extract_audio_err)))
                 }

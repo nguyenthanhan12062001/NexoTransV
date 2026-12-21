@@ -130,18 +130,17 @@ internal fun rememberSyncedStudioPlayer(
             project.musicTracks
                 .filter { !it.muted && it.volume > 0.001f && it.uriString.isNotBlank() }
                 .mapNotNullTo(list) { mt ->
-                    val path = if (mt.uriString.startsWith("file://")) Uri.parse(mt.uriString).path else mt.uriString
-                    if (path.isNullOrBlank() || !File(path).exists()) {
-                        null
-                    } else {
-                        LiveDubOverlayClip.fromWavFile(
-                            wavPath = path,
-                            startMs = mt.startMs,
-                            maxDurationMs = mt.durationMs.coerceAtLeast(100L),
-                            volume = mt.volume,
-                            isVoiceDub = false,
-                        )
-                    }
+                    LiveDubOverlayClip.fromAudioUri(
+                        context = context,
+                        uriString = mt.uriString,
+                        startMs = mt.startMs,
+                        maxDurationMs = mt.durationMs.coerceAtLeast(100L),
+                        volume = mt.volume,
+                        isVoiceDub = false,
+                        fadeInMs = mt.fadeInMs,
+                        fadeOutMs = mt.fadeOutMs,
+                        volumeKeyframes = mt.keyframesVolume.map { it.tMs to it.value },
+                    )
                 }
             list
         }

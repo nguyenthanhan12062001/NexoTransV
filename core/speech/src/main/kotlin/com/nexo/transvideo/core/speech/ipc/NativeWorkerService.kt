@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Messenger
 import android.util.Log
 import com.nexo.transvideo.core.common.DefaultDispatcherProvider
+import com.nexo.transvideo.core.media.AndroidMediaProcessor
 import com.nexo.transvideo.core.media.edit.EditPlan
 import com.nexo.transvideo.core.media.edit.NativeVideoEditEngine
 import com.nexo.transvideo.core.media.edit.VideoEditException
@@ -35,6 +36,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -54,6 +56,7 @@ class NativeWorkerService : Service() {
     private val llmGateway by lazy { NativeLlmTranslationGatewayImpl(dispatchers) }
     private val ttsEngine by lazy { NativeTtsEngine(dispatchers) }
     private val vocalSeparator by lazy { SpleeterOnnxEngine() }
+    private val mediaProcessor by lazy { AndroidMediaProcessor(applicationContext, dispatchers) }
     private val videoEditEngine by lazy {
         NativeVideoEditEngine(
             dispatchers = dispatchers,
@@ -61,6 +64,14 @@ class NativeWorkerService : Service() {
                 runCatching {
                     contentResolver.openFileDescriptor(Uri.parse(uriStr), "r")?.detachFd()
                 }.getOrNull()
+            },
+            audioOverrideMuxer = { videoOnlyMp4Path, wavPath, outMp4Path, onMuxProgress ->
+                mediaProcessor.remuxVideoWithAudio(
+                    videoUriString = Uri.fromFile(File(videoOnlyMp4Path)).toString(),
+                    mixedAudioWavPath = wavPath,
+                    outputMp4Path = outMp4Path,
+                    onProgress = onMuxProgress,
+                )
             },
         )
     }
@@ -414,6 +425,7 @@ class NativeWorkerService : Service() {
         runCatching { ttsEngine.cancel() }
         runCatching { vocalSeparator.cancel() }
         runCatching { videoEditEngine.cancel() }
+        runCatching { mediaProcessor.cancel() }
     }
 
     private fun cancelAll() {
@@ -425,6 +437,7 @@ class NativeWorkerService : Service() {
         runCatching { ttsEngine.cancel() }
         runCatching { vocalSeparator.cancel() }
         runCatching { videoEditEngine.cancel() }
+        runCatching { mediaProcessor.cancel() }
     }
 
     private fun encodeEditError(err: Throwable): Throwable =

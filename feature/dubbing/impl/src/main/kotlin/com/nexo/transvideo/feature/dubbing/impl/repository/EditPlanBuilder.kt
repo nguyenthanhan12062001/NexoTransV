@@ -10,15 +10,19 @@ import com.nexo.transvideo.core.media.edit.EditPlanCanvas
 import com.nexo.transvideo.core.media.edit.EditPlanChromaKey
 import com.nexo.transvideo.core.media.edit.EditPlanClip
 import com.nexo.transvideo.core.media.edit.EditPlanColorAdjustments
+import com.nexo.transvideo.core.media.edit.EditPlanColorWheel
+import com.nexo.transvideo.core.media.edit.EditPlanColorWheels
 import com.nexo.transvideo.core.media.edit.EditPlanCrop
 import com.nexo.transvideo.core.media.edit.EditPlanEffect
 import com.nexo.transvideo.core.media.edit.EditPlanFilter
+import com.nexo.transvideo.core.media.edit.EditPlanHslBand
 import com.nexo.transvideo.core.media.edit.EditPlanKeyframe
 import com.nexo.transvideo.core.media.edit.EditPlanMask
 import com.nexo.transvideo.core.media.edit.EditPlanMusicTrack
 import com.nexo.transvideo.core.media.edit.EditPlanOverlay
 import com.nexo.transvideo.core.media.edit.EditPlanSource
 import com.nexo.transvideo.core.media.edit.EditPlanSpeedCurve
+import com.nexo.transvideo.core.media.edit.EditPlanToneCurves
 import com.nexo.transvideo.core.media.edit.EditPlanTransition
 import com.nexo.transvideo.core.media.edit.EditPlanVideo
 import com.nexo.transvideo.core.media.edit.HevcEncoderSupport
@@ -34,6 +38,7 @@ import com.nexo.transvideo.core.model.FloatKeyframe
 import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.OverlayKind
+import com.nexo.transvideo.core.model.TrackKind
 import com.nexo.transvideo.core.model.VideoClip
 import com.nexo.transvideo.core.model.VideoExportConfig
 
@@ -127,11 +132,11 @@ internal object EditPlanBuilder {
                 volumeKeyframes = clip.volumeKeyframes.toPlanKeyframes(),
                 animIn = clip.animIn?.toPlanAnim(),
                 animOut = clip.animOut?.toPlanAnim(),
+                animLoop = clip.animLoop?.toPlanAnim(),
             )
         }
 
         val hiddenTrackIds = project.tracks.filter { it.hidden }.map { it.id }.toSet()
-        val mutedTrackIds = project.tracks.filter { it.muted }.map { it.id }.toSet()
 
         val userOverlays = project.overlays
             .filterNot { it.trackId.isNotBlank() && it.trackId in hiddenTrackIds }
@@ -146,6 +151,7 @@ internal object EditPlanBuilder {
                     centerX = ov.x.coerceIn(0f, 1f),
                     centerY = ov.y.coerceIn(0f, 1f),
                     scale = ov.scale.coerceIn(0.1f, 6f),
+                    scaleY = (ov.scaleY ?: ov.scale).coerceIn(0.1f, 6f),
                     rotationDeg = ov.rotationDegrees,
                     opacity = ov.opacity.coerceIn(0f, 1f),
                     colorArgb = ov.colorArgb.toLong() and 0xFFFFFFFFL,
@@ -170,8 +176,19 @@ internal object EditPlanBuilder {
                     fontId = style?.fontId ?: "plus_jakarta_sans",
                     strokeColorArgb = (style?.strokeColorArgb ?: 0xFF000000.toInt()).toLong() and 0xFFFFFFFFL,
                     strokeWidthPx = style?.strokeWidthPx ?: 0f,
+                    shadowColorArgb = (style?.shadowColorArgb ?: 0x99000000.toInt()).toLong() and 0xFFFFFFFFL,
+                    shadowOffsetX = style?.shadowOffsetX ?: 0f,
+                    shadowOffsetY = style?.shadowOffsetY ?: 2f,
                     shadowBlurPx = style?.shadowBlurPx ?: 0f,
+                    bgCornerRadiusPx = style?.bgCornerRadiusPx ?: 12f,
+                    gradientEndArgb = style?.gradientEndArgb?.let { it.toLong() and 0xFFFFFFFFL },
+                    align = style?.align?.name ?: "CENTER",
+                    letterSpacing = style?.letterSpacing ?: 0f,
+                    lineHeightMultiplier = style?.lineHeightMultiplier ?: 1.15f,
+                    bold = style?.bold ?: true,
+                    italic = style?.italic ?: false,
                     karaokeEnabled = style?.karaokeEnabled ?: false,
+                    karaokeActiveColorArgb = (style?.karaokeActiveColorArgb ?: 0xFFFFD54F.toInt()).toLong() and 0xFFFFFFFFL,
                 )
             }
 
@@ -212,8 +229,19 @@ internal object EditPlanBuilder {
                         fontId = subStyle.fontId,
                         strokeColorArgb = subStyle.strokeColorArgb.toLong() and 0xFFFFFFFFL,
                         strokeWidthPx = subStyle.strokeWidthPx,
+                        shadowColorArgb = subStyle.shadowColorArgb.toLong() and 0xFFFFFFFFL,
+                        shadowOffsetX = subStyle.shadowOffsetX,
+                        shadowOffsetY = subStyle.shadowOffsetY,
                         shadowBlurPx = subStyle.shadowBlurPx,
+                        bgCornerRadiusPx = subStyle.bgCornerRadiusPx,
+                        gradientEndArgb = subStyle.gradientEndArgb?.let { it.toLong() and 0xFFFFFFFFL },
+                        align = subStyle.align.name,
+                        letterSpacing = subStyle.letterSpacing,
+                        lineHeightMultiplier = subStyle.lineHeightMultiplier,
+                        bold = subStyle.bold,
+                        italic = subStyle.italic,
                         karaokeEnabled = true,
+                        karaokeActiveColorArgb = subStyle.karaokeActiveColorArgb.toLong() and 0xFFFFFFFFL,
                     )
                 } else {
                     EditPlanOverlay(
@@ -233,7 +261,18 @@ internal object EditPlanBuilder {
                         fontId = subStyle?.fontId ?: "plus_jakarta_sans",
                         strokeColorArgb = (subStyle?.strokeColorArgb ?: 0xFF000000.toInt()).toLong() and 0xFFFFFFFFL,
                         strokeWidthPx = subStyle?.strokeWidthPx ?: 0f,
+                        shadowColorArgb = (subStyle?.shadowColorArgb ?: 0x99000000.toInt()).toLong() and 0xFFFFFFFFL,
+                        shadowOffsetX = subStyle?.shadowOffsetX ?: 0f,
+                        shadowOffsetY = subStyle?.shadowOffsetY ?: 2f,
                         shadowBlurPx = subStyle?.shadowBlurPx ?: 0f,
+                        bgCornerRadiusPx = subStyle?.bgCornerRadiusPx ?: 12f,
+                        gradientEndArgb = subStyle?.gradientEndArgb?.let { it.toLong() and 0xFFFFFFFFL },
+                        align = subStyle?.align?.name ?: "CENTER",
+                        letterSpacing = subStyle?.letterSpacing ?: 0f,
+                        lineHeightMultiplier = subStyle?.lineHeightMultiplier ?: 1.15f,
+                        bold = subStyle?.bold ?: true,
+                        italic = subStyle?.italic ?: false,
+                        karaokeActiveColorArgb = (subStyle?.karaokeActiveColorArgb ?: 0xFFFFD54F.toInt()).toLong() and 0xFFFFFFFFL,
                     )
                 }
             }
@@ -252,7 +291,7 @@ internal object EditPlanBuilder {
             )
         }
 
-        val audioMutedGlobally = mutedTrackIds.any { id -> id.contains("audio", ignoreCase = true) }
+        val audioMutedGlobally = project.tracks.any { it.muted && it.kind == TrackKind.AUDIO }
         val planMusicTracks = if (audioMutedGlobally) {
             emptyList()
         } else {
@@ -266,6 +305,9 @@ internal object EditPlanBuilder {
                     fadeInUs = mt.fadeInMs.coerceAtLeast(0L) * 1_000L,
                     fadeOutUs = mt.fadeOutMs.coerceAtLeast(0L) * 1_000L,
                     volumeKeyframes = mt.keyframesVolume.toPlanKeyframes(),
+                    anchorClipId = mt.anchor?.clipId,
+                    anchorOffsetMs = mt.anchor?.offsetMs ?: 0L,
+                    sourceClipId = mt.sourceClipId,
                 )
             }
         }
@@ -392,6 +434,18 @@ internal object EditPlanBuilder {
             sharpen = sharpen,
             vignette = vignette,
             grain = grain,
+            hslBands = hslBands.map { EditPlanHslBand(it.hueShift, it.saturation, it.lightness) },
+            wheels = EditPlanColorWheels(
+                shadows = EditPlanColorWheel(wheels.shadows.r, wheels.shadows.g, wheels.shadows.b, wheels.shadows.luminance),
+                midtones = EditPlanColorWheel(wheels.midtones.r, wheels.midtones.g, wheels.midtones.b, wheels.midtones.luminance),
+                highlights = EditPlanColorWheel(wheels.highlights.r, wheels.highlights.g, wheels.highlights.b, wheels.highlights.luminance),
+            ),
+            curves = EditPlanToneCurves(
+                lumaPoints = curves.lumaPoints,
+                redPoints = curves.redPoints,
+                greenPoints = curves.greenPoints,
+                bluePoints = curves.bluePoints,
+            ),
             lutPath = lutRef?.path?.takeIf { it.isNotBlank() },
             lutSize = lutRef?.size ?: 0,
             lutIntensity = lutRef?.intensity ?: 1f,

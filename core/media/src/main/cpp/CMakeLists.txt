@@ -10,12 +10,15 @@ option(NEXO_EDIT_HOST_TEST "Build host-side unit tests for plan/ and dsp/ withou
 set(NEXO_EDIT_COMMON_SOURCES
     src/plan/timeline_math.cpp
     src/plan/edit_plan.cpp
+    src/plan/anim_eval.cpp
+    src/plan/lut_loader.cpp
     src/dsp/wav_io.cpp
     src/dsp/gain_fade.cpp
     src/dsp/resampler.cpp
     src/dsp/wsola.cpp
     src/dsp/peaks.cpp
     src/dsp/mixer.cpp
+    src/dsp/audio_fx.cpp
 )
 
 if(NEXO_EDIT_HOST_TEST)
@@ -45,7 +48,7 @@ if(ANDROID)
             src/render/preview_compositor_jni.cpp
             src/edit_jni.cpp
         )
-        target_link_libraries(nexo_edit
+        target_link_libraries(nexo_edit PRIVATE
             mediandk
             android
             log
@@ -58,7 +61,7 @@ if(ANDROID)
         add_library(nexo_edit SHARED
             src/edit_unavailable.cpp
         )
-        target_link_libraries(nexo_edit log)
+        target_link_libraries(nexo_edit PRIVATE log)
         target_compile_definitions(nexo_edit PRIVATE NEXO_EDIT_ENABLED=0)
     endif()
 

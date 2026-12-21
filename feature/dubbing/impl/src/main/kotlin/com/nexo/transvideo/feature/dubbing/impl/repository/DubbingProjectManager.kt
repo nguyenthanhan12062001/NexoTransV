@@ -339,6 +339,9 @@ internal class DubbingProjectManager(
         mainTrackMagnet: Boolean? = null,
         coverFrameMs: Long? = null,
         subtitleTextStyle: com.nexo.transvideo.core.model.TextStyleSpec? = null,
+        audioConfig: DubbingAudioConfig? = null,
+        speakerProfiles: List<com.nexo.transvideo.core.model.SpeakerVoiceProfile>? = null,
+        glossary: List<com.nexo.transvideo.core.model.DubbingGlossaryEntry>? = null,
     ): Result<DubbingProject> = state.mutateProjectLocked(projectId) { proj ->
         val totalMs = TimelineMapper.totalDurationMs(videoClips, proj.durationMs)
         val nextSources = ensureMainSource(mediaSources ?: proj.mediaSources, proj)
@@ -372,6 +375,9 @@ internal class DubbingProjectManager(
                 mainTrackMagnet = mainTrackMagnet ?: proj.mainTrackMagnet,
                 coverFrameMs = coverFrameMs ?: proj.coverFrameMs,
                 subtitleTextStyle = subtitleTextStyle ?: proj.subtitleTextStyle,
+                audioConfig = audioConfig ?: proj.audioConfig,
+                speakerProfiles = speakerProfiles ?: proj.speakerProfiles,
+                glossary = glossary ?: proj.glossary,
                 durationMs = totalMs,
                 stage = nextStage,
                 outputVideoPath = null,
@@ -402,6 +408,9 @@ internal class DubbingProjectManager(
         mainTrackMagnet = snapshot.mainTrackMagnet,
         coverFrameMs = snapshot.coverFrameMs,
         subtitleTextStyle = snapshot.subtitleTextStyle,
+        audioConfig = snapshot.audioConfig,
+        speakerProfiles = snapshot.speakerProfiles,
+        glossary = snapshot.glossary,
     )
 
     suspend fun detectMusicBeatMarkers(

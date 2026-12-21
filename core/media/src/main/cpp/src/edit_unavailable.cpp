@@ -9,7 +9,7 @@ Java_com_nexo_transvideo_core_media_edit_NativeEditBridge_nativeCapabilitiesJson
     JNIEnv* env,
     jobject /*thiz*/) {
     return env->NewStringUTF(
-        R"({"engine":"nexo_edit","version":3,"nativeEnabled":false,"reason":"UNSUPPORTED_ABI"})");
+        R"({"engine":"nexo_edit","version":4,"nativeEnabled":false,"reason":"UNSUPPORTED_ABI"})");
 }
 
 JNIEXPORT jstring JNICALL
