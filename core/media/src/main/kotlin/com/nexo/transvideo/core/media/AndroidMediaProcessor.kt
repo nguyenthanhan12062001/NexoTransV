@@ -3,7 +3,10 @@ package com.nexo.transvideo.core.media
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.media.AudioFormat
+import android.media.ExifInterface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -36,6 +39,7 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -57,6 +61,10 @@ class AndroidMediaProcessor(
     override suspend fun readVideoMetadata(videoUriString: String): Result<VideoMetadata> =
         withContext(dispatchers.io) {
             runCatching {
+                val detectedImageMime = detectImageMimeType(videoUriString)
+                if (detectedImageMime != null) {
+                    return@runCatching probeImageMetadata(videoUriString, detectedImageMime)
+                }
                 val uri = Uri.parse(videoUriString)
                 val retriever = MediaMetadataRetriever()
                 try {
@@ -73,9 +81,16 @@ class AndroidMediaProcessor(
                     val hasAudio = retriever.extractMetadata(
                         MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO
                     ) == "yes"
+                    if (durationMs <= 0L && width <= 0 && height <= 0) {
+                        runCatching { probeImageMetadata(videoUriString, null) }.getOrNull()
+                            ?.let { return@runCatching it }
+                    }
                     VideoMetadata(durationMs, width, height, hasAudio)
+                } catch (t: Throwable) {
+                    runCatching { probeImageMetadata(videoUriString, null) }.getOrNull()
+                        ?: throw t
                 } finally {
-                    retriever.release()
+                    runCatching { retriever.release() }
                 }
             }
         }
@@ -949,16 +964,26 @@ class AndroidMediaProcessor(
         runCatching {
             val outFile = File(outputJpegPath)
             outFile.parentFile?.mkdirs()
-            val retriever = MediaMetadataRetriever()
+            val targetH = targetHeightPx.coerceIn(48, 360)
             var rawBitmap: Bitmap? = null
             var scaledBitmap: Bitmap? = null
+            var retriever: MediaMetadataRetriever? = null
             try {
-                retriever.setDataSource(context, Uri.parse(videoUriString))
-                val frameUs = (timeMs.coerceAtLeast(0L)) * 1_000L
-                rawBitmap = retriever.getFrameAtTime(frameUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    ?: retriever.frameAtTime
-                    ?: throw IllegalStateException("Cannot extract video frame at ${timeMs}ms.")
-                val targetH = targetHeightPx.coerceIn(48, 360)
+                if (detectImageMimeType(videoUriString) != null) {
+                    rawBitmap = decodeImageBitmap(videoUriString, maxDimPx = targetH * 3)
+                        ?: throw IllegalStateException("Cannot decode image for thumbnail.")
+                } else {
+                    retriever = MediaMetadataRetriever()
+                    rawBitmap = try {
+                        retriever.setDataSource(context, Uri.parse(videoUriString))
+                        val frameUs = (timeMs.coerceAtLeast(0L)) * 1_000L
+                        retriever.getFrameAtTime(frameUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            ?: retriever.frameAtTime
+                    } catch (_: Throwable) {
+                        null
+                    } ?: decodeImageBitmap(videoUriString, maxDimPx = targetH * 3)
+                        ?: throw IllegalStateException("Cannot extract video frame at ${timeMs}ms.")
+                }
                 val ratio = targetH.toFloat() / rawBitmap.height.coerceAtLeast(1).toFloat()
                 val targetW = (rawBitmap.width * ratio).toInt().coerceAtLeast(48)
                 scaledBitmap = if (rawBitmap.height > targetH) {
@@ -981,7 +1006,7 @@ class AndroidMediaProcessor(
                     scaledBitmap.recycle()
                 }
                 rawBitmap?.recycle()
-                runCatching { retriever.release() }
+                runCatching { retriever?.release() }
             }
         }
     }
@@ -1003,6 +1028,118 @@ class AndroidMediaProcessor(
         cancelled.set(true)
         activeTransformer?.cancel()
         activeTransformer = null
+    }
+
+    private fun detectImageMimeType(uriString: String): String? {
+        val uri = Uri.parse(uriString)
+        if (uri.scheme.equals("content", ignoreCase = true) || uri.scheme.equals("android.resource", ignoreCase = true)) {
+            val resolved = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            if (resolved?.startsWith("image/", ignoreCase = true) == true) {
+                return resolved.lowercase()
+            }
+        }
+        val path = (uri.path ?: uriString).lowercase()
+        return when {
+            path.endsWith(".jpg") || path.endsWith(".jpeg") -> "image/jpeg"
+            path.endsWith(".png") -> "image/png"
+            path.endsWith(".webp") -> "image/webp"
+            path.endsWith(".gif") -> "image/gif"
+            path.endsWith(".bmp") -> "image/bmp"
+            path.endsWith(".heic") -> "image/heic"
+            path.endsWith(".heif") -> "image/heif"
+            else -> null
+        }
+    }
+
+    private fun openSourceStream(uriString: String): InputStream? {
+        val uri = Uri.parse(uriString)
+        return if (uri.scheme.isNullOrEmpty() || uri.scheme.equals("file", ignoreCase = true)) {
+            val filePath = if (uri.scheme.equals("file", ignoreCase = true)) uri.path ?: uriString else uriString
+            val f = File(filePath)
+            if (f.isFile) FileInputStream(f) else null
+        } else {
+            runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
+        }
+    }
+
+    private fun readExifOrientation(uriString: String): Int {
+        return runCatching {
+            openSourceStream(uriString)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    }
+
+    private fun probeImageMetadata(uriString: String, explicitMime: String?): VideoMetadata {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        openSourceStream(uriString)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        } ?: throw IllegalStateException("Không mở được tệp ảnh: $uriString")
+        val rawW = boundsOpts.outWidth
+        val rawH = boundsOpts.outHeight
+        if (rawW <= 0 || rawH <= 0) {
+            throw IllegalStateException("Không đọc được kích thước ảnh.")
+        }
+        val orient = readExifOrientation(uriString)
+        val rotated90 = orient == ExifInterface.ORIENTATION_ROTATE_90 ||
+            orient == ExifInterface.ORIENTATION_ROTATE_270 ||
+            orient == ExifInterface.ORIENTATION_TRANSPOSE ||
+            orient == ExifInterface.ORIENTATION_TRANSVERSE
+        val w = if (rotated90) rawH else rawW
+        val h = if (rotated90) rawW else rawH
+        val resolvedMime = explicitMime
+            ?: boundsOpts.outMimeType?.takeIf { it.startsWith("image/", ignoreCase = true) }
+            ?: "image/jpeg"
+        return VideoMetadata(
+            durationMs = 3_000L,
+            width = w,
+            height = h,
+            hasAudioTrack = false,
+            isImage = true,
+            mimeType = resolvedMime,
+        )
+    }
+
+    private fun decodeImageBitmap(uriString: String, maxDimPx: Int): Bitmap? {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        openSourceStream(uriString)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        } ?: return null
+        if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+        var sample = 1
+        while ((boundsOpts.outWidth / sample) > maxDimPx * 2 || (boundsOpts.outHeight / sample) > maxDimPx * 2) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val base = openSourceStream(uriString)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+        val orient = readExifOrientation(uriString)
+        val matrix = Matrix()
+        when (orient) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            else -> return base
+        }
+        return runCatching {
+            val rotated = Bitmap.createBitmap(base, 0, 0, base.width, base.height, matrix, true)
+            if (rotated !== base) base.recycle()
+            rotated
+        }.getOrDefault(base)
     }
 
     private fun MediaFormat.getIntegerOrDefault(key: String, default: Int): Int =

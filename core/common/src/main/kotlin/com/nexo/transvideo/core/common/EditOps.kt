@@ -1,5 +1,6 @@
 package com.nexo.transvideo.core.common
 
+import com.nexo.transvideo.core.model.AnimSpec
 import com.nexo.transvideo.core.model.AudioOverlayTrack
 import com.nexo.transvideo.core.model.BlendModeKind
 import com.nexo.transvideo.core.model.ChromaKeySpec
@@ -15,6 +16,8 @@ import com.nexo.transvideo.core.model.LayerMask
 import com.nexo.transvideo.core.model.NormalizedRect
 import com.nexo.transvideo.core.model.OverlayItem
 import com.nexo.transvideo.core.model.SpeedCurve
+import com.nexo.transvideo.core.model.SpeedCurvePoint
+import com.nexo.transvideo.core.model.SpeedCurvePreset
 import com.nexo.transvideo.core.model.TimelineAnchor
 import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.Track
@@ -54,21 +57,99 @@ object EditOps {
         val pos = TimelineMapper.timelineToSource(clips, atTimelineMs)
         val target = clips[pos.clipIndex]
         val clipStartTl = TimelineMapper.clipStartMs(clips, pos.clipIndex)
-        val leftTlDur = if (target.speedCurve?.isActive() == true) {
-            (atTimelineMs - clipStartTl).coerceAtLeast(0L)
-        } else {
-            ((pos.srcMs - target.srcStartMs) / target.safeSpeed.toDouble()).toLong()
-        }
-        val rightTlDur = if (target.speedCurve?.isActive() == true) {
-            (target.timelineDurationMs - leftTlDur).coerceAtLeast(0L)
-        } else {
-            ((target.srcEndMs - pos.srcMs) / target.safeSpeed.toDouble()).toLong()
-        }
+        val totalClipTl = target.timelineDurationMs
+        val leftTlDur = (atTimelineMs - clipStartTl).coerceAtLeast(0L)
+        val rightTlDur = (totalClipTl - leftTlDur).coerceAtLeast(0L)
         if (leftTlDur < minClipMs || rightTlDur < minClipMs) {
             return EditResult(clips, segments, importedSegments)
         }
-        val keptLeft = target.copy(id = leftId, srcEndMs = pos.srcMs)
-        val keptRight = target.copy(id = rightId, srcStartMs = pos.srcMs)
+
+        val leftSrcStart: Long
+        val leftSrcEnd: Long
+        val rightSrcStart: Long
+        val rightSrcEnd: Long
+        if (target.reversed) {
+            // Reversed playback runs srcEndMs -> srcStartMs on timeline.
+            leftSrcStart = pos.srcMs
+            leftSrcEnd = target.srcEndMs
+            rightSrcStart = target.srcStartMs
+            rightSrcEnd = pos.srcMs
+        } else {
+            leftSrcStart = target.srcStartMs
+            leftSrcEnd = pos.srcMs
+            rightSrcStart = pos.srcMs
+            rightSrcEnd = target.srcEndMs
+        }
+        if (leftSrcEnd - leftSrcStart < 1L || rightSrcEnd - rightSrcStart < 1L) {
+            return EditResult(clips, segments, importedSegments)
+        }
+
+        val (kfXLeft, kfXRight) = splitKeyframes(target.keyframesX, leftTlDur, target.posX)
+        val (kfYLeft, kfYRight) = splitKeyframes(target.keyframesY, leftTlDur, target.posY)
+        val (kfScaleLeft, kfScaleRight) = splitKeyframes(target.keyframesScale, leftTlDur, target.scale)
+        val (kfRotLeft, kfRotRight) = splitKeyframes(target.keyframesRotation, leftTlDur, target.transformRotationDeg)
+        val (kfOpLeft, kfOpRight) = splitKeyframes(target.keyframesOpacity, leftTlDur, target.opacity)
+        val (kfVolLeft, kfVolRight) = splitKeyframes(target.volumeKeyframes, leftTlDur, target.volume)
+
+        val leftFadeIn = target.fadeInMs.coerceIn(0L, leftTlDur)
+        val leftFadeOut = (target.fadeOutMs - rightTlDur).coerceIn(0L, leftTlDur)
+        val rightFadeIn = (target.fadeInMs - leftTlDur).coerceIn(0L, rightTlDur)
+        val rightFadeOut = target.fadeOutMs.coerceIn(0L, rightTlDur)
+
+        val leftAnimIn = clampAnimDuration(target.animIn, leftTlDur)
+        val rightAnimOut = clampAnimDuration(target.animOut, rightTlDur)
+
+        val activeCurve = target.speedCurve?.takeIf { it.isActive() }
+        val leftCurve: SpeedCurve?
+        val rightCurve: SpeedCurve?
+        if (activeCurve != null && target.sourceDurationMs > 0L) {
+            val effectiveLeftSrc = if (target.reversed) {
+                (target.srcEndMs - pos.srcMs)
+            } else {
+                (pos.srcMs - target.srcStartMs)
+            }.coerceIn(0L, target.sourceDurationMs)
+            val uSplit = (effectiveLeftSrc.toDouble() / target.sourceDurationMs.toDouble()).toFloat().coerceIn(0.001f, 0.999f)
+            leftCurve = sliceSpeedCurve(activeCurve, 0f, uSplit)
+            rightCurve = sliceSpeedCurve(activeCurve, uSplit, 1f)
+        } else {
+            leftCurve = target.speedCurve
+            rightCurve = target.speedCurve
+        }
+
+        val keptLeft = target.copy(
+            id = leftId,
+            srcStartMs = leftSrcStart,
+            srcEndMs = leftSrcEnd,
+            fadeInMs = leftFadeIn,
+            fadeOutMs = leftFadeOut,
+            animIn = leftAnimIn,
+            animOut = null,
+            transitionIn = target.transitionIn,
+            speedCurve = leftCurve,
+            keyframesX = kfXLeft,
+            keyframesY = kfYLeft,
+            keyframesScale = kfScaleLeft,
+            keyframesRotation = kfRotLeft,
+            keyframesOpacity = kfOpLeft,
+            volumeKeyframes = kfVolLeft,
+        )
+        val keptRight = target.copy(
+            id = rightId,
+            srcStartMs = rightSrcStart,
+            srcEndMs = rightSrcEnd,
+            fadeInMs = rightFadeIn,
+            fadeOutMs = rightFadeOut,
+            animIn = null,
+            animOut = rightAnimOut,
+            transitionIn = ClipTransition(),
+            speedCurve = rightCurve,
+            keyframesX = kfXRight,
+            keyframesY = kfYRight,
+            keyframesScale = kfScaleRight,
+            keyframesRotation = kfRotRight,
+            keyframesOpacity = kfOpRight,
+            volumeKeyframes = kfVolRight,
+        )
         val newClips = buildList(clips.size + 1) {
             addAll(clips.subList(0, pos.clipIndex))
             add(keptLeft)
@@ -92,7 +173,13 @@ object EditOps {
         val minSrcSpan = (minClipMs * target.safeSpeed.toDouble()).toLong().coerceAtLeast(1L)
         val clamped = newSrcStartMs.coerceIn(0L, (target.srcEndMs - minSrcSpan).coerceAtLeast(0L))
         if (clamped == target.srcStartMs) return EditResult(clips, segments, importedSegments)
-        val newClips = clips.toMutableList().apply { set(idx, target.copy(srcStartMs = clamped)) }
+        val trimmed = applyTrimProperties(
+            target = target,
+            newSrcStartMs = clamped,
+            newSrcEndMs = target.srcEndMs,
+            trimmedStartEdgeOnTimeline = !target.reversed,
+        )
+        val newClips = clips.toMutableList().apply { set(idx, trimmed) }
         return finish(clips, newClips, segments, importedSegments)
     }
 
@@ -112,8 +199,169 @@ object EditOps {
         val upperBound = if (maxSourceDurationMs > 0L) maxSourceDurationMs else Long.MAX_VALUE
         val clamped = newSrcEndMs.coerceIn((target.srcStartMs + minSrcSpan).coerceAtMost(upperBound), upperBound)
         if (clamped == target.srcEndMs) return EditResult(clips, segments, importedSegments)
-        val newClips = clips.toMutableList().apply { set(idx, target.copy(srcEndMs = clamped)) }
+        val trimmed = applyTrimProperties(
+            target = target,
+            newSrcStartMs = target.srcStartMs,
+            newSrcEndMs = clamped,
+            trimmedStartEdgeOnTimeline = target.reversed,
+        )
+        val newClips = clips.toMutableList().apply { set(idx, trimmed) }
         return finish(clips, newClips, segments, importedSegments)
+    }
+
+    private fun applyTrimProperties(
+        target: VideoClip,
+        newSrcStartMs: Long,
+        newSrcEndMs: Long,
+        trimmedStartEdgeOnTimeline: Boolean,
+    ): VideoClip {
+        val oldSrcDur = target.sourceDurationMs.coerceAtLeast(1L)
+        val oldTlDur = target.timelineDurationMs
+        val activeCurve = target.speedCurve?.takeIf { it.isActive() }
+        val newCurve = if (activeCurve != null) {
+            val newSrcDur = (newSrcEndMs - newSrcStartMs).coerceAtLeast(1L)
+            if (newSrcDur < oldSrcDur) {
+                val u0: Float
+                val u1: Float
+                if (trimmedStartEdgeOnTimeline) {
+                    val cutSrc = if (target.reversed) target.srcEndMs - newSrcEndMs else newSrcStartMs - target.srcStartMs
+                    u0 = (cutSrc.toDouble() / oldSrcDur.toDouble()).toFloat().coerceIn(0f, 0.999f)
+                    u1 = 1f
+                } else {
+                    val keptSrc = newSrcDur
+                    u0 = 0f
+                    u1 = (keptSrc.toDouble() / oldSrcDur.toDouble()).toFloat().coerceIn(0.001f, 1f)
+                }
+                sliceSpeedCurve(activeCurve, u0, u1)
+            } else {
+                activeCurve
+            }
+        } else {
+            target.speedCurve
+        }
+
+        val updated = target.copy(
+            srcStartMs = newSrcStartMs,
+            srcEndMs = newSrcEndMs,
+            speedCurve = newCurve,
+        )
+        val newTlDur = updated.timelineDurationMs
+        val startShiftMs = if (trimmedStartEdgeOnTimeline) oldTlDur - newTlDur else 0L
+        val endTlMs = if (trimmedStartEdgeOnTimeline) oldTlDur else newTlDur
+        return updated.copy(
+            fadeInMs = target.fadeInMs.coerceIn(0L, newTlDur),
+            fadeOutMs = target.fadeOutMs.coerceIn(0L, newTlDur),
+            animIn = clampAnimDuration(target.animIn, newTlDur),
+            animOut = clampAnimDuration(target.animOut, newTlDur),
+            keyframesX = sliceKeyframes(target.keyframesX, startShiftMs, endTlMs, target.posX),
+            keyframesY = sliceKeyframes(target.keyframesY, startShiftMs, endTlMs, target.posY),
+            keyframesScale = sliceKeyframes(target.keyframesScale, startShiftMs, endTlMs, target.scale),
+            keyframesRotation = sliceKeyframes(target.keyframesRotation, startShiftMs, endTlMs, target.transformRotationDeg),
+            keyframesOpacity = sliceKeyframes(target.keyframesOpacity, startShiftMs, endTlMs, target.opacity),
+            volumeKeyframes = sliceKeyframes(target.volumeKeyframes, startShiftMs, endTlMs, target.volume),
+        )
+    }
+
+    private fun clampAnimDuration(anim: AnimSpec?, maxDurationMs: Long): AnimSpec? {
+        if (anim == null) return null
+        if (maxDurationMs <= 0L) return null
+        return if (anim.durationMs > maxDurationMs) anim.copy(durationMs = maxDurationMs) else anim
+    }
+
+    private fun easingBeforeCut(sorted: List<FloatKeyframe>, cutMs: Long): EasingSpec {
+        val active = sorted.lastOrNull { it.tMs < cutMs }
+        return active?.easing ?: EasingSpec(EasingKind.LINEAR)
+    }
+
+    private fun splitKeyframes(
+        kfs: List<FloatKeyframe>,
+        splitMs: Long,
+        base: Float,
+    ): Pair<List<FloatKeyframe>, List<FloatKeyframe>> {
+        if (kfs.isEmpty()) return emptyList<FloatKeyframe>() to emptyList()
+        val sorted = kfs.sortedBy { it.tMs }
+        val valAtSplit = AnimationEval.evalFloat(base, sorted, splitMs)
+        val exact = sorted.firstOrNull { it.tMs == splitMs }
+        val cutEasing = exact?.easing ?: easingBeforeCut(sorted, splitMs)
+
+        val left = buildList {
+            for (kf in sorted) {
+                if (kf.tMs < splitMs) add(kf)
+            }
+            if (exact != null) {
+                add(exact)
+            } else if (sorted.first().tMs < splitMs && sorted.last().tMs > splitMs) {
+                add(FloatKeyframe(splitMs, valAtSplit, cutEasing))
+            } else if (sorted.first().tMs > splitMs) {
+                add(FloatKeyframe(0L, sorted.first().value, EasingSpec(EasingKind.LINEAR)))
+            }
+        }
+        val right = buildList {
+            if (exact != null) {
+                add(exact.copy(tMs = 0L))
+            } else if (sorted.first().tMs < splitMs && sorted.last().tMs > splitMs) {
+                add(FloatKeyframe(0L, valAtSplit, cutEasing))
+            } else if (sorted.last().tMs < splitMs) {
+                add(FloatKeyframe(0L, sorted.last().value, EasingSpec(EasingKind.LINEAR)))
+            }
+            for (kf in sorted) {
+                if (kf.tMs > splitMs) add(kf.copy(tMs = kf.tMs - splitMs))
+            }
+        }
+        return left to right
+    }
+
+    private fun sliceKeyframes(
+        kfs: List<FloatKeyframe>,
+        startTlMs: Long,
+        endTlMs: Long,
+        base: Float,
+    ): List<FloatKeyframe> {
+        if (kfs.isEmpty()) return emptyList()
+        var current = kfs.sortedBy { it.tMs }
+        if (startTlMs > 0L) {
+            current = splitKeyframes(current, startTlMs, base).second
+        } else if (startTlMs < 0L) {
+            val shift = -startTlMs
+            current = current.map { it.copy(tMs = it.tMs + shift) }
+        }
+        val localEnd = (endTlMs - startTlMs).coerceAtLeast(0L)
+        if (current.isNotEmpty() && current.last().tMs > localEnd) {
+            current = splitKeyframes(current, localEnd, base).first
+        }
+        return current
+    }
+
+    private fun sliceSpeedCurve(
+        curve: SpeedCurve,
+        uStart: Float,
+        uEnd: Float,
+    ): SpeedCurve {
+        val lo = uStart.coerceIn(0f, 0.999f)
+        val hi = uEnd.coerceIn(lo + 0.001f, 1f)
+        val span = hi - lo
+        val points = if (curve.smoothSlowMo) {
+            val samples = 16
+            List(samples + 1) { i ->
+                val f = i.toFloat() / samples.toFloat()
+                val u = lo + f * span
+                SpeedCurvePoint(f, SpeedCurveMapper.sampleSpeedAt(curve, u))
+            }
+        } else {
+            buildList {
+                add(SpeedCurvePoint(0f, SpeedCurveMapper.sampleSpeedAt(curve, lo)))
+                curve.points.sortedBy { it.tNorm }.forEach { pt ->
+                    if (pt.tNorm > lo + 1e-4f && pt.tNorm < hi - 1e-4f) {
+                        add(SpeedCurvePoint(((pt.tNorm - lo) / span).coerceIn(0f, 1f), pt.speed))
+                    }
+                }
+                add(SpeedCurvePoint(1f, SpeedCurveMapper.sampleSpeedAt(curve, hi)))
+            }
+        }
+        return curve.copy(
+            preset = SpeedCurvePreset.CUSTOM,
+            points = points,
+        )
     }
 
     fun deleteClip(
@@ -296,13 +544,19 @@ object EditOps {
         importedSegments: List<DubSegment>,
         clipId: String,
         transition: ClipTransition,
-    ): EditResult = updateClip(clips, segments, importedSegments, clipId) {
-        val maxDur = (it.timelineDurationMs / 2L).coerceIn(100L, 2_000L)
-        it.copy(
-            transitionIn = transition.copy(
-                durationMs = transition.durationMs.coerceIn(100L, maxDur),
-            )
-        )
+    ): EditResult {
+        val idx = clips.indexOfFirst { it.id == clipId }
+        if (idx < 0) return EditResult(clips, segments, importedSegments)
+        val cur = clips[idx]
+        val maxHalf = if (idx > 0) {
+            minOf(clips[idx - 1].timelineDurationMs / 2L, cur.timelineDurationMs / 2L, 2_000L)
+        } else {
+            (cur.timelineDurationMs / 2L).coerceAtMost(2_000L)
+        }
+        val clampedDur = if (maxHalf >= 100L) transition.durationMs.coerceIn(100L, maxHalf) else 0L
+        val updated = cur.copy(transitionIn = transition.copy(durationMs = clampedDur))
+        val newClips = clips.toMutableList().apply { set(idx, updated) }
+        return finish(clips, newClips, segments, importedSegments)
     }
 
     fun addOverlay(
@@ -413,8 +667,9 @@ object EditOps {
             if (idx == 0) {
                 clip
             } else {
-                val maxDur = (clip.timelineDurationMs / 2L).coerceIn(100L, 2_000L)
-                clip.copy(transitionIn = transition.copy(durationMs = transition.durationMs.coerceIn(100L, maxDur)))
+                val maxDur = minOf(clips[idx - 1].timelineDurationMs / 2L, clip.timelineDurationMs / 2L, 2_000L)
+                val clampedDur = if (maxDur >= 100L) transition.durationMs.coerceIn(100L, maxDur) else 0L
+                clip.copy(transitionIn = transition.copy(durationMs = clampedDur))
             }
         }
         return finish(clips, newClips, segments, importedSegments)

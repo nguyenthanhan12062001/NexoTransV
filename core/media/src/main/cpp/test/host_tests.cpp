@@ -223,6 +223,27 @@ void testWavRoundTrip() {
     std::remove(path.c_str());
 }
 
+void testWavStreamWriter() {
+    const std::string path = "nexo_edit_stream_test.wav";
+    nexo::edit::WavStreamWriter writer;
+    assert(writer.open(path, 48000, 2));
+    const std::vector<float> chunk1 = {0.25f, -0.25f, 0.5f, -0.5f};
+    const std::vector<float> chunk2 = {0.1f, -0.1f};
+    assert(writer.writeFloats(chunk1.data(), chunk1.size()));
+    assert(writer.writeFloats(chunk2.data(), chunk2.size()));
+    assert(writer.dataBytesWritten() == 12u);
+    assert(writer.finalize());
+
+    nexo::edit::WavData in;
+    assert(nexo::edit::readWav16(path, in));
+    assert(in.sampleRate == 48000);
+    assert(in.channels == 2);
+    assert(in.samples.size() == 6);
+    assert(std::fabs(in.samples[0] - 0.25f) < 1e-3f);
+    assert(std::fabs(in.samples[5] + 0.1f) < 1e-3f);
+    std::remove(path.c_str());
+}
+
 void testMixerParity() {
     constexpr int32_t sr = 16000;
     const std::string basePath = "nexo_mix_base.wav";
@@ -281,7 +302,7 @@ void testAnimEval() {
     assert(std::fabs(nexo::edit::evalKeyframes({}, 500'000, 0.75) - 0.75) < 1e-5);
 
     nexo::edit::AnimSpecNative animIn;
-    animIn.preset = "FADE";
+    animIn.kind = "FADE";
     animIn.durationUs = 400'000;
     nexo::edit::AnimSpecNative animOut;
     nexo::edit::AnimSpecNative animLoop;
@@ -350,7 +371,7 @@ void testUtf16SurrogateAndExpandedPlan() {
         "canvas": {"width": 1080, "height": 1920, "fit": "CONTAIN", "bgColorArgb": 4278190080},
         "clips": [{
             "id": "c1", "sourceId": "main", "srcStartUs": 0, "srcEndUs": 2000000,
-            "animLoop": {"preset": "PULSE", "durationUs": 1000000, "easing": "EASE_IN_OUT"}
+            "animLoop": {"kind": "PULSE", "durationUs": 1000000}
         }],
         "overlays": [{
             "id": "o1", "kind": "TEXT", "content": "Hi \uD83D\uDE00",
@@ -363,12 +384,181 @@ void testUtf16SurrogateAndExpandedPlan() {
     nexo::edit::EditPlanSpec parsed;
     auto res = nexo::edit::parseEditPlanJson(json, parsed);
     assert(res.status == nexo::edit::Status::Ok);
-    assert(parsed.clips.size() == 1 && parsed.clips[0].animLoop.preset == "PULSE");
+    assert(parsed.clips.size() == 1 && parsed.clips[0].animLoop.kind == "PULSE");
     assert(parsed.overlays.size() == 1);
     // UTF-8 encoding of U+1F600 is F0 9F 98 80
     const std::string expected = std::string("Hi ") + "\xF0\x9F\x98\x80";
     assert(parsed.overlays[0].content == expected);
     assert(std::fabs(parsed.overlays[0].scaleY - 1.25) < 1e-4);
+}
+
+void testCanUsePassthrough() {
+    auto makeCleanPlan = []() {
+        nexo::edit::EditPlanSpec p;
+        p.canvas.width = 1280;
+        p.canvas.height = 720;
+        p.canvas.fit = "CONTAIN";
+        p.canvas.bgColorArgb = 0xFF000000u;
+        p.video.codec = "H264";
+        p.video.container = "MP4";
+        p.video.mode = "AUTO";
+        p.video.fps = 30;
+        nexo::edit::ClipSpec c;
+        c.id = "c1";
+        c.sourceId = "main";
+        c.srcStartUs = 0;
+        c.srcEndUs = 2'000'000;
+        p.clips.push_back(c);
+        return p;
+    };
+
+    assert(nexo::edit::canUsePassthrough(makeCleanPlan(), 1280, 720, 30));
+
+    auto checkRejected = [&](auto mutator) {
+        auto p = makeCleanPlan();
+        mutator(p);
+        assert(!nexo::edit::canUsePassthrough(p, 1280, 720, 30));
+    };
+
+    checkRejected([](auto& p) { p.clips[0].adjustments.exposure = 0.2; });
+    checkRejected([](auto& p) { p.clips[0].adjustments.wheels.shadows.r = 0.1; });
+    checkRejected([](auto& p) { p.clips[0].adjustments.curves.lumaPoints = {0.0, 0.2, 1.0, 1.0}; });
+    checkRejected([](auto& p) { p.clips[0].adjustments.lutPath = "/tmp/a.cube"; p.clips[0].adjustments.lutSize = 17; });
+    checkRejected([](auto& p) { p.clips[0].mask.shape = "CIRCLE"; });
+    checkRejected([](auto& p) { p.clips[0].chromaKey.enabled = true; });
+    checkRejected([](auto& p) { p.clips[0].blendMode = "SCREEN"; });
+    checkRejected([](auto& p) { p.clips[0].opacity = 0.5; });
+    checkRejected([](auto& p) { p.clips[0].posX = 0.6; });
+    checkRejected([](auto& p) { p.clips[0].posY = 0.4; });
+    checkRejected([](auto& p) { p.clips[0].scale = 1.25; });
+    checkRejected([](auto& p) { p.clips[0].transformRotationDeg = 15.0; });
+    checkRejected([](auto& p) { p.clips[0].keyframesX.push_back({0, 0.2, "LINEAR"}); });
+    checkRejected([](auto& p) { p.clips[0].animIn = {"FADE", 400'000}; });
+    checkRejected([](auto& p) { p.clips[0].animOut = {"FADE", 400'000}; });
+    checkRejected([](auto& p) { p.clips[0].animLoop = {"PULSE", 800'000}; });
+    checkRejected([](auto& p) { p.clips[0].smoothSlowMo = true; });
+    checkRejected([](auto& p) { p.canvas.fit = "COVER"; });
+    checkRejected([](auto& p) { p.canvas.bgColorArgb = 0xFF112233u; });
+    checkRejected([](auto& p) { p.canvas.width = 720; p.canvas.height = 1280; });
+    checkRejected([](auto& p) { p.video.fps = 60; });
+    checkRejected([](auto& p) { p.video.maxHeight = 480; });
+    checkRejected([](auto& p) { p.video.burnInSubtitles = true; });
+    checkRejected([](auto& p) { p.dubWavPath = "/tmp/dub.wav"; });
+}
+
+void testBatch2VisualAudioVfxOverlap() {
+    // B01: Clip transform + keyframes + animIn evaluation & JSON parsing
+    const std::string b01b10b07Json = R"({
+        "schemaVersion": 2,
+        "canvas": {"width": 1080, "height": 1920, "fit": "CONTAIN", "bgColorArgb": 4278190080},
+        "clips": [{
+            "id": "c1", "sourceId": "main", "srcStartUs": 0, "srcEndUs": 2000000,
+            "posX": 0.4, "posY": 0.6, "scale": 1.5, "transformRotationDeg": 10.0, "opacity": 0.8,
+            "keyframesX": [{"tUs": 0, "value": 0.2, "easing": "LINEAR"}, {"tUs": 2000000, "value": 0.8, "easing": "LINEAR"}],
+            "keyframesScale": [{"tUs": 0, "value": 1.0, "easing": "LINEAR"}, {"tUs": 2000000, "value": 2.0, "easing": "LINEAR"}],
+            "keyframesRotation": [{"tUs": 0, "value": 0.0, "easing": "LINEAR"}, {"tUs": 2000000, "value": 90.0, "easing": "LINEAR"}],
+            "keyframesOpacity": [{"tUs": 0, "value": 0.5, "easing": "LINEAR"}, {"tUs": 2000000, "value": 1.0, "easing": "LINEAR"}],
+            "animIn": {"kind": "FADE", "durationUs": 500000}
+        }],
+        "musicTracks": [{
+            "id": "m1", "uriString": "file:///bgm.wav", "startUs": 0, "durationUs": 2000000,
+            "volume": 0.8, "audioEffect": "RADIO", "trimOffsetUs": 250000
+        }],
+        "effects": [
+            {"id": "e0", "effectId": "glow", "clipId": "c1", "timelineStartUs": 0, "timelineEndUs": 2000000, "intensity": 0.9, "enabled": false},
+            {"id": "e1", "effectId": "glitch_rgb", "clipId": "c1", "timelineStartUs": 0, "timelineEndUs": 2000000, "intensity": 0.2, "intensityKeyframes": [{"tUs": 0, "value": 0.1, "easing": "LINEAR"}, {"tUs": 2000000, "value": 0.9, "easing": "LINEAR"}]},
+            {"id": "e2", "effectId": "vhs_retro", "clipId": "", "timelineStartUs": 0, "timelineEndUs": 2000000, "intensity": 0.4},
+            {"id": "e3", "effectId": "film_grain", "clipId": "c1", "timelineStartUs": 0, "timelineEndUs": 2000000, "intensity": 0.5},
+            {"id": "e4", "effectId": "blur_soft", "clipId": "c1", "timelineStartUs": 0, "timelineEndUs": 2000000, "intensity": 0.6},
+            {"id": "e5", "effectId": "shake_cam", "clipId": "c1", "timelineStartUs": 0, "timelineEndUs": 2000000, "intensity": 0.7}
+        ],
+        "expectedDurationUs": 2000000,
+        "audio": {"sampleRate": 48000, "channels": 2},
+        "video": {"fps": 30, "codec": "H264"}
+    })";
+    nexo::edit::EditPlanSpec b2Plan;
+    assert(nexo::edit::parseEditPlanJson(b01b10b07Json, b2Plan).status == nexo::edit::Status::Ok);
+    assert(b2Plan.clips.size() == 1);
+    auto visMid = nexo::edit::evalClipVisualTransform(b2Plan.clips[0], 1'000'000, 2'000'000);
+    assert(std::fabs(visMid.posX - 0.5f) < 1e-4f);
+    assert(std::fabs(visMid.posY - 0.6f) < 1e-4f);
+    assert(std::fabs(visMid.scaleX - 1.5f) < 1e-4f);
+    assert(std::fabs(visMid.rotationDeg - 45.0f) < 1e-3f);
+    assert(std::fabs(visMid.opacity - 0.75f) < 1e-4f);
+
+    // B10: MusicTrackSpec fields + validation + applyAudioEffectPreset
+    assert(b2Plan.musicTracks.size() == 1);
+    assert(b2Plan.musicTracks[0].audioEffect == "RADIO");
+    assert(b2Plan.musicTracks[0].trimOffsetUs == 250'000);
+    auto badTrimPlan = b2Plan;
+    badTrimPlan.musicTracks[0].trimOffsetUs = -1;
+    assert(nexo::edit::validatePlan(badTrimPlan, 30).status == nexo::edit::Status::InvalidPlan);
+
+    std::vector<float> echoBuf(4800 * 2, 0.0f);
+    echoBuf[0] = 0.8f;
+    echoBuf[1] = 0.8f;
+    nexo::edit::applyAudioEffectPreset(echoBuf, 2, 48000.0, "ECHO_LIGHT");
+    assert(std::fabs(echoBuf[0] - 0.8f) < 1e-4f);
+
+    // B07: Up to 4 stacked enabled effects, honoring clipId and intensityKeyframes
+    assert(b2Plan.effects.size() == 6);
+    assert(!b2Plan.effects[0].enabled);
+    auto activeSlots = nexo::edit::collectActiveEffects(b2Plan, "c1", 1'000'000);
+    assert(activeSlots.size() == nexo::edit::kMaxStackedEffects);
+    assert(activeSlots[0].effectId == "glitch_rgb");
+    assert(std::fabs(activeSlots[0].intensity - 0.5f) < 1e-3f);
+    assert(activeSlots[1].effectId == "vhs_retro");
+    assert(activeSlots[2].effectId == "film_grain");
+    assert(activeSlots[3].effectId == "blur_soft");
+
+    // B06: Transition overlap timeline math + equal-power audio crossfade
+    nexo::edit::ClipSpec cA;
+    cA.id = "cA"; cA.sourceId = "main"; cA.srcStartUs = 0; cA.srcEndUs = 2'000'000;
+    nexo::edit::ClipSpec cB;
+    cB.id = "cB"; cB.sourceId = "main"; cB.srcStartUs = 0; cB.srcEndUs = 4'000'000;
+    cB.transitionIn.kind = "CROSSFADE";
+    cB.transitionIn.durationUs = 1'600'000;  // capped by min(2s/2, 4s/2, 2s) = 1.0s
+    std::vector<nexo::edit::ClipSpec> ovClips = {cA, cB};
+    assert(nexo::edit::clipTransitionOverlapUs(ovClips, 0) == 0);
+    assert(nexo::edit::clipTransitionOverlapUs(ovClips, 1) == 1'000'000);
+    auto ovOffsets = nexo::edit::clipStartOffsetsUs(ovClips);
+    assert(ovOffsets[0] == 0 && ovOffsets[1] == 1'000'000);
+    assert(nexo::edit::totalTimelineDurationUs(ovClips) == 5'000'000);
+
+    std::vector<float> mixed(1000 * 2, 0.0f);
+    std::vector<float> clipSamples(1000 * 2, 1.0f);
+    nexo::edit::mixClipWithOverlapCrossfade(mixed, clipSamples, 2, 0, 200, 0);
+    // At frame 100 (midpoint of 200-frame fade-in): sin(pi/4) ~= 0.7071
+    assert(std::fabs(mixed[100 * 2] - 0.7071f) < 2e-2f);
+    assert(std::fabs(mixed[500 * 2] - 1.0f) < 1e-4f);
+}
+
+void testImageSourcePassthroughDisabled() {
+    nexo::edit::EditPlanSpec p;
+    p.canvas.width = 1280;
+    p.canvas.height = 720;
+    p.canvas.fit = "CONTAIN";
+    p.canvas.bgColorArgb = 0xFF000000u;
+    p.video.codec = "H264";
+    p.video.container = "MP4";
+    p.video.mode = "AUTO";
+    p.video.fps = 30;
+
+    nexo::edit::SourceSpec imgSrc;
+    imgSrc.id = "img_1";
+    imgSrc.uriString = "file:///tmp/photo.jpg";
+    imgSrc.mimeType = "image/jpeg";
+    imgSrc.durationUs = 3'000'000;
+    p.sources.push_back(imgSrc);
+
+    nexo::edit::ClipSpec c;
+    c.id = "c_img";
+    c.sourceId = "img_1";
+    c.srcStartUs = 0;
+    c.srcEndUs = 3'000'000;
+    p.clips.push_back(c);
+
+    assert(!nexo::edit::canUsePassthrough(p, 1280, 720, 30));
 }
 
 }  // namespace
@@ -381,11 +571,15 @@ int main() {
     testResamplerAndPeaks();
     testWsola();
     testWavRoundTrip();
+    testWavStreamWriter();
     testMixerParity();
     testAnimEval();
     testLutLoader();
     testAudioFx();
     testUtf16SurrogateAndExpandedPlan();
+    testCanUsePassthrough();
+    testImageSourcePassthroughDisabled();
+    testBatch2VisualAudioVfxOverlap();
     std::printf("nexo_edit_host_tests: ALL PASSED\n");
     return 0;
 }

@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -203,15 +204,15 @@ internal fun rememberSyncedStudioPlayer(
         activeVideoUri,
         isTrimPreviewActive,
         project?.mediaSources,
-        activeClipsForPlayer.map { listOf(it.id, it.sourceId, it.srcStartMs, it.srcEndMs) },
+        activeClipsForPlayer.map { listOf(it.id, it.sourceId, it.srcStartMs, it.srcEndMs, it.timelineDurationMs) },
     ) {
         if (isTrimPreviewActive) {
             null
         } else {
             Triple(
                 activeVideoUri?.toString().orEmpty(),
-                project?.mediaSources?.map { it.id to it.uriString }.orEmpty(),
-                activeClipsForPlayer.map { Triple(it.id, it.sourceId, it.srcStartMs to it.srcEndMs) },
+                project?.mediaSources?.map { Triple(it.id, it.uriString, it.kind) }.orEmpty(),
+                activeClipsForPlayer.map { Triple(it.id, it.sourceId, it.srcStartMs to it.timelineDurationMs) },
             )
         }
     }
@@ -222,17 +223,29 @@ internal fun rememberSyncedStudioPlayer(
         val pos = playbackPosMsRef.get().takeIf { it > 0L } ?: state.playheadMs
         val wasPlaying = player.isPlaying
         if (activeClipsForPlayer.isNotEmpty() && project != null) {
+            val sourceMap = project.mediaSources.associateBy { it.id }
             val items = activeClipsForPlayer.mapNotNull { clip ->
                 val uriStr = project.resolveSourceUri(clip.sourceId) ?: return@mapNotNull null
-                MediaItem.Builder()
-                    .setUri(Uri.parse(uriStr))
-                    .setClippingConfiguration(
-                        MediaItem.ClippingConfiguration.Builder()
-                            .setStartPositionMs(clip.srcStartMs.coerceAtLeast(0L))
-                            .setEndPositionMs(clip.srcEndMs.coerceAtLeast(clip.srcStartMs + 1L))
-                            .build()
-                    )
-                    .build()
+                val src = sourceMap[clip.sourceId]
+                if (src?.isImage == true) {
+                    val imgMime = src.mimeType.takeIf { it.startsWith("image/", ignoreCase = true) }
+                        ?: MimeTypes.IMAGE_JPEG
+                    MediaItem.Builder()
+                        .setUri(Uri.parse(uriStr))
+                        .setMimeType(imgMime)
+                        .setImageDurationMs(clip.timelineDurationMs.coerceAtLeast(VideoClip.MIN_CLIP_DURATION_MS))
+                        .build()
+                } else {
+                    MediaItem.Builder()
+                        .setUri(Uri.parse(uriStr))
+                        .setClippingConfiguration(
+                            MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs(clip.srcStartMs.coerceAtLeast(0L))
+                                .setEndPositionMs(clip.srcEndMs.coerceAtLeast(clip.srcStartMs + 1L))
+                                .build()
+                        )
+                        .build()
+                }
             }
             if (items.isNotEmpty()) {
                 player.setMediaItems(items)

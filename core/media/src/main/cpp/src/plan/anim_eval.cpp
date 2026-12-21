@@ -167,4 +167,59 @@ AnimTransform evalItemAnimation(
     return out;
 }
 
+ClipVisualTransform evalClipVisualTransform(
+    const ClipSpec& clip,
+    int64_t localUs,
+    int64_t clipDurationUs
+) {
+    const int64_t safeDurUs = std::max<int64_t>(1, clipDurationUs);
+    const int64_t clampedLocalUs = std::max<int64_t>(0, std::min(localUs, safeDurUs));
+    const AnimTransform anim = evalItemAnimation(
+        clip.animIn, clip.animOut, clip.animLoop, clampedLocalUs, safeDurUs);
+
+    const double kfX = clampf(static_cast<float>(evalKeyframes(clip.keyframesX, clampedLocalUs, clip.posX)), -0.5f, 1.5f);
+    const double kfY = clampf(static_cast<float>(evalKeyframes(clip.keyframesY, clampedLocalUs, clip.posY)), -0.5f, 1.5f);
+    const double kfScale = clampf(static_cast<float>(evalKeyframes(clip.keyframesScale, clampedLocalUs, clip.scale)), 0.25f, 5.0f);
+    const double kfRot = evalKeyframes(clip.keyframesRotation, clampedLocalUs, clip.transformRotationDeg);
+    const double kfOpacity = clamp01(evalKeyframes(clip.keyframesOpacity, clampedLocalUs, clip.opacity));
+
+    ClipVisualTransform out;
+    out.posX = static_cast<float>(kfX) + anim.offsetX;
+    out.posY = static_cast<float>(kfY) + anim.offsetY;
+    out.scaleX = static_cast<float>(kfScale) * anim.scaleX;
+    out.scaleY = static_cast<float>(kfScale) * anim.scaleY;
+    out.rotationDeg = static_cast<float>(kfRot) + anim.rotationDeg;
+    out.opacity = clampf(static_cast<float>(kfOpacity) * anim.alpha, 0.0f, 1.0f);
+    return out;
+}
+
+std::vector<ActiveEffectSlot> collectActiveEffects(
+    const EditPlanSpec& plan,
+    const std::string& activeClipId,
+    int64_t timelineUs
+) {
+    std::vector<ActiveEffectSlot> out;
+    out.reserve(kMaxStackedEffects);
+    for (const auto& eff : plan.effects) {
+        if (!eff.enabled) continue;
+        if (!eff.clipId.empty() && eff.clipId != activeClipId) continue;
+        if (eff.effectId.empty()) continue;
+        if (timelineUs < eff.timelineStartUs || timelineUs > eff.timelineEndUs) continue;
+        const int64_t localUs = std::max<int64_t>(0, timelineUs - eff.timelineStartUs);
+        const double rawIntensity = eff.intensityKeyframes.empty()
+            ? eff.intensity
+            : evalKeyframes(eff.intensityKeyframes, localUs, eff.intensity);
+        const float evaluatedIntensity = clampf(static_cast<float>(rawIntensity), 0.0f, 1.0f);
+        if (evaluatedIntensity <= 0.005f) continue;
+        const float speed = clampf(static_cast<float>(eff.speed), 0.1f, 4.0f);
+        ActiveEffectSlot slot;
+        slot.effectId = eff.effectId;
+        slot.intensity = evaluatedIntensity;
+        slot.timeSec = static_cast<float>(static_cast<double>(localUs) / 1'000'000.0) * speed;
+        out.push_back(std::move(slot));
+        if (out.size() >= kMaxStackedEffects) break;
+    }
+    return out;
+}
+
 }  // namespace nexo::edit

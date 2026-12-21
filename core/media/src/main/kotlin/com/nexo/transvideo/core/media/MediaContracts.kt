@@ -5,6 +5,8 @@ data class VideoMetadata(
     val width: Int,
     val height: Int,
     val hasAudioTrack: Boolean,
+    val isImage: Boolean = false,
+    val mimeType: String = "video/mp4",
 )
 
 data class ExtractedAudioResult(

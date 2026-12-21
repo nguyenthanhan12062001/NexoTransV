@@ -61,8 +61,9 @@ uniform float uFilterIntensity;
 uniform float uAlpha;
 uniform int uTransKind; // 0=NONE,1=CROSSFADE,2=DIP_BLACK,3=DIP_WHITE,4=WIPE_LEFT,5=WIPE_RIGHT,6=WIPE_UP,7=WIPE_DOWN,8=CIRCLE_REVEAL,9=HEART_REVEAL,10=BLUR_DISSOLVE,11=GLITCH_FLASH,12=LIGHT_FLASH,13=SPLIT_OPEN,14=SPLIT_CLOSE
 uniform float uTransProgress;
-uniform int uEffectId; // 0=NONE, 1..20 matching BuiltInEditCatalog.videoEffects
-uniform float uEffectIntensity;
+uniform int uEffIds[4]; // 0=NONE, 1..25 matching BuiltInEditCatalog.videoEffects
+uniform vec4 uEffInts;
+uniform vec4 uEffTimes;
 uniform float uEffectTimeSec;
 uniform int uMaskShape; // 0=NONE, 1=LINEAR, 2=MIRROR, 3=CIRCLE, 4=RECT, 5=HEART, 6=STAR, 7=SPLIT, 8=FILMSTRIP
 uniform vec4 uMaskRect; // cx, cy, w, h
@@ -232,9 +233,95 @@ vec2 applyVfxUv(vec2 uv, int effId, float amt, float t) {
     return uv;
 }
 
+vec3 applySpatialVfx(vec2 uv, vec3 cur, int effId, float amt, float t) {
+    if (effId == 0 || amt <= 0.005) return cur;
+    if (effId == 1) { // blur_gaussian
+        vec2 d = uTexelStep * (1.5 + amt * 4.5);
+        return (cur * 4.0 +
+            sampleOes(uv + vec2(d.x, 0.0)).rgb + sampleOes(uv - vec2(d.x, 0.0)).rgb +
+            sampleOes(uv + vec2(0.0, d.y)).rgb + sampleOes(uv - vec2(0.0, d.y)).rgb +
+            sampleOes(uv + d).rgb + sampleOes(uv - d).rgb +
+            sampleOes(uv + vec2(d.x, -d.y)).rgb + sampleOes(uv + vec2(-d.x, d.y)).rgb) / 12.0;
+    }
+    if (effId == 2) { // blur_radial
+        vec2 dir = (uv - vec2(0.5)) * (0.018 * amt);
+        return (cur + sampleOes(uv - dir).rgb + sampleOes(uv - dir * 2.0).rgb + sampleOes(uv - dir * 3.0).rgb) * 0.25;
+    }
+    if (effId == 7 || effId == 20) { // glitch_rgb / chromatic
+        float shift = (effId == 7 ? 0.022 : 0.012) * amt;
+        float wave = (effId == 7) ? sin(t * 40.0 + uv.y * 18.0) : 1.0;
+        cur.r = sampleOes(uv + vec2(shift * wave, 0.0)).r;
+        cur.b = sampleOes(uv - vec2(shift * wave, 0.0)).b;
+        return cur;
+    }
+    if (effId == 9) { // vhs
+        float shift = 0.008 * amt;
+        cur.r = sampleOes(uv + vec2(shift, 0.0)).r;
+        cur.b = sampleOes(uv - vec2(shift, 0.0)).b;
+        float line = sin(uv.y * 420.0 + t * 12.0) * 0.04 * amt;
+        return cur + vec3(line);
+    }
+    if (effId == 21) { // rgb_split
+        float shift = 0.026 * amt * (0.65 + 0.35 * sin(t * 7.0));
+        cur.r = sampleOes(uv + vec2(shift, shift * 0.35)).r;
+        cur.b = sampleOes(uv - vec2(shift, shift * 0.35)).b;
+        return cur;
+    }
+    if (effId == 22) { // motion_blur
+        vec2 dir = vec2(cos(t * 0.8), sin(t * 0.8)) * (0.014 * amt);
+        return (cur * 2.0 +
+            sampleOes(uv + dir).rgb + sampleOes(uv - dir).rgb +
+            sampleOes(uv + dir * 2.0).rgb + sampleOes(uv - dir * 2.0).rgb) / 6.0;
+    }
+    return cur;
+}
+
+vec3 applyColorVfx(vec2 frameUv, vec3 c, int effId, float amt, float t) {
+    if (effId == 0 || amt <= 0.005) return c;
+    if (effId == 8) { // scanline
+        float s = 0.85 + 0.15 * sin(frameUv.y * 600.0 + t * 8.0);
+        return c * mix(1.0, s, amt);
+    }
+    if (effId == 11) { // sepia_old
+        vec3 sep = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)), dot(c, vec3(0.272, 0.534, 0.131)));
+        return mix(c, sep, amt);
+    }
+    if (effId == 12) { // duotone
+        float g = dot(c, vec3(0.299, 0.587, 0.114));
+        vec3 duo = mix(vec3(0.16, 0.08, 0.36), vec3(0.18, 0.84, 0.76), g);
+        return mix(c, duo, amt);
+    }
+    if (effId == 13) { // light_leak
+        float leak = smoothstep(0.2, 1.0, 1.0 - frameUv.x + 0.3 * sin(t * 1.6));
+        return c + vec3(1.0, 0.45, 0.18) * leak * 0.42 * amt;
+    }
+    if (effId == 14) { // flash_white
+        float pulse = pow(0.5 + 0.5 * sin(t * 9.0), 4.0);
+        return mix(c, vec3(1.0), pulse * 0.65 * amt);
+    }
+    if (effId == 15) { // neon_glow
+        float lum = dot(c, vec3(0.299, 0.587, 0.114));
+        return c + vec3(0.48, 0.36, 1.0) * smoothstep(0.55, 0.95, lum) * 0.55 * amt;
+    }
+    if (effId == 23) { // noise_static
+        float n = (hash12(floor(frameUv * 240.0) + vec2(t * 41.3, t * 29.1)) - 0.5) * 0.55 * amt;
+        return c + vec3(n);
+    }
+    if (effId == 24) { // light_bloom
+        float lum = dot(c, vec3(0.299, 0.587, 0.114));
+        float bloom = smoothstep(0.48, 0.98, lum) * 0.52 * amt;
+        return c + vec3(1.0, 0.95, 0.88) * bloom;
+    }
+    return c;
+}
+
 void main() {
-    float effAmt = clamp(uEffectIntensity, 0.0, 1.0);
-    vec2 uv = applyVfxUv(vFrameUv, uEffectId, effAmt, uEffectTimeSec);
+    vec2 uv = vFrameUv;
+    uv = applyVfxUv(uv, uEffIds[0], clamp(uEffInts.x, 0.0, 1.0), uEffTimes.x);
+    uv = applyVfxUv(uv, uEffIds[1], clamp(uEffInts.y, 0.0, 1.0), uEffTimes.y);
+    uv = applyVfxUv(uv, uEffIds[2], clamp(uEffInts.z, 0.0, 1.0), uEffTimes.z);
+    uv = applyVfxUv(uv, uEffIds[3], clamp(uEffInts.w, 0.0, 1.0), uEffTimes.w);
+    uv = clamp(uv, vec2(0.0), vec2(1.0));
 
     if (uTransKind == 11 && uTransProgress < 0.999) { // GLITCH_FLASH UV jitter
         float stripe = floor(uv.y * 24.0);
@@ -244,38 +331,11 @@ void main() {
     vec4 src = sampleOes(uv);
     vec3 baseRgb = src.rgb;
 
-    // Spatial VFX sampling (blur / chromatic / sharpen / vhs / glitch_rgb)
-    if (uEffectId == 1 && effAmt > 0.01) { // blur_gaussian
-        vec2 d = uTexelStep * (1.5 + effAmt * 4.5);
-        baseRgb = (src.rgb * 4.0 +
-            sampleOes(uv + vec2(d.x, 0.0)).rgb + sampleOes(uv - vec2(d.x, 0.0)).rgb +
-            sampleOes(uv + vec2(0.0, d.y)).rgb + sampleOes(uv - vec2(0.0, d.y)).rgb +
-            sampleOes(uv + d).rgb + sampleOes(uv - d).rgb +
-            sampleOes(uv + vec2(d.x, -d.y)).rgb + sampleOes(uv + vec2(-d.x, d.y)).rgb) / 12.0;
-    } else if (uEffectId == 2 && effAmt > 0.01) { // blur_radial
-        vec2 dir = (uv - vec2(0.5)) * (0.018 * effAmt);
-        baseRgb = (src.rgb + sampleOes(uv - dir).rgb + sampleOes(uv - dir * 2.0).rgb + sampleOes(uv - dir * 3.0).rgb) * 0.25;
-    } else if ((uEffectId == 7 || uEffectId == 20) && effAmt > 0.01) { // glitch_rgb / chromatic
-        float shift = (uEffectId == 7 ? 0.022 : 0.012) * effAmt;
-        float wave = (uEffectId == 7) ? sin(uEffectTimeSec * 40.0 + uv.y * 18.0) : 1.0;
-        baseRgb.r = sampleOes(uv + vec2(shift * wave, 0.0)).r;
-        baseRgb.b = sampleOes(uv - vec2(shift * wave, 0.0)).b;
-    } else if (uEffectId == 9 && effAmt > 0.01) { // vhs
-        float shift = 0.008 * effAmt;
-        baseRgb.r = sampleOes(uv + vec2(shift, 0.0)).r;
-        baseRgb.b = sampleOes(uv - vec2(shift, 0.0)).b;
-        float line = sin(uv.y * 420.0 + uEffectTimeSec * 12.0) * 0.04 * effAmt;
-        baseRgb += vec3(line);
-    } else if (uEffectId == 21 && effAmt > 0.01) { // rgb_split
-        float shift = 0.026 * effAmt * (0.65 + 0.35 * sin(uEffectTimeSec * 7.0));
-        baseRgb.r = sampleOes(uv + vec2(shift, shift * 0.35)).r;
-        baseRgb.b = sampleOes(uv - vec2(shift, shift * 0.35)).b;
-    } else if (uEffectId == 22 && effAmt > 0.01) { // motion_blur
-        vec2 dir = vec2(cos(uEffectTimeSec * 0.8), sin(uEffectTimeSec * 0.8)) * (0.014 * effAmt);
-        baseRgb = (src.rgb * 2.0 +
-            sampleOes(uv + dir).rgb + sampleOes(uv - dir).rgb +
-            sampleOes(uv + dir * 2.0).rgb + sampleOes(uv - dir * 2.0).rgb) / 6.0;
-    }
+    // Spatial VFX sampling chain (up to 4 stacked effects)
+    baseRgb = applySpatialVfx(uv, baseRgb, uEffIds[0], clamp(uEffInts.x, 0.0, 1.0), uEffTimes.x);
+    baseRgb = applySpatialVfx(uv, baseRgb, uEffIds[1], clamp(uEffInts.y, 0.0, 1.0), uEffTimes.y);
+    baseRgb = applySpatialVfx(uv, baseRgb, uEffIds[2], clamp(uEffInts.z, 0.0, 1.0), uEffTimes.z);
+    baseRgb = applySpatialVfx(uv, baseRgb, uEffIds[3], clamp(uEffInts.w, 0.0, 1.0), uEffTimes.w);
 
     if (uTransKind == 10 && uTransProgress < 0.999) { // BLUR_DISSOLVE
         vec2 d = uTexelStep * (1.0 - uTransProgress) * 6.0;
@@ -286,8 +346,13 @@ void main() {
     vec3 presetCol = applyPreset(baseRgb, uFilterPreset);
     vec3 c = mix(baseRgb, presetCol, clamp(uFilterIntensity, 0.0, 1.0));
 
-    // Sharpen (combining adjustment + VFX effect #4)
-    float totalSharpen = clamp(uSharpen + (uEffectId == 4 ? effAmt * 0.9 : 0.0), 0.0, 1.5);
+    // Sharpen (combining adjustment + stacked VFX effect #4)
+    float effSharpen =
+        (uEffIds[0] == 4 ? clamp(uEffInts.x, 0.0, 1.0) * 0.9 : 0.0) +
+        (uEffIds[1] == 4 ? clamp(uEffInts.y, 0.0, 1.0) * 0.9 : 0.0) +
+        (uEffIds[2] == 4 ? clamp(uEffInts.z, 0.0, 1.0) * 0.9 : 0.0) +
+        (uEffIds[3] == 4 ? clamp(uEffInts.w, 0.0, 1.0) * 0.9 : 0.0);
+    float totalSharpen = clamp(uSharpen + effSharpen, 0.0, 1.5);
     if (totalSharpen > 0.01) {
         vec3 neighbors = (sampleOes(uv + vec2(uTexelStep.x, 0.0)).rgb + sampleOes(uv - vec2(uTexelStep.x, 0.0)).rgb +
                           sampleOes(uv + vec2(0.0, uTexelStep.y)).rgb + sampleOes(uv - vec2(0.0, uTexelStep.y)).rgb) * 0.25;
@@ -332,45 +397,32 @@ void main() {
         c = mix(c, lutCol, clamp(uLutIntensity, 0.0, 1.0));
     }
 
-    // Remaining VFX stylization passes
-    if (uEffectId == 8 && effAmt > 0.01) { // scanline
-        float s = 0.85 + 0.15 * sin(vFrameUv.y * 600.0 + uEffectTimeSec * 8.0);
-        c *= mix(1.0, s, effAmt);
-    } else if (uEffectId == 11 && effAmt > 0.01) { // sepia_old
-        vec3 sep = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)), dot(c, vec3(0.272, 0.534, 0.131)));
-        c = mix(c, sep, effAmt);
-    } else if (uEffectId == 12 && effAmt > 0.01) { // duotone
-        float g = dot(c, vec3(0.299, 0.587, 0.114));
-        vec3 duo = mix(vec3(0.16, 0.08, 0.36), vec3(0.18, 0.84, 0.76), g);
-        c = mix(c, duo, effAmt);
-    } else if (uEffectId == 13 && effAmt > 0.01) { // light_leak
-        float leak = smoothstep(0.2, 1.0, 1.0 - vFrameUv.x + 0.3 * sin(uEffectTimeSec * 1.6));
-        c += vec3(1.0, 0.45, 0.18) * leak * 0.42 * effAmt;
-    } else if (uEffectId == 14 && effAmt > 0.01) { // flash_white
-        float pulse = pow(0.5 + 0.5 * sin(uEffectTimeSec * 9.0), 4.0);
-        c = mix(c, vec3(1.0), pulse * 0.65 * effAmt);
-    } else if (uEffectId == 15 && effAmt > 0.01) { // neon_glow
-        float lum = dot(c, vec3(0.299, 0.587, 0.114));
-        c += vec3(0.48, 0.36, 1.0) * smoothstep(0.55, 0.95, lum) * 0.55 * effAmt;
-    } else if (uEffectId == 23 && effAmt > 0.01) { // noise_static
-        float n = (hash12(floor(vFrameUv * 240.0) + vec2(uEffectTimeSec * 41.3, uEffectTimeSec * 29.1)) - 0.5) * 0.55 * effAmt;
-        c += vec3(n);
-    } else if (uEffectId == 24 && effAmt > 0.01) { // light_bloom
-        float lum = dot(c, vec3(0.299, 0.587, 0.114));
-        float bloom = smoothstep(0.48, 0.98, lum) * 0.52 * effAmt;
-        c += vec3(1.0, 0.95, 0.88) * bloom;
-    }
+    // Remaining VFX stylization passes (up to 4 stacked effects)
+    c = applyColorVfx(vFrameUv, c, uEffIds[0], clamp(uEffInts.x, 0.0, 1.0), uEffTimes.x);
+    c = applyColorVfx(vFrameUv, c, uEffIds[1], clamp(uEffInts.y, 0.0, 1.0), uEffTimes.y);
+    c = applyColorVfx(vFrameUv, c, uEffIds[2], clamp(uEffInts.z, 0.0, 1.0), uEffTimes.z);
+    c = applyColorVfx(vFrameUv, c, uEffIds[3], clamp(uEffInts.w, 0.0, 1.0), uEffTimes.w);
 
-    // Vignette (adjustment + VFX #3)
-    float totalVig = clamp(uVignette + (uEffectId == 3 ? effAmt * 0.85 : 0.0), 0.0, 1.0);
+    // Vignette (adjustment + stacked VFX #3)
+    float effVig =
+        (uEffIds[0] == 3 ? clamp(uEffInts.x, 0.0, 1.0) * 0.85 : 0.0) +
+        (uEffIds[1] == 3 ? clamp(uEffInts.y, 0.0, 1.0) * 0.85 : 0.0) +
+        (uEffIds[2] == 3 ? clamp(uEffInts.z, 0.0, 1.0) * 0.85 : 0.0) +
+        (uEffIds[3] == 3 ? clamp(uEffInts.w, 0.0, 1.0) * 0.85 : 0.0);
+    float totalVig = clamp(uVignette + effVig, 0.0, 1.0);
     if (totalVig > 0.005) {
         float dist = length(vFrameUv - vec2(0.5));
         float vig = smoothstep(0.35, 0.85, dist);
         c *= (1.0 - vig * totalVig * 0.75);
     }
 
-    // Film grain (adjustment + VFX #10)
-    float totalGrain = clamp(uGrain + (uEffectId == 10 ? effAmt * 0.75 : 0.0), 0.0, 1.0);
+    // Film grain (adjustment + stacked VFX #10)
+    float effGrain =
+        (uEffIds[0] == 10 ? clamp(uEffInts.x, 0.0, 1.0) * 0.75 : 0.0) +
+        (uEffIds[1] == 10 ? clamp(uEffInts.y, 0.0, 1.0) * 0.75 : 0.0) +
+        (uEffIds[2] == 10 ? clamp(uEffInts.z, 0.0, 1.0) * 0.75 : 0.0) +
+        (uEffIds[3] == 10 ? clamp(uEffInts.w, 0.0, 1.0) * 0.75 : 0.0);
+    float totalGrain = clamp(uGrain + effGrain, 0.0, 1.0);
     if (totalGrain > 0.005) {
         float n = (hash12(vFrameUv * 512.0 + vec2(uEffectTimeSec * 13.7, uEffectTimeSec * 7.3)) - 0.5) * 0.18 * totalGrain;
         c += vec3(n);
@@ -437,6 +489,205 @@ void main() {
 }
 )";
 
+const char* kTransitionVertexShader = R"(#version 300 es
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aTexCoord;
+out vec2 vUv;
+void main() {
+    gl_Position = vec4(aPos, 0.0, 1.0);
+    vUv = aTexCoord;
+}
+)";
+
+const char* kTransitionFragmentShader = R"(#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uTexFrom;
+uniform sampler2D uTexTo;
+uniform int uTransKind;
+uniform float uProgress;
+uniform float uTimeSec;
+uniform vec2 uTexelStep;
+out vec4 fragColor;
+
+float hashTrans12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 rotateCentered(vec2 uv, float angleRad, float scale) {
+    vec2 p = (uv - vec2(0.5)) / max(scale, 0.05);
+    float c = cos(angleRad);
+    float s = sin(angleRad);
+    return vec2(p.x * c - p.y * s, p.x * s + p.y * c) + vec2(0.5);
+}
+
+vec4 blurTap(sampler2D tex, vec2 uv, vec2 stepUv) {
+    vec4 acc = texture(tex, clamp(uv, 0.0, 1.0)) * 2.0;
+    acc += texture(tex, clamp(uv + vec2(stepUv.x, 0.0), 0.0, 1.0));
+    acc += texture(tex, clamp(uv - vec2(stepUv.x, 0.0), 0.0, 1.0));
+    acc += texture(tex, clamp(uv + vec2(0.0, stepUv.y), 0.0, 1.0));
+    acc += texture(tex, clamp(uv - vec2(0.0, stepUv.y), 0.0, 1.0));
+    return acc / 6.0;
+}
+
+void main() {
+    vec2 uv = vUv;
+    float p = clamp(uProgress, 0.0, 1.0);
+    float eased = 1.0 - (1.0 - p) * (1.0 - p);
+    float sm = smoothstep(0.0, 1.0, p);
+
+    if (uTransKind == 1) { // CROSSFADE
+        vec4 fromCol = texture(uTexFrom, uv);
+        vec4 toCol = texture(uTexTo, uv);
+        fragColor = mix(fromCol, toCol, sm);
+        return;
+    }
+    if (uTransKind == 2) { // DIP_BLACK
+        if (p < 0.5) {
+            vec4 fromCol = texture(uTexFrom, uv);
+            fragColor = vec4(fromCol.rgb * (1.0 - p * 2.0), 1.0);
+        } else {
+            vec4 toCol = texture(uTexTo, uv);
+            fragColor = vec4(toCol.rgb * ((p - 0.5) * 2.0), 1.0);
+        }
+        return;
+    }
+    if (uTransKind == 3) { // DIP_WHITE
+        if (p < 0.5) {
+            fragColor = mix(texture(uTexFrom, uv), vec4(1.0), p * 2.0);
+        } else {
+            fragColor = mix(vec4(1.0), texture(uTexTo, uv), (p - 0.5) * 2.0);
+        }
+        return;
+    }
+    if (uTransKind == 4) { // WIPE_LEFT
+        float m = smoothstep(1.0 - p - 0.02, 1.0 - p + 0.02, uv.x);
+        fragColor = mix(texture(uTexFrom, uv), texture(uTexTo, uv), m);
+        return;
+    }
+    if (uTransKind == 5) { // WIPE_RIGHT
+        float m = 1.0 - smoothstep(p - 0.02, p + 0.02, uv.x);
+        fragColor = mix(texture(uTexFrom, uv), texture(uTexTo, uv), m);
+        return;
+    }
+    if (uTransKind == 6) { // WIPE_UP
+        float m = 1.0 - smoothstep(p - 0.02, p + 0.02, uv.y);
+        fragColor = mix(texture(uTexFrom, uv), texture(uTexTo, uv), m);
+        return;
+    }
+    if (uTransKind == 7) { // WIPE_DOWN
+        float m = smoothstep(1.0 - p - 0.02, 1.0 - p + 0.02, uv.y);
+        fragColor = mix(texture(uTexFrom, uv), texture(uTexTo, uv), m);
+        return;
+    }
+    if (uTransKind == 8) { // CIRCLE_REVEAL
+        float r = length(uv - vec2(0.5)) / 0.72;
+        float m = 1.0 - smoothstep(p - 0.04, p + 0.04, r);
+        fragColor = mix(texture(uTexFrom, uv), texture(uTexTo, uv), m);
+        return;
+    }
+    if (uTransKind == 9) { // HEART_REVEAL
+        vec2 h = vec2((uv.x - 0.5) * 2.2, -(uv.y - 0.5) * 2.2);
+        h.y -= sqrt(abs(h.x) + 0.001) * 0.6;
+        float r = length(h) / max(0.05, p * 1.65);
+        float m = 1.0 - smoothstep(0.92, 1.05, r);
+        fragColor = mix(texture(uTexFrom, uv), texture(uTexTo, uv), m);
+        return;
+    }
+    if (uTransKind == 10) { // BLUR_DISSOLVE
+        vec2 d = uTexelStep * sin(p * 3.14159265) * 7.0;
+        vec4 fromCol = blurTap(uTexFrom, uv, d);
+        vec4 toCol = blurTap(uTexTo, uv, d);
+        fragColor = mix(fromCol, toCol, sm);
+        return;
+    }
+    if (uTransKind == 11) { // GLITCH_FLASH
+        float pulse = sin(p * 3.14159265);
+        float stripe = floor(uv.y * 24.0);
+        float jitter = (hashTrans12(vec2(stripe, floor(uTimeSec * 30.0))) - 0.5) * 0.09 * pulse;
+        vec2 guv = vec2(clamp(uv.x + jitter, 0.0, 1.0), uv.y);
+        vec4 fromCol = texture(uTexFrom, guv);
+        vec4 toCol = texture(uTexTo, guv);
+        vec4 mixed = mix(fromCol, toCol, sm);
+        mixed.r = mix(texture(uTexFrom, clamp(guv + vec2(0.02 * pulse, 0.0), 0.0, 1.0)).r,
+                      texture(uTexTo, clamp(guv + vec2(0.02 * pulse, 0.0), 0.0, 1.0)).r, sm);
+        fragColor = mixed;
+        return;
+    }
+    if (uTransKind == 12) { // LIGHT_FLASH
+        float flash = pow(sin(p * 3.14159265), 1.6);
+        vec4 mixed = mix(texture(uTexFrom, uv), texture(uTexTo, uv), sm);
+        fragColor = mix(mixed, vec4(1.0, 0.96, 0.86, 1.0), clamp(flash * 0.85, 0.0, 1.0));
+        return;
+    }
+    if (uTransKind == 13) { // SPLIT_OPEN
+        float d = abs(uv.x - 0.5);
+        float m = 1.0 - smoothstep(p * 0.5 - 0.02, p * 0.5 + 0.02, d);
+        fragColor = mix(texture(uTexFrom, uv), texture(uTexTo, uv), m);
+        return;
+    }
+    if (uTransKind == 14) { // SPLIT_CLOSE
+        float d = abs(uv.x - 0.5);
+        float m = smoothstep((1.0 - p) * 0.5 - 0.02, (1.0 - p) * 0.5 + 0.02, d);
+        fragColor = mix(texture(uTexFrom, uv), texture(uTexTo, uv), m);
+        return;
+    }
+    if (uTransKind == 15 || uTransKind == 19 || uTransKind == 20) { // SLIDE_LEFT / PUSH_LEFT / WHIP_PAN
+        if (uv.x >= 1.0 - eased) {
+            fragColor = texture(uTexTo, vec2(uv.x - (1.0 - eased), uv.y));
+        } else {
+            fragColor = texture(uTexFrom, vec2(uv.x + eased, uv.y));
+        }
+        return;
+    }
+    if (uTransKind == 16) { // SLIDE_RIGHT
+        if (uv.x <= eased) {
+            fragColor = texture(uTexTo, vec2(uv.x + (1.0 - eased), uv.y));
+        } else {
+            fragColor = texture(uTexFrom, vec2(uv.x - eased, uv.y));
+        }
+        return;
+    }
+    if (uTransKind == 17) { // SLIDE_UP
+        if (uv.y <= eased) {
+            fragColor = texture(uTexTo, vec2(uv.x, uv.y + (1.0 - eased)));
+        } else {
+            fragColor = texture(uTexFrom, vec2(uv.x, uv.y - eased));
+        }
+        return;
+    }
+    if (uTransKind == 18) { // SLIDE_DOWN
+        if (uv.y >= 1.0 - eased) {
+            fragColor = texture(uTexTo, vec2(uv.x, uv.y - (1.0 - eased)));
+        } else {
+            fragColor = texture(uTexFrom, vec2(uv.x, uv.y + eased));
+        }
+        return;
+    }
+    if (uTransKind == 21) { // ZOOM_IN
+        vec2 fromUv = clamp((uv - 0.5) / mix(1.0, 1.35, eased) + 0.5, 0.0, 1.0);
+        vec2 toUv = clamp((uv - 0.5) / mix(0.55, 1.0, eased) + 0.5, 0.0, 1.0);
+        fragColor = mix(texture(uTexFrom, fromUv), texture(uTexTo, toUv), sm);
+        return;
+    }
+    if (uTransKind == 22) { // ZOOM_OUT
+        vec2 fromUv = clamp((uv - 0.5) / mix(1.0, 0.72, eased) + 0.5, 0.0, 1.0);
+        vec2 toUv = clamp((uv - 0.5) / mix(1.55, 1.0, eased) + 0.5, 0.0, 1.0);
+        fragColor = mix(texture(uTexFrom, fromUv), texture(uTexTo, toUv), sm);
+        return;
+    }
+    if (uTransKind == 23) { // SPIN
+        vec2 fromUv = clamp(rotateCentered(uv, eased * 1.5708, mix(1.0, 0.75, eased)), 0.0, 1.0);
+        vec2 toUv = clamp(rotateCentered(uv, (1.0 - eased) * -1.5708, mix(0.75, 1.0, eased)), 0.0, 1.0);
+        fragColor = mix(texture(uTexFrom, fromUv), texture(uTexTo, toUv), sm);
+        return;
+    }
+    fragColor = mix(texture(uTexFrom, uv), texture(uTexTo, uv), sm);
+}
+)";
+
 int presetToIndex(const std::string& preset) {
     if (preset == "WARM") return 1;
     if (preset == "COOL") return 2;
@@ -484,6 +735,15 @@ int transitionKindToIndex(const std::string& kind) {
     if (kind == "LIGHT_FLASH") return 12;
     if (kind == "SPLIT_OPEN") return 13;
     if (kind == "SPLIT_CLOSE") return 14;
+    if (kind == "SLIDE_LEFT") return 15;
+    if (kind == "SLIDE_RIGHT") return 16;
+    if (kind == "SLIDE_UP") return 17;
+    if (kind == "SLIDE_DOWN") return 18;
+    if (kind == "PUSH_LEFT") return 19;
+    if (kind == "WHIP_PAN") return 20;
+    if (kind == "ZOOM_IN") return 21;
+    if (kind == "ZOOM_OUT") return 22;
+    if (kind == "SPIN") return 23;
     return 0;
 }
 
@@ -752,7 +1012,9 @@ bool FrameCompositor::compilePrograms(std::string& errorOut) {
     oesProgram_ = linkProgram(kOesVertexShader, kOesFragmentShader, errorOut);
     if (!oesProgram_) return false;
     overlayProgram_ = linkProgram(kOverlayVertexShader, kOverlayFragmentShader, errorOut);
-    return overlayProgram_ != 0;
+    if (!overlayProgram_) return false;
+    transitionProgram_ = linkProgram(kTransitionVertexShader, kTransitionFragmentShader, errorOut);
+    return transitionProgram_ != 0;
 }
 
 GLuint FrameCompositor::createExternalOesTexture() {
@@ -850,13 +1112,17 @@ void FrameCompositor::drawQuadOes(
         if (srcAspect > dstAspect) scaleY = dstAspect / srcAspect;
         else scaleX = srcAspect / dstAspect;
     }
-    scaleX *= extraScale;
-    scaleY *= extraScale;
+    scaleX *= params.scaleX * extraScale;
+    scaleY *= params.scaleY * extraScale;
     if (params.flipH) scaleX = -scaleX;
     if (params.flipV) scaleY = -scaleY;
 
+    const float totalXShift = ((params.posX - 0.5f) * 2.0f) + xShiftNdc;
+    const float totalYShift = ((0.5f - params.posY) * 2.0f) + yShiftNdc;
+    const float totalRotDeg = -static_cast<float>(params.clipRotationDeg) - params.transformRotationDeg + extraRotDeg;
+
     float transform[16];
-    buildTransform2D(xShiftNdc, yShiftNdc, scaleX, scaleY, static_cast<float>(-params.clipRotationDeg) + extraRotDeg, transform);
+    buildTransform2D(totalXShift, totalYShift, scaleX, scaleY, totalRotDeg, transform);
 
     glUseProgram(oesProgram_);
     glUniformMatrix4fv(glGetUniformLocation(oesProgram_, "uStMatrix"), 1, GL_FALSE, stMatrix);
@@ -922,12 +1188,19 @@ void FrameCompositor::drawQuadOes(
     glUniform1i(glGetUniformLocation(oesProgram_, "uTransKind"), transIdx);
     glUniform1f(glGetUniformLocation(oesProgram_, "uTransProgress"), std::clamp(params.transitionProgress, 0.0f, 1.0f));
 
-    const int effIdx = (!params.activeEffect.effectId.empty())
-        ? effectIdToIndex(params.activeEffect.effectId)
-        : 0;
-    glUniform1i(glGetUniformLocation(oesProgram_, "uEffectId"), effIdx);
-    glUniform1f(glGetUniformLocation(oesProgram_, "uEffectIntensity"), static_cast<float>(params.activeEffect.intensity));
-    glUniform1f(glGetUniformLocation(oesProgram_, "uEffectTimeSec"), params.effectTimeSec);
+    int effIds[4] = {0, 0, 0, 0};
+    float effInts[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float effTimes[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    const size_t nEff = std::min<size_t>(4, params.activeEffects.size());
+    for (size_t i = 0; i < nEff; ++i) {
+        effIds[i] = effectIdToIndex(params.activeEffects[i].effectId);
+        effInts[i] = params.activeEffects[i].intensity;
+        effTimes[i] = params.activeEffects[i].timeSec;
+    }
+    glUniform1iv(glGetUniformLocation(oesProgram_, "uEffIds"), 4, effIds);
+    glUniform4fv(glGetUniformLocation(oesProgram_, "uEffInts"), 1, effInts);
+    glUniform4fv(glGetUniformLocation(oesProgram_, "uEffTimes"), 1, effTimes);
+    glUniform1f(glGetUniformLocation(oesProgram_, "uEffectTimeSec"), static_cast<float>(static_cast<double>(params.presentationTimeNs) / 1.0e9));
 
     glUniform1i(glGetUniformLocation(oesProgram_, "uMaskShape"), maskShapeToIndex(params.mask.shape));
     glUniform4f(
@@ -1056,6 +1329,152 @@ Status FrameCompositor::drawFrame(
     return Status::Ok;
 }
 
+bool FrameCompositor::ensureTransitionFbos(std::string& errorOut) {
+    if (fromFbo_ && toFbo_ && fboWidth_ == width_ && fboHeight_ == height_) {
+        return true;
+    }
+    destroyTransitionFbos();
+    auto createTarget = [&](GLuint& fbo, GLuint& tex) -> bool {
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width_, height_, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        const GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return st == GL_FRAMEBUFFER_COMPLETE;
+    };
+    if (!createTarget(fromFbo_, fromTex_) || !createTarget(toFbo_, toTex_)) {
+        destroyTransitionFbos();
+        errorOut = "Failed to initialize transition FBOs";
+        return false;
+    }
+    fboWidth_ = width_;
+    fboHeight_ = height_;
+    return true;
+}
+
+void FrameCompositor::destroyTransitionFbos() {
+    if (fromFbo_) { glDeleteFramebuffers(1, &fromFbo_); fromFbo_ = 0; }
+    if (fromTex_) { glDeleteTextures(1, &fromTex_); fromTex_ = 0; }
+    if (toFbo_) { glDeleteFramebuffers(1, &toFbo_); toFbo_ = 0; }
+    if (toTex_) { glDeleteTextures(1, &toTex_); toTex_ = 0; }
+    fboWidth_ = 0;
+    fboHeight_ = 0;
+}
+
+void FrameCompositor::drawClipToFbo(
+    GLuint fbo,
+    GLuint oesTex,
+    const float stMatrix[16],
+    const FrameDrawParams& params) {
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glViewport(0, 0, width_, height_);
+    const uint32_t bg = params.canvas.bgColorArgb;
+    const float bgR = static_cast<float>((bg >> 16) & 0xFF) / 255.0f;
+    const float bgG = static_cast<float>((bg >> 8) & 0xFF) / 255.0f;
+    const float bgB = static_cast<float>(bg & 0xFF) / 255.0f;
+    glClearColor(bgR, bgG, bgB, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    glEnable(GL_BLEND);
+    applyBlendMode(params.blendMode);
+
+    FrameDrawParams clean = params;
+    clean.transition = TransitionSpec{};
+    clean.transitionProgress = 1.0f;
+    drawQuadOes(oesTex, stMatrix, clean, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f);
+
+    glBlendEquation(GL_FUNC_ADD);
+    glDisable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+Status FrameCompositor::renderClipToFromFbo(
+    GLuint oesTextureId,
+    const float stMatrix[16],
+    const FrameDrawParams& params,
+    std::string& errorOut) {
+    if (eglSurface_ == EGL_NO_SURFACE) {
+        errorOut = "No active EGLSurface";
+        return Status::GlError;
+    }
+    if (!ensureTransitionFbos(errorOut)) {
+        return Status::GlError;
+    }
+    drawClipToFbo(fromFbo_, oesTextureId, stMatrix, params);
+    return Status::Ok;
+}
+
+Status FrameCompositor::renderTransition(
+    GLuint fromOesTex,
+    const float* fromStMatrix,
+    const FrameDrawParams* fromParams,
+    GLuint toOesTex,
+    const float toStMatrix[16],
+    const FrameDrawParams& toParams,
+    const TransitionSpec& transition,
+    float progress,
+    float timeSec,
+    std::string& errorOut) {
+    if (eglSurface_ == EGL_NO_SURFACE) {
+        errorOut = "No active EGLSurface";
+        return Status::GlError;
+    }
+    if (!ensureTransitionFbos(errorOut)) {
+        return Status::GlError;
+    }
+
+    if (fromOesTex != 0 && fromStMatrix != nullptr && fromParams != nullptr) {
+        drawClipToFbo(fromFbo_, fromOesTex, fromStMatrix, *fromParams);
+    }
+    drawClipToFbo(toFbo_, toOesTex, toStMatrix, toParams);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width_, height_);
+    glDisable(GL_BLEND);
+
+    glUseProgram(transitionProgram_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, fromTex_);
+    glUniform1i(glGetUniformLocation(transitionProgram_, "uTexFrom"), 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, toTex_);
+    glUniform1i(glGetUniformLocation(transitionProgram_, "uTexTo"), 1);
+
+    const int transIdx = transition.isEnabled() ? transitionKindToIndex(transition.kind) : 1;
+    glUniform1i(glGetUniformLocation(transitionProgram_, "uTransKind"), transIdx > 0 ? transIdx : 1);
+    glUniform1f(glGetUniformLocation(transitionProgram_, "uProgress"), std::clamp(progress, 0.0f, 1.0f));
+    glUniform1f(glGetUniformLocation(transitionProgram_, "uTimeSec"), timeSec);
+    glUniform2f(glGetUniformLocation(transitionProgram_, "uTexelStep"),
+                1.0f / std::max(1.0f, static_cast<float>(width_)),
+                1.0f / std::max(1.0f, static_cast<float>(height_)));
+
+    glBindVertexArray(vao_);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray(0);
+
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    for (const auto& ov : toParams.activeOverlays) {
+        if (ov.bitmapPath.empty()) continue;
+        const GLuint tex = getOrLoadOverlayTexture(ov.bitmapPath, ov.width, ov.height);
+        if (tex) {
+            applyBlendMode(ov.blendMode);
+            drawOverlayQuad(tex, ov, width_, height_);
+        }
+    }
+    glBlendEquation(GL_FUNC_ADD);
+    glDisable(GL_BLEND);
+    return Status::Ok;
+}
+
 void FrameCompositor::setPresentationTimeNs(int64_t ptsNs) {
     if (eglDisplay_ == EGL_NO_DISPLAY || eglSurface_ == EGL_NO_SURFACE) return;
     static auto fn = reinterpret_cast<EglPresentationTimeFunc>(
@@ -1086,12 +1505,14 @@ void FrameCompositor::clearOverlayCache() {
 void FrameCompositor::release() {
     if (eglDisplay_ != EGL_NO_DISPLAY && eglContext_ != EGL_NO_CONTEXT) {
         clearOverlayCache();
+        destroyTransitionFbos();
         for (GLuint tex : createdOesTextures_) {
             glDeleteTextures(1, &tex);
         }
         createdOesTextures_.clear();
         if (oesProgram_) { glDeleteProgram(oesProgram_); oesProgram_ = 0; }
         if (overlayProgram_) { glDeleteProgram(overlayProgram_); overlayProgram_ = 0; }
+        if (transitionProgram_) { glDeleteProgram(transitionProgram_); transitionProgram_ = 0; }
         if (vao_) { glDeleteVertexArrays(1, &vao_); vao_ = 0; }
         if (vbo_) { glDeleteBuffers(1, &vbo_); vbo_ = 0; }
         eglMakeCurrent(eglDisplay_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

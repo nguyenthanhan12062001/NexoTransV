@@ -161,6 +161,12 @@ data class AudioOverlayTrack(
 )
 
 @Serializable
+enum class MediaSourceKind {
+    VIDEO,
+    IMAGE,
+}
+
+@Serializable
 data class MediaSource(
     val id: String,
     val uriString: String,
@@ -169,7 +175,12 @@ data class MediaSource(
     val width: Int = 0,
     val height: Int = 0,
     val hasAudio: Boolean = true,
-)
+    val kind: MediaSourceKind = MediaSourceKind.VIDEO,
+    val mimeType: String = "video/mp4",
+) {
+    val isImage: Boolean
+        get() = kind == MediaSourceKind.IMAGE || mimeType.startsWith("image/", ignoreCase = true)
+}
 
 @Serializable
 data class VideoClip(
@@ -260,6 +271,8 @@ data class VideoClip(
         const val MIN_SPEED = 0.1f
         const val MAX_SPEED = 10.0f
         const val MIN_CLIP_DURATION_MS = 100L
+        const val DEFAULT_IMAGE_DURATION_MS = 3_000L
+        const val MAX_IMAGE_CLIP_DURATION_MS = 300_000L
         const val MAX_TIMELINE_DURATION_MS = Long.MAX_VALUE
     }
 }

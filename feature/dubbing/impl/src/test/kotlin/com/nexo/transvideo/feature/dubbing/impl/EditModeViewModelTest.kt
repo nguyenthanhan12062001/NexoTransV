@@ -149,8 +149,6 @@ internal class EditFakeDubbingRepository(initialProjects: List<DubbingProject>) 
             durationMs = totalMs,
             stage = if (nextSegments.isNotEmpty()) ProjectStage.REVIEW_READY else ProjectStage.CREATED,
             outputVideoPath = null,
-            vocalsStemPath = null,
-            accompanimentStemPath = null,
             editRevision = current.editRevision + 1,
             updatedAtEpochMs = System.currentTimeMillis(),
         )
@@ -226,7 +224,7 @@ class EditModeViewModelTest {
         backgroundScope.launch { vm.uiState.collect {} }
 
     @Test
-    fun `split invalidates stems bumps editRevision and supports undo redo`() = runTest(testDispatcher) {
+    fun `split preserves stems invalidates output bumps editRevision and supports undo redo`() = runTest(testDispatcher) {
         val repo = EditFakeDubbingRepository(listOf(sampleProject()))
         val vm = DubbingStudioViewModel("p_edit", repo, FakeModelCatalogRepository(ready = true))
         collectUi(vm)
@@ -243,8 +241,8 @@ class EditModeViewModelTest {
         val afterSplit = repo.projects.value.first()
         assertEquals(2, afterSplit.videoClips.size)
         assertEquals(1, afterSplit.editRevision)
-        assertNull(afterSplit.vocalsStemPath)
-        assertNull(afterSplit.accompanimentStemPath)
+        assertEquals("/tmp/stems/vocals.wav", afterSplit.vocalsStemPath)
+        assertEquals("/tmp/stems/accompaniment.wav", afterSplit.accompanimentStemPath)
         assertNull(afterSplit.outputVideoPath)
         assertEquals(ProjectStage.REVIEW_READY, afterSplit.stage)
         assertTrue(vm.uiState.value.canUndo)

@@ -58,7 +58,13 @@ internal object Media3MusicTrackMixer {
                     targetSampleRate = TARGET_SAMPLE_RATE,
                     maxDurationMs = requestedDurMs,
                 )
-            }.getOrNull() ?: continue
+            }.getOrElse { err ->
+                throw VideoEditException(
+                    EditStatus.IO_ERROR,
+                    "Lỗi giải mã nhạc nền ${track.id}: ${err.message ?: "không rõ"}",
+                    err,
+                )
+            }
             val trimFrames = ((trimOffsetMs * TARGET_SAMPLE_RATE) / 1_000L).toInt().coerceAtLeast(0)
             val decoded = if (trimFrames > 0 && trimFrames * CHANNELS < decodedFull.size) {
                 decodedFull.copyOfRange(trimFrames * CHANNELS, decodedFull.size)

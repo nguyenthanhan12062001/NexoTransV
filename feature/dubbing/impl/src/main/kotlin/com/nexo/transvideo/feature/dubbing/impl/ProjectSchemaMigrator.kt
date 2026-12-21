@@ -75,8 +75,23 @@ internal object ProjectSchemaMigrator {
                 }
             }
         }
+        val normalizedSources = project.mediaSources.map { src ->
+            val looksLikeImage = src.kind == com.nexo.transvideo.core.model.MediaSourceKind.IMAGE ||
+                src.mimeType.startsWith("image/", ignoreCase = true)
+            if (looksLikeImage) {
+                src.copy(
+                    kind = com.nexo.transvideo.core.model.MediaSourceKind.IMAGE,
+                    mimeType = src.mimeType.takeIf { it.startsWith("image/", ignoreCase = true) } ?: "image/jpeg",
+                    hasAudio = false,
+                    durationMs = maxOf(src.durationMs, VideoClip.DEFAULT_IMAGE_DURATION_MS),
+                )
+            } else {
+                src
+            }
+        }
         val needsBump = project.editSchemaVersion < LATEST_SCHEMA_VERSION
         if (!needsBump &&
+            normalizedSources == project.mediaSources &&
             normalizedClips == project.videoClips &&
             normalizedOverlays == project.overlays &&
             normalizedMusic == project.musicTracks &&
@@ -88,6 +103,7 @@ internal object ProjectSchemaMigrator {
         }
         return project.copy(
             durationMs = safeDuration,
+            mediaSources = normalizedSources,
             videoClips = normalizedClips,
             overlays = normalizedOverlays,
             musicTracks = normalizedMusic,

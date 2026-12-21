@@ -3,6 +3,7 @@ package com.nexo.transvideo.feature.dubbing.impl.repository
 import com.nexo.transvideo.core.common.AnchorTimeAligner
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.media.MediaProcessor
+import com.nexo.transvideo.core.media.edit.VideoEditGateway
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.PipelineProgress
 import com.nexo.transvideo.core.model.ProjectStage
@@ -26,7 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
-internal enum class PipelineJobPhase { PHASE1, PHASE2 }
+internal enum class PipelineJobPhase { PHASE1, PHASE2, VIDEO_EXPORT }
 
 private data class ActivePipelineJob(
     val phase: PipelineJobPhase,
@@ -42,6 +43,7 @@ internal class DubbingStateCoordinator(
     private val dispatchers: DispatcherProvider,
     private val pipelineNotifier: PipelineLifecycleNotifier,
     private val backgroundScope: CoroutineScope,
+    private val videoEditGateway: VideoEditGateway? = null,
 ) {
     private val _projects = MutableStateFlow<List<DubbingProject>>(emptyList())
     val projects = _projects.asStateFlow()
@@ -134,8 +136,9 @@ internal class DubbingStateCoordinator(
                     existing.deferred
                 } else {
                     val busyMsg = when (existing.phase) {
-                        PipelineJobPhase.PHASE1 -> "Dự án đang chạy phân tích & dịch. Vui lòng chờ hoàn tất hoặc hủy trước khi lồng tiếng."
+                        PipelineJobPhase.PHASE1 -> "Dự án đang chạy phân tích & dịch. Vui lòng chờ hoàn tất hoặc hủy trước khi tiếp tục."
                         PipelineJobPhase.PHASE2 -> "Dự án đang lồng tiếng & xuất video. Vui lòng chờ hoàn tất hoặc hủy trước."
+                        PipelineJobPhase.VIDEO_EXPORT -> "Dự án đang xuất video đã chỉnh sửa. Vui lòng chờ hoàn tất hoặc hủy trước."
                     }
                     return Result.failure(IllegalStateException(busyMsg))
                 }
@@ -166,6 +169,42 @@ internal class DubbingStateCoordinator(
 
     fun clearProgress(projectId: String) {
         progressFlow(projectId).value = null
+    }
+
+    fun notifyStarted(projectId: String, title: String, stageLabel: String) {
+        if (!isDeleted(projectId)) {
+            pipelineNotifier.onPipelineStarted(projectId, title, stageLabel)
+        }
+    }
+
+    fun notifySucceeded(projectId: String, title: String, summary: String) {
+        if (!isDeleted(projectId)) {
+            pipelineNotifier.onPipelineSucceeded(projectId, title, summary)
+        }
+    }
+
+    fun notifyFailed(projectId: String, title: String, errorMessage: String) {
+        if (!isDeleted(projectId)) {
+            pipelineNotifier.onPipelineFailed(projectId, title, errorMessage)
+        }
+    }
+
+    fun markVideoExportCancelled(projectId: String, current: DubbingProject): Result<DubbingProject> {
+        clearProgress(projectId)
+        if (isDeleted(projectId)) {
+            return Result.failure(IllegalStateException("Dự án đã bị xoá."))
+        }
+        val latest = findProject(projectId) ?: current
+        val nextStage = when {
+            latest.segments.isNotEmpty() -> ProjectStage.REVIEW_READY
+            !latest.outputVideoPath.isNullOrBlank() -> ProjectStage.COMPLETED
+            latest.stage != ProjectStage.CANCELLED && latest.stage != ProjectStage.FAILED -> latest.stage
+            else -> ProjectStage.CREATED
+        }
+        val updated = latest.copy(stage = nextStage, updatedAtEpochMs = System.currentTimeMillis())
+        upsertProject(updated)
+        pipelineNotifier.onPipelineCancelled(projectId, updated.title)
+        return Result.failure(IllegalStateException("Đã hủy xuất video."))
     }
 
     fun markCancelled(projectId: String, current: DubbingProject): Result<DubbingProject> {
@@ -241,6 +280,7 @@ internal class DubbingStateCoordinator(
         vadAsrEngine.cancel()
         translationEngine.cancel()
         ttsEngine.cancel()
+        videoEditGateway?.cancel()
     }
 
     private fun projectWriteMutex(projectId: String): Mutex =

@@ -496,92 +496,61 @@ internal class Phase2DubRemuxRunner(
                 ttsEngine.release()
                 if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
 
-                val mixedWav = File(workDir, "dubbed_mix.wav")
-                val mixSigFile = File(workDir, "dubbed_mix.sig")
-                val accompanimentFile = current.accompanimentStemPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 44L }
-                val vocalsFile = current.vocalsStemPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 44L }
-                val effectiveMixMode = when {
-                    accompanimentFile == null -> VocalMixMode.AUTO_DUCK
-                    current.audioConfig.vocalMixMode == VocalMixMode.THREE_STEM_MIX -> VocalMixMode.THREE_STEM_MIX
-                    current.audioConfig.vocalMixMode == VocalMixMode.KEEP_ACCOMPANIMENT ||
-                        current.audioConfig.enableVocalSeparation -> VocalMixMode.KEEP_ACCOMPANIMENT
-                    else -> VocalMixMode.AUTO_DUCK
-                }
-                val isStemMix = effectiveMixMode != VocalMixMode.AUTO_DUCK && accompanimentFile != null
-                val mixBaseWav = if (isStemMix) accompanimentFile else origMixWav
-                val mixOrigVol = when (effectiveMixMode) {
-                    VocalMixMode.THREE_STEM_MIX -> current.audioConfig.originalVolume
-                    VocalMixMode.KEEP_ACCOMPANIMENT -> maxOf(current.audioConfig.originalVolume, 0.85f)
-                    VocalMixMode.AUTO_DUCK -> current.audioConfig.originalVolume
-                }
-                val mixVocalsPath = if (effectiveMixMode == VocalMixMode.THREE_STEM_MIX) vocalsFile?.absolutePath else null
-                val mixVocalsVol = if (effectiveMixMode == VocalMixMode.THREE_STEM_MIX) current.audioConfig.originalVocalsVolume else 0f
-                val mixSignature = buildString {
-                    append(mixBaseWav.absolutePath).append(':').append(mixBaseWav.length()).append('|')
-                    append(effectiveMixMode.name).append('|')
-                    append(mixOrigVol).append('|').append(current.audioConfig.autoDucking && !isStemMix).append('|')
-                    append(mixVocalsPath.orEmpty()).append(':').append(mixVocalsVol).append('|')
-                    placements.forEach { p ->
-                        val f = File(p.wavPath)
-                        append(p.wavPath).append(':').append(f.length()).append('@')
-                            .append(p.startMs).append('/').append(p.maxDurationMs).append('#').append(p.dubVolume).append(';')
-                    }
-                }.hashCode().toString()
-                val canReuseMixedWav = mixedWav.exists() && mixedWav.length() > 44L &&
-                    mixSigFile.exists() && runCatching { mixSigFile.readText().trim() == mixSignature }.getOrDefault(false)
-
-                if (canReuseMixedWav) {
-                    pushPhase2Log(ProgressLogItem("Trộn âm thanh", "Dùng lại bản mix đã lưu (${placements.size} câu)", "Cache"))
-                } else {
+                state.updateProgress(
+                    projectId,
+                    PipelineProgress(
+                        phase = PipelinePhase.AUDIO_MIX_REMUX,
+                        completedItems = 0,
+                        totalItems = 2,
+                        fraction = 0.25f,
+                        backendLabel = "AudioMixer",
+                        message = if (TimelineDubMixHelper.hasTimelineAudioEdits(current)) {
+                            "Đang dựng âm thanh timeline & trộn giọng lồng..."
+                        } else {
+                            "Đang trộn âm thanh & auto-ducking..."
+                        },
+                        currentSourceSnippet = "Ghép ${placements.size} đoạn lồng tiếng",
+                        currentTargetSnippet = "Cân bằng âm lượng & mượt đoạn nối...",
+                        recentLogs = phase2Logs.toList(),
+                        startedAtEpochMs = phase2StartedAtMs,
+                    ),
+                )
+                val mixOutcome = TimelineDubMixHelper.mixTimelineWithDub(
+                    project = current,
+                    workDir = workDir,
+                    origMixWav = origMixWav,
+                    placements = placements,
+                    mediaProcessor = mediaProcessor,
+                    videoEditGateway = videoEditGateway,
+                ) { mixFrac, stageLabel ->
                     state.updateProgress(
                         projectId,
                         PipelineProgress(
                             phase = PipelinePhase.AUDIO_MIX_REMUX,
                             completedItems = 0,
                             totalItems = 2,
-                            fraction = 0.25f,
+                            fraction = mixFrac * 0.5f,
                             backendLabel = "AudioMixer",
-                            message = when (effectiveMixMode) {
-                                VocalMixMode.THREE_STEM_MIX -> "Đang trộn 3 kênh (Giọng Việt · Giọng gốc · Nhạc nền)..."
-                                VocalMixMode.KEEP_ACCOMPANIMENT -> "Đang trộn giọng lồng lên nhạc nền đã tách..."
-                                VocalMixMode.AUTO_DUCK -> "Đang trộn âm thanh & auto-ducking..."
-                            },
-                            currentSourceSnippet = "Ghép ${placements.size} đoạn lồng tiếng",
-                            currentTargetSnippet = "Cân bằng âm lượng & mượt đoạn nối...",
+                            message = "Đang trộn âm thanh...",
+                            currentSourceSnippet = "Mix ${placements.size} câu lồng tiếng",
+                            currentTargetSnippet = stageLabel,
                             recentLogs = phase2Logs.toList(),
                             startedAtEpochMs = phase2StartedAtMs,
                         ),
                     )
-                    mediaProcessor.mixDubbedTrack(
-                        originalWavPath = mixBaseWav.absolutePath,
-                        placements = placements,
-                        originalVolume = mixOrigVol,
-                        autoDucking = current.audioConfig.autoDucking && !isStemMix,
-                        outputWavPath = mixedWav.absolutePath,
-                        isAccompanimentStem = isStemMix,
-                        vocalsStemWavPath = mixVocalsPath,
-                        vocalsStemVolume = mixVocalsVol,
-                    ) { mixFrac ->
-                        state.updateProgress(
-                            projectId,
-                            PipelineProgress(
-                                phase = PipelinePhase.AUDIO_MIX_REMUX,
-                                completedItems = 0,
-                                totalItems = 2,
-                                fraction = mixFrac * 0.5f,
-                                backendLabel = "AudioMixer",
-                                message = "Đang trộn âm thanh...",
-                                currentSourceSnippet = "Mix ${placements.size} câu lồng tiếng",
-                                currentTargetSnippet = "Đang xử lý âm thanh (${(mixFrac * 100f).toInt()}%)...",
-                                recentLogs = phase2Logs.toList(),
-                                startedAtEpochMs = phase2StartedAtMs,
-                            ),
-                        )
-                    }.getOrElse { err ->
-                        return@withContext state.failOrCancel(projectId, current, err)
+                }.getOrElse { err ->
+                    return@withContext state.failOrCancel(projectId, current, err)
+                }
+                val mixedWav = mixOutcome.mixedWavFile
+                if (mixOutcome.reusedCache) {
+                    pushPhase2Log(ProgressLogItem("Trộn âm thanh", "Dùng lại bản mix đã lưu (${placements.size} câu)", "Cache"))
+                } else {
+                    val note = if (mixOutcome.usedTimelineBaseAudio) {
+                        "Đã dựng nền timeline + mix ${placements.size} câu lồng tiếng"
+                    } else {
+                        "Hoàn tất mix ${placements.size} câu lồng tiếng"
                     }
-                    runCatching { mixSigFile.writeText(mixSignature) }
-                    pushPhase2Log(ProgressLogItem("Trộn âm thanh", "Hoàn tất mix ${placements.size} câu lồng tiếng", "OK"))
+                    pushPhase2Log(ProgressLogItem("Trộn âm thanh", note, "OK"))
                 }
                 if (state.isCancelled(projectId)) return@withContext state.markCancelled(projectId, current)
                 val outputMp4 = File(workDir, "NexoTransV_${current.id}.mp4")

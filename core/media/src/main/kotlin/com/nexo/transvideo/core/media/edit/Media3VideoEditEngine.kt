@@ -39,7 +39,9 @@ import java.io.BufferedOutputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Fallback video edit engine backed by Media3 Transformer & `media3-effect`.
@@ -82,20 +84,29 @@ class Media3VideoEditEngine(
         val sourceMap = plan.sources.associateBy { it.id }
 
         return@withContext runCatching {
-            val mixed = ArrayList<Float>(targetRate * 10)
             val clipCount = plan.clips.size.coerceAtLeast(1)
+            val offsetsUs = LongArray(plan.clips.size)
+            var tlCursorUs = 0L
+            for (i in plan.clips.indices) {
+                if (i > 0) {
+                    val overlap = transitionOverlapUs(plan.clips, i)
+                    tlCursorUs = (tlCursorUs - overlap).coerceAtLeast(offsetsUs[i - 1])
+                }
+                offsetsUs[i] = tlCursorUs
+                tlCursorUs += clipExpectedDurUs(plan.clips[i])
+            }
+            val totalTimelineUs = (offsetsUs.last() + clipExpectedDurUs(plan.clips.last())).coerceAtLeast(1_000L)
+            val totalFrames = ((totalTimelineUs * targetRate) / 1_000_000L)
+                .coerceIn(1L, targetRate * 3_600L)
+                .toInt()
+            val mixed = FloatArray(totalFrames * channels)
 
             for ((idx, clip) in plan.clips.withIndex()) {
                 if (cancelled.get()) {
                     throw VideoEditException(EditStatus.CANCELLED, "Đã hủy xuất âm thanh.")
                 }
                 val isFreezeHold = clip.freezeAtSrcUs != null && clip.freezeHoldUs > 0L
-                val expectedClipUs = if (isFreezeHold) {
-                    clip.freezeHoldUs.coerceAtLeast(100_000L)
-                } else {
-                    val srcDur = (clip.srcEndUs - clip.srcStartUs).coerceAtLeast(1_000L)
-                    (srcDur / Media3EffectFactory.resolveEffectiveSpeed(clip).toDouble()).toLong().coerceAtLeast(1_000L)
-                }
+                val expectedClipUs = clipExpectedDurUs(clip)
                 val targetFrames = ((expectedClipUs * targetRate) / 1_000_000L)
                     .coerceIn(1L, targetRate * 1_800L)
                     .toInt()
@@ -103,7 +114,8 @@ class Media3VideoEditEngine(
 
                 if (!isFreezeHold && !clip.muted && (clip.volume > 0.001f || clip.volumeKeyframes.isNotEmpty())) {
                     val src = sourceMap[clip.sourceId]
-                    if (src != null && src.uriString.isNotBlank()) {
+                        ?: throw VideoEditException(EditStatus.INVALID_PLAN, "Thiếu nguồn media cho clip ${clip.id}: ${clip.sourceId}")
+                    if (!src.mimeType.startsWith("image/", ignoreCase = true) && src.uriString.isNotBlank()) {
                         val decoded = runCatching {
                             MediaPcmDecoder.decodeRangeToStereoPcm(
                                 context = context,
@@ -111,8 +123,15 @@ class Media3VideoEditEngine(
                                 startMs = (clip.srcStartUs / 1_000L).coerceAtLeast(0L),
                                 endMs = (clip.srcEndUs / 1_000L).coerceAtLeast(clip.srcStartUs / 1_000L + 100L),
                                 targetSampleRate = targetRate,
+                                allowSilentNoAudioTrack = true,
                             )
-                        }.getOrNull() ?: FloatArray(0)
+                        }.getOrElse { err ->
+                            throw VideoEditException(
+                                EditStatus.IO_ERROR,
+                                "Lỗi giải mã âm thanh clip ${clip.id}: ${err.message ?: "không rõ"}",
+                                err,
+                            )
+                        }
 
                         val srcFrames = decoded.size / channels
                         if (srcFrames > 0) {
@@ -156,11 +175,30 @@ class Media3VideoEditEngine(
                         }
                     }
                 }
-                for (sample in clipBuf) mixed.add(sample)
+                val startFrame = ((offsetsUs[idx] * targetRate) / 1_000_000L).toInt().coerceIn(0, totalFrames)
+                val overlapInUs = transitionOverlapUs(plan.clips, idx)
+                val overlapOutUs = if (idx + 1 < plan.clips.size) transitionOverlapUs(plan.clips, idx + 1) else 0L
+                val overlapInFrames = ((overlapInUs * targetRate) / 1_000_000L).toInt().coerceIn(0, targetFrames)
+                val overlapOutFrames = ((overlapOutUs * targetRate) / 1_000_000L).toInt().coerceIn(0, targetFrames)
+                val writable = minOf(targetFrames, totalFrames - startFrame)
+                for (f in 0 until writable) {
+                    var xfadeGain = 1f
+                    if (overlapInFrames > 0 && f < overlapInFrames) {
+                        val p = (f + 0.5) / overlapInFrames.toDouble()
+                        xfadeGain *= sin(p * (PI * 0.5)).toFloat()
+                    }
+                    if (overlapOutFrames > 0 && f >= targetFrames - overlapOutFrames) {
+                        val rem = (targetFrames - 1) - f
+                        val p = (rem + 0.5) / overlapOutFrames.toDouble()
+                        xfadeGain *= sin(p * (PI * 0.5)).toFloat()
+                    }
+                    val dst = (startFrame + f) * channels
+                    mixed[dst] = (mixed[dst] + clipBuf[f * 2] * xfadeGain).coerceIn(-1f, 1f)
+                    mixed[dst + 1] = (mixed[dst + 1] + clipBuf[f * 2 + 1] * xfadeGain).coerceIn(-1f, 1f)
+                }
                 onProgress(((idx + 1).toFloat() / clipCount.toFloat()) * 0.75f, "audio_clips")
             }
 
-            val totalFrames = mixed.size / channels
             if (plan.musicTracks.isNotEmpty() && totalFrames > 0) {
                 val totalUs = (totalFrames.toLong() * 1_000_000L) / targetRate
                 val tmpMusic = File(outFile.parentFile ?: context.cacheDir, "m3_aud_mix_${System.nanoTime()}.wav")
@@ -266,6 +304,23 @@ class Media3VideoEditEngine(
                     skipVisualsForUnifiedShader = useDynamicShader,
                 )
 
+                if (src.mimeType.startsWith("image/", ignoreCase = true)) {
+                    val imgDurUs = clipExpectedDurUs(clip).coerceAtLeast(100_000L)
+                    val mediaItem = MediaItem.Builder()
+                        .setUri(Uri.parse(src.uriString))
+                        .setMimeType(src.mimeType)
+                        .setImageDurationMs((imgDurUs / 1_000L).coerceAtLeast(100L))
+                        .build()
+                    val builder = EditedMediaItem.Builder(mediaItem)
+                        .setDurationUs(imgDurUs)
+                        .setFrameRate(plan.video.fps.coerceIn(12, 60))
+                        .setRemoveAudio(true)
+                    if (clipVideoEffects.isNotEmpty()) {
+                        builder.setEffects(Effects(emptyList(), clipVideoEffects))
+                    }
+                    return@map builder.build()
+                }
+
                 if (isFreezeHold) {
                     val freezePng = File(outFile.parentFile ?: context.cacheDir, "m3_freeze_${clip.id}_${System.nanoTime()}.png")
                     val extracted = withContext(dispatchers.io) {
@@ -343,28 +398,33 @@ class Media3VideoEditEngine(
         val expectedVideoUs = if (plan.expectedDurationUs > 0L) {
             plan.expectedDurationUs
         } else {
-            plan.clips.sumOf { clip ->
-                if (clip.freezeAtSrcUs != null && clip.freezeHoldUs > 0L) {
-                    clip.freezeHoldUs.coerceAtLeast(100_000L)
-                } else {
-                    val srcDur = (clip.srcEndUs - clip.srcStartUs).coerceAtLeast(1_000L)
-                    (srcDur / Media3EffectFactory.resolveEffectiveSpeed(clip).toDouble()).toLong().coerceAtLeast(1_000L)
+            var cursor = 0L
+            for (i in plan.clips.indices) {
+                if (i > 0) {
+                    cursor = (cursor - transitionOverlapUs(plan.clips, i)).coerceAtLeast(0L)
                 }
+                cursor += clipExpectedDurUs(plan.clips[i])
             }
+            cursor
         }
         val expectedVideoMs = (expectedVideoUs / 1_000L).coerceAtLeast(0L)
 
         onProgress(0.03f, "Đang chuẩn bị hiệu ứng & nhạc nền (Media3)...")
 
         if (plan.musicTracks.isNotEmpty()) {
-            val mixedMusic = withContext(dispatchers.io) {
-                val tmpMusic = File(outFile.parentFile ?: context.cacheDir, "media3_music_${System.nanoTime()}.wav")
-                Media3MusicTrackMixer.renderMusicTracksToWav(
-                    context = context,
-                    tracks = plan.musicTracks,
-                    totalDurationUs = expectedVideoUs,
-                    outWavFile = tmpMusic,
-                )
+            val mixedMusic = try {
+                withContext(dispatchers.io) {
+                    val tmpMusic = File(outFile.parentFile ?: context.cacheDir, "media3_music_${System.nanoTime()}.wav")
+                    Media3MusicTrackMixer.renderMusicTracksToWav(
+                        context = context,
+                        tracks = plan.musicTracks,
+                        totalDurationUs = expectedVideoUs,
+                        outWavFile = tmpMusic,
+                    )
+                }
+            } catch (t: Throwable) {
+                cleanupTempResources()
+                return@withContext Result.failure(t)
             }
             tempMusicWavFile = mixedMusic
         }
@@ -531,6 +591,25 @@ class Media3VideoEditEngine(
                 backendLabel = "media3_fallback",
             )
         }
+    }
+
+    private fun clipExpectedDurUs(clip: EditPlanClip): Long =
+        if (clip.freezeAtSrcUs != null && clip.freezeHoldUs > 0L) {
+            clip.freezeHoldUs.coerceAtLeast(100_000L)
+        } else {
+            val srcDur = (clip.srcEndUs - clip.srcStartUs).coerceAtLeast(1_000L)
+            (srcDur / Media3EffectFactory.resolveEffectiveSpeed(clip).toDouble()).toLong().coerceAtLeast(1_000L)
+        }
+
+    private fun transitionOverlapUs(clips: List<EditPlanClip>, index: Int): Long {
+        if (index <= 0 || index >= clips.size) return 0L
+        val tr = clips[index].transitionIn ?: return 0L
+        if (tr.kind.equals("NONE", ignoreCase = true) || tr.durationUs < 100_000L) return 0L
+        val prevDur = clipExpectedDurUs(clips[index - 1])
+        val curDur = clipExpectedDurUs(clips[index])
+        val maxAllow = minOf(prevDur / 2L, curDur / 2L, 2_000_000L)
+        if (maxAllow < 100_000L) return 0L
+        return tr.durationUs.coerceIn(100_000L, maxAllow)
     }
 
     private companion object {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 
@@ -154,6 +155,118 @@ bool readWav16(const std::string& path, WavData& outWav) {
         outWav.samples[i] = static_cast<float>(pcm[i]) * kInv32768;
     }
     return true;
+}
+
+WavStreamWriter::~WavStreamWriter() {
+    if (opened_ && !finalized_) {
+        abort();
+    }
+}
+
+bool WavStreamWriter::open(const std::string& path, int32_t sampleRate, int32_t channels) {
+    abort();
+    if (path.empty() || sampleRate <= 0 || (channels != 1 && channels != 2)) {
+        return false;
+    }
+    os_.open(path, std::ios::binary | std::ios::trunc);
+    if (!os_.is_open()) {
+        return false;
+    }
+    path_ = path;
+    sampleRate_ = sampleRate;
+    channels_ = channels;
+    dataBytes_ = 0;
+    finalized_ = false;
+
+    const uint16_t ch = static_cast<uint16_t>(channels);
+    const uint32_t sr = static_cast<uint32_t>(sampleRate);
+    const uint16_t bitsPerSample = 16;
+    const uint16_t blockAlign = static_cast<uint16_t>(ch * (bitsPerSample / 8));
+    const uint32_t byteRate = sr * blockAlign;
+
+    os_.write("RIFF", 4);
+    writeLeU32(os_, 36u);
+    os_.write("WAVE", 4);
+    os_.write("fmt ", 4);
+    writeLeU32(os_, 16u);
+    writeLeU16(os_, 1u);
+    writeLeU16(os_, ch);
+    writeLeU32(os_, sr);
+    writeLeU32(os_, byteRate);
+    writeLeU16(os_, blockAlign);
+    writeLeU16(os_, bitsPerSample);
+    os_.write("data", 4);
+    writeLeU32(os_, 0u);
+    if (!os_.good()) {
+        os_.close();
+        std::remove(path_.c_str());
+        path_.clear();
+        return false;
+    }
+    opened_ = true;
+    return true;
+}
+
+bool WavStreamWriter::writeFloats(const float* samples, size_t sampleCount) {
+    if (!opened_ || finalized_) return false;
+    if (sampleCount == 0) return true;
+    if (!samples) return false;
+    const uint64_t addedBytes = static_cast<uint64_t>(sampleCount) * sizeof(int16_t);
+    if (dataBytes_ + addedBytes > 0xFFFFFF00ULL) {
+        return false;
+    }
+    constexpr size_t kBatch = 8192;
+    int16_t pcm[kBatch];
+    size_t offset = 0;
+    while (offset < sampleCount) {
+        const size_t n = std::min(kBatch, sampleCount - offset);
+        for (size_t i = 0; i < n; ++i) {
+            const float clamped = std::clamp(samples[offset + i], -1.0f, 1.0f);
+            pcm[i] = static_cast<int16_t>(std::lrintf(clamped * 32767.0f));
+        }
+        os_.write(reinterpret_cast<const char*>(pcm), static_cast<std::streamsize>(n * sizeof(int16_t)));
+        if (!os_.good()) return false;
+        offset += n;
+    }
+    dataBytes_ += addedBytes;
+    return true;
+}
+
+bool WavStreamWriter::finalize() {
+    if (!opened_) return false;
+    if (finalized_) return true;
+    if (dataBytes_ > 0xFFFFFF00ULL || !os_.good()) {
+        abort();
+        return false;
+    }
+    const uint32_t dataSize = static_cast<uint32_t>(dataBytes_);
+    os_.flush();
+    os_.seekp(4, std::ios::beg);
+    writeLeU32(os_, 36u + dataSize);
+    os_.seekp(40, std::ios::beg);
+    writeLeU32(os_, dataSize);
+    os_.flush();
+    const bool ok = os_.good();
+    os_.close();
+    finalized_ = ok;
+    opened_ = false;
+    if (!ok && !path_.empty()) {
+        std::remove(path_.c_str());
+    }
+    return ok;
+}
+
+void WavStreamWriter::abort() {
+    if (os_.is_open()) {
+        os_.close();
+    }
+    if (opened_ && !finalized_ && !path_.empty()) {
+        std::remove(path_.c_str());
+    }
+    path_.clear();
+    dataBytes_ = 0;
+    opened_ = false;
+    finalized_ = false;
 }
 
 }  // namespace nexo::edit

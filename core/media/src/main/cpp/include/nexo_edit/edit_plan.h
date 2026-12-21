@@ -122,6 +122,40 @@ struct ColorAdjustmentsNative {
     std::string lutPath;
     int32_t lutSize = 0;
     double lutIntensity = 1.0;
+
+    bool isIdentity() const {
+        auto isNear = [](double a, double b) { return a > b - 0.005 && a < b + 0.005; };
+        if (!isNear(exposure, 0.0) || !isNear(brightness, 0.0) || !isNear(contrast, 0.0) ||
+            !isNear(saturation, 0.0) || !isNear(vibrance, 0.0) || !isNear(highlights, 0.0) ||
+            !isNear(shadows, 0.0) || !isNear(whites, 0.0) || !isNear(blacks, 0.0) ||
+            !isNear(temperature, 0.0) || !isNear(tint, 0.0) || !isNear(vignette, 0.0) ||
+            !isNear(fade, 0.0) || !isNear(sharpen, 0.0) || !isNear(grain, 0.0)) {
+            return false;
+        }
+        if (!lutPath.empty() && lutSize > 0 && lutIntensity > 0.005) return false;
+        for (const auto& b : hslBands) {
+            if (!isNear(b.hueShift, 0.0) || !isNear(b.saturation, 0.0) || !isNear(b.lightness, 0.0)) {
+                return false;
+            }
+        }
+        auto wheelZero = [&](const ColorWheelNative& w) {
+            return isNear(w.r, 0.0) && isNear(w.g, 0.0) && isNear(w.b, 0.0) && isNear(w.luminance, 0.0);
+        };
+        if (!wheelZero(wheels.shadows) || !wheelZero(wheels.midtones) || !wheelZero(wheels.highlights)) {
+            return false;
+        }
+        auto curveIdentity = [&](const std::vector<double>& pts) {
+            for (size_t i = 0; i + 1 < pts.size(); i += 2) {
+                if (!isNear(pts[i], pts[i + 1])) return false;
+            }
+            return true;
+        };
+        if (!curveIdentity(curves.lumaPoints) || !curveIdentity(curves.redPoints) ||
+            !curveIdentity(curves.greenPoints) || !curveIdentity(curves.bluePoints)) {
+            return false;
+        }
+        return true;
+    }
 };
 
 struct SpeedCurveNative {
@@ -132,13 +166,22 @@ struct SpeedCurveNative {
     bool isActive() const { return bakedSpeeds.size() >= 2; }
 };
 
+struct KeyframeNative {
+    int64_t tUs = 0;
+    double value = 1.0;
+    std::string easing = "LINEAR";
+};
+
 struct EffectSpec {
     std::string id;
     std::string effectId;
+    std::string clipId;
     int64_t timelineStartUs = 0;
     int64_t timelineEndUs = 0;
     double intensity = 0.7;
     double speed = 1.0;
+    bool enabled = true;
+    std::vector<KeyframeNative> intensityKeyframes;
 };
 
 struct TransitionSpec {
@@ -148,12 +191,6 @@ struct TransitionSpec {
     bool isEnabled() const {
         return kind != "NONE" && durationUs >= 100'000;
     }
-};
-
-struct KeyframeNative {
-    int64_t tUs = 0;
-    double value = 1.0;
-    std::string easing = "LINEAR";
 };
 
 struct ClipSpec {
@@ -187,6 +224,15 @@ struct ClipSpec {
     AnimSpecNative animIn{};
     AnimSpecNative animOut{};
     AnimSpecNative animLoop{};
+    double posX = 0.5;
+    double posY = 0.5;
+    double scale = 1.0;
+    double transformRotationDeg = 0.0;
+    std::vector<KeyframeNative> keyframesX;
+    std::vector<KeyframeNative> keyframesY;
+    std::vector<KeyframeNative> keyframesScale;
+    std::vector<KeyframeNative> keyframesRotation;
+    std::vector<KeyframeNative> keyframesOpacity;
 };
 
 struct OverlaySpec {
@@ -231,6 +277,8 @@ struct MusicTrackSpec {
     int64_t fadeInUs = 0;
     int64_t fadeOutUs = 0;
     std::vector<KeyframeNative> volumeKeyframes;
+    std::string audioEffect = "NONE";
+    int64_t trimOffsetUs = 0;
 };
 
 struct CanvasSpec {
@@ -247,6 +295,7 @@ struct VideoOutputSpec {
     std::string codec = "H264";
     std::string codecName;
     std::string container = "MP4";
+    int32_t maxHeight = 0;
     std::string mode = "AUTO";
     bool burnInSubtitles = false;
     std::string audioWavOverridePath;

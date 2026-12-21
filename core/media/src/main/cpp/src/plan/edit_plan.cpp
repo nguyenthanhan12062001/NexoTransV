@@ -435,6 +435,12 @@ ValidationResult validatePlan(const EditPlanSpec& plan, int32_t targetFps) {
         }
     }
 
+    for (const auto& mt : plan.musicTracks) {
+        if (mt.startUs < 0 || mt.trimOffsetUs < 0) {
+            return {Status::InvalidPlan, "MusicTrack startUs and trimOffsetUs must be non-negative"};
+        }
+    }
+
     const int64_t computedTotalUs = totalTimelineDurationUs(plan.clips);
     if (computedTotalUs <= 0) {
         return {Status::InvalidPlan, "Timeline duration must be positive"};
@@ -548,6 +554,15 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
             parseAnimSpec(c->get("animOut"), spec.animOut);
             parseAnimSpec(c->get("animLoop"), spec.animLoop);
             parseKeyframeArray(c->get("volumeKeyframes"), spec.volumeKeyframes);
+            if (auto* v = c->get("posX")) spec.posX = v->asDouble(0.5);
+            if (auto* v = c->get("posY")) spec.posY = v->asDouble(0.5);
+            if (auto* v = c->get("scale")) spec.scale = v->asDouble(1.0);
+            if (auto* v = c->get("transformRotationDeg")) spec.transformRotationDeg = v->asDouble(0.0);
+            parseKeyframeArray(c->get("keyframesX"), spec.keyframesX);
+            parseKeyframeArray(c->get("keyframesY"), spec.keyframesY);
+            parseKeyframeArray(c->get("keyframesScale"), spec.keyframesScale);
+            parseKeyframeArray(c->get("keyframesRotation"), spec.keyframesRotation);
+            parseKeyframeArray(c->get("keyframesOpacity"), spec.keyframesOpacity);
             out.clips.push_back(std::move(spec));
         }
     } else {
@@ -595,14 +610,18 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
     if (auto* effects = root->get("effects"); effects && effects->type == JsonValue::Type::Array) {
         for (const auto& ef : effects->arrVal) {
             if (!ef || ef->type != JsonValue::Type::Object) continue;
-            if (auto* v = ef->get("enabled"); v && !v->asBool(true)) continue;
             EffectSpec spec;
             if (auto* v = ef->get("id")) spec.id = v->asString();
             if (auto* v = ef->get("effectId")) spec.effectId = v->asString();
+            if (auto* v = ef->get("clipId"); v && v->type == JsonValue::Type::String) {
+                spec.clipId = v->asString();
+            }
             if (auto* v = ef->get("timelineStartUs")) spec.timelineStartUs = v->asInt64(0);
             if (auto* v = ef->get("timelineEndUs")) spec.timelineEndUs = v->asInt64(0);
             if (auto* v = ef->get("intensity")) spec.intensity = v->asDouble(0.7);
             if (auto* v = ef->get("speed")) spec.speed = v->asDouble(1.0);
+            if (auto* v = ef->get("enabled")) spec.enabled = v->asBool(true);
+            parseKeyframeArray(ef->get("intensityKeyframes"), spec.intensityKeyframes);
             out.effects.push_back(std::move(spec));
         }
     }
@@ -619,6 +638,8 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
             if (auto* v = m->get("volume")) spec.volume = v->asDouble(0.6);
             if (auto* v = m->get("fadeInUs")) spec.fadeInUs = v->asInt64(0);
             if (auto* v = m->get("fadeOutUs")) spec.fadeOutUs = v->asInt64(0);
+            if (auto* v = m->get("audioEffect")) spec.audioEffect = v->asString("NONE");
+            if (auto* v = m->get("trimOffsetUs")) spec.trimOffsetUs = std::max<int64_t>(0, v->asInt64(0));
             parseKeyframeArray(m->get("volumeKeyframes"), spec.volumeKeyframes);
             out.musicTracks.push_back(std::move(spec));
         }
@@ -638,6 +659,7 @@ ValidationResult parseEditPlanJson(const std::string& json, EditPlanSpec& out) {
         if (auto* v = video->get("codec")) out.video.codec = v->asString("H264");
         if (auto* v = video->get("codecName")) out.video.codecName = v->asString();
         if (auto* v = video->get("container")) out.video.container = v->asString("MP4");
+        if (auto* v = video->get("maxHeight")) out.video.maxHeight = v->asInt32(0);
         if (auto* v = video->get("mode")) out.video.mode = v->asString("AUTO");
         if (auto* v = video->get("burnInSubtitles")) out.video.burnInSubtitles = v->asBool(false);
         if (auto* v = video->get("audioWavOverridePath")) out.video.audioWavOverridePath = v->asString();

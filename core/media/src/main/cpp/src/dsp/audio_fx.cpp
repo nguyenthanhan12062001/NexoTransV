@@ -1,6 +1,7 @@
 #include "dsp/audio_fx.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace nexo::edit {
@@ -10,6 +11,14 @@ constexpr double kPi = 3.14159265358979323846;
 
 double dbToLinear(double db) {
     return std::pow(10.0, db / 20.0);
+}
+
+std::string toUpperAscii(const std::string& s) {
+    std::string out = s;
+    for (char& ch : out) {
+        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+    return out;
 }
 
 }  // namespace
@@ -153,6 +162,131 @@ void applySoftLimiter(std::vector<float>& interleaved, float ceiling, float knee
             const float sign = (s >= 0.0f) ? 1.0f : -1.0f;
             const float excess = (mag - knee) / headroom;
             s = sign * (knee + headroom * std::tanh(excess));
+        }
+    }
+}
+
+void applyAudioEffectPreset(
+    std::vector<float>& interleaved,
+    int32_t channels,
+    double sampleRate,
+    const std::string& preset
+) {
+    if (channels <= 0 || interleaved.size() < static_cast<size_t>(channels)) return;
+    const std::string mode = toUpperAscii(preset);
+    if (mode.empty() || mode == "NONE") return;
+
+    const size_t ch = static_cast<size_t>(channels);
+    const size_t frames = interleaved.size() / ch;
+    const float sr = static_cast<float>(std::max(8000.0, sampleRate));
+
+    auto clampUnit = [](float v) { return std::clamp(v, -1.0f, 1.0f); };
+
+    if (mode == "BASS_BOOST") {
+        constexpr float alpha = 0.08f;
+        std::vector<float> lp(ch, 0.0f);
+        for (size_t i = 0; i < frames; ++i) {
+            const size_t base = i * ch;
+            for (size_t c = 0; c < ch; ++c) {
+                const float x = interleaved[base + c];
+                lp[c] += alpha * (x - lp[c]);
+                interleaved[base + c] = clampUnit(x + lp[c] * 0.85f);
+            }
+        }
+    } else if (mode == "TREBLE") {
+        constexpr float alpha = 0.22f;
+        std::vector<float> lp(ch, 0.0f);
+        for (size_t i = 0; i < frames; ++i) {
+            const size_t base = i * ch;
+            for (size_t c = 0; c < ch; ++c) {
+                const float x = interleaved[base + c];
+                lp[c] += alpha * (x - lp[c]);
+                const float hp = x - lp[c];
+                interleaved[base + c] = clampUnit(x + hp * 0.9f);
+            }
+        }
+    } else if (mode == "WARM") {
+        constexpr float alpha = 0.28f;
+        std::vector<float> lp(ch, 0.0f);
+        for (size_t i = 0; i < frames; ++i) {
+            const size_t base = i * ch;
+            for (size_t c = 0; c < ch; ++c) {
+                const float x = interleaved[base + c];
+                lp[c] += alpha * (x - lp[c]);
+                interleaved[base + c] = clampUnit(lp[c] * 1.12f);
+            }
+        }
+    } else if (mode == "RADIO") {
+        constexpr float hpAlpha = 0.14f;
+        constexpr float lpAlpha = 0.35f;
+        std::vector<float> prevLp(ch, 0.0f);
+        std::vector<float> band(ch, 0.0f);
+        for (size_t i = 0; i < frames; ++i) {
+            const size_t base = i * ch;
+            for (size_t c = 0; c < ch; ++c) {
+                const float x = interleaved[base + c];
+                prevLp[c] += hpAlpha * (x - prevLp[c]);
+                const float hp = x - prevLp[c];
+                band[c] += lpAlpha * (hp - band[c]);
+                interleaved[base + c] = clampUnit(band[c] * 1.65f);
+            }
+        }
+    } else if (mode == "ECHO_LIGHT") {
+        const size_t srInt = static_cast<size_t>(sr);
+        const size_t delayFrames = std::clamp<size_t>(
+            static_cast<size_t>(sr * 0.18f), 64, std::max<size_t>(64, srInt));
+        constexpr float feedback = 0.30f;
+        for (size_t i = delayFrames; i < frames; ++i) {
+            const size_t cur = i * ch;
+            const size_t prev = (i - delayFrames) * ch;
+            for (size_t c = 0; c < ch; ++c) {
+                interleaved[cur + c] = clampUnit(interleaved[cur + c] + interleaved[prev + c] * feedback);
+            }
+        }
+    } else if (mode.rfind("VIB", 0) == 0) {
+        for (size_t i = 0; i < frames; ++i) {
+            const float mod = 0.85f + 0.15f * std::sin(static_cast<float>(i) * 0.002f);
+            const size_t base = i * ch;
+            for (size_t c = 0; c < ch; ++c) {
+                interleaved[base + c] = clampUnit(interleaved[base + c] * mod);
+            }
+        }
+    }
+}
+
+void mixClipWithOverlapCrossfade(
+    std::vector<float>& mixed,
+    const std::vector<float>& clipSamples,
+    int32_t channels,
+    size_t startFrame,
+    size_t overlapInFrames,
+    size_t overlapOutFrames
+) {
+    if (channels <= 0 || clipSamples.empty() || mixed.empty()) return;
+    const size_t ch = static_cast<size_t>(channels);
+    const size_t totalMixedFrames = mixed.size() / ch;
+    const size_t clipFrames = clipSamples.size() / ch;
+    if (startFrame >= totalMixedFrames || clipFrames == 0) return;
+
+    const size_t inFrames = std::min(overlapInFrames, clipFrames);
+    const size_t outFrames = std::min(overlapOutFrames, clipFrames);
+    const size_t maxWritable = std::min(clipFrames, totalMixedFrames - startFrame);
+
+    for (size_t f = 0; f < maxWritable; ++f) {
+        float gain = 1.0f;
+        if (inFrames > 0 && f < inFrames) {
+            const double p = (static_cast<double>(f) + 0.5) / static_cast<double>(inFrames);
+            gain *= static_cast<float>(std::sin(p * (kPi * 0.5)));
+        }
+        if (outFrames > 0 && f >= clipFrames - outFrames) {
+            const size_t rem = (clipFrames - 1) - f;
+            const double p = (static_cast<double>(rem) + 0.5) / static_cast<double>(outFrames);
+            gain *= static_cast<float>(std::sin(p * (kPi * 0.5)));
+        }
+        const size_t dstBase = (startFrame + f) * ch;
+        const size_t srcBase = f * ch;
+        for (size_t c = 0; c < ch; ++c) {
+            mixed[dstBase + c] += clipSamples[srcBase + c] * gain;
         }
     }
 }

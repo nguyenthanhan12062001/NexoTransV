@@ -12,6 +12,7 @@
 
 #include "nexo_edit/edit_plan.h"
 #include "nexo_edit/status.h"
+#include "plan/anim_eval.h"
 
 namespace nexo::edit {
 
@@ -45,10 +46,14 @@ struct FrameDrawParams {
     ChromaKeySpecNative chromaKey{};
     std::string blendMode = "NORMAL";
     float opacity = 1.0f;
+    float posX = 0.5f;
+    float posY = 0.5f;
+    float scaleX = 1.0f;
+    float scaleY = 1.0f;
+    float transformRotationDeg = 0.0f;
     TransitionSpec transition{};
     float transitionProgress = 1.0f;  // [0..1] within transition window
-    EffectSpec activeEffect{};
-    float effectTimeSec = 0.0f;
+    std::vector<ActiveEffectSlot> activeEffects;
     int64_t presentationTimeNs = 0;
     std::vector<OverlayDrawItem> activeOverlays;
 };
@@ -74,6 +79,18 @@ public:
 
     GLuint createExternalOesTexture();
     Status drawFrame(GLuint oesTextureId, const float stMatrix[16], const FrameDrawParams& params, std::string& errorOut);
+    Status renderClipToFromFbo(GLuint oesTextureId, const float stMatrix[16], const FrameDrawParams& params, std::string& errorOut);
+    Status renderTransition(
+        GLuint fromOesTex,
+        const float* fromStMatrix,
+        const FrameDrawParams* fromParams,
+        GLuint toOesTex,
+        const float toStMatrix[16],
+        const FrameDrawParams& toParams,
+        const TransitionSpec& transition,
+        float progress,
+        float timeSec,
+        std::string& errorOut);
     void setPresentationTimeNs(int64_t ptsNs);
     bool swapBuffers();
 
@@ -95,6 +112,9 @@ private:
         float extraRotDeg,
         float alpha);
     void drawOverlayQuad(GLuint tex, const OverlayDrawItem& item, int32_t canvasW, int32_t canvasH);
+    bool ensureTransitionFbos(std::string& errorOut);
+    void destroyTransitionFbos();
+    void drawClipToFbo(GLuint fbo, GLuint oesTex, const float stMatrix[16], const FrameDrawParams& params);
 
     EGLDisplay eglDisplay_ = EGL_NO_DISPLAY;
     EGLConfig eglConfig_ = nullptr;
@@ -106,6 +126,13 @@ private:
 
     GLuint oesProgram_ = 0;
     GLuint overlayProgram_ = 0;
+    GLuint transitionProgram_ = 0;
+    GLuint fromFbo_ = 0;
+    GLuint fromTex_ = 0;
+    GLuint toFbo_ = 0;
+    GLuint toTex_ = 0;
+    int32_t fboWidth_ = 0;
+    int32_t fboHeight_ = 0;
     GLuint vao_ = 0;
     GLuint vbo_ = 0;
     std::vector<GLuint> createdOesTextures_;

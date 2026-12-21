@@ -19,6 +19,7 @@ import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.ExportContainer
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.MediaSource
+import com.nexo.transvideo.core.model.MediaSourceKind
 import com.nexo.transvideo.core.model.OverlayItem
 import com.nexo.transvideo.core.model.PipelinePhase
 import com.nexo.transvideo.core.model.PipelineProgress
@@ -344,45 +345,94 @@ internal class DubbingProjectManager(
         glossary: List<com.nexo.transvideo.core.model.DubbingGlossaryEntry>? = null,
     ): Result<DubbingProject> = state.mutateProjectLocked(projectId) { proj ->
         val totalMs = TimelineMapper.totalDurationMs(videoClips, proj.durationMs)
-        val nextSources = ensureMainSource(mediaSources ?: proj.mediaSources, proj)
+        val baselineSources = ensureMainSource(proj.mediaSources, proj)
+        val nextSources = if (mediaSources != null) ensureMainSource(mediaSources, proj) else baselineSources
         val rawSegments = segments ?: proj.segments
         val rawImported = importedSegments ?: proj.importedSegments
-        val nextSegments = if (rawSegments.isNotEmpty()) {
-            AnchorTimeAligner.evaluateAll(rawSegments, proj.audioConfig.maxSpeedCap, totalMs)
-        } else {
-            emptyList()
+        val resolvedAudioConfig = audioConfig ?: proj.audioConfig
+        val clipsOrAudioConfigChanged = videoClips != proj.videoClips || resolvedAudioConfig != proj.audioConfig
+        val nextSegments = when {
+            rawSegments.isEmpty() -> emptyList()
+            segments != null || clipsOrAudioConfigChanged ->
+                AnchorTimeAligner.evaluateAll(rawSegments, resolvedAudioConfig.maxSpeedCap, totalMs)
+            else -> rawSegments
         }
-        val nextImported = if (rawImported.isNotEmpty()) {
-            AnchorTimeAligner.evaluateAll(rawImported, proj.audioConfig.maxSpeedCap, totalMs)
-        } else {
-            emptyList()
+        val nextImported = when {
+            rawImported.isEmpty() -> emptyList()
+            importedSegments != null || clipsOrAudioConfigChanged ->
+                AnchorTimeAligner.evaluateAll(rawImported, resolvedAudioConfig.maxSpeedCap, totalMs)
+            else -> rawImported
         }
-        invalidateDerivedMediaArtifacts(projectId, proj.outputVideoPath)
-        val nextStage = if (nextSegments.isNotEmpty()) ProjectStage.REVIEW_READY else ProjectStage.CREATED
+        val resolvedCanvas = canvas ?: proj.canvas
+        val resolvedOverlays = overlays ?: proj.overlays
+        val resolvedMusicTracks = musicTracks ?: proj.musicTracks
+        val resolvedExportConfig = exportConfig ?: proj.exportConfig
+        val resolvedTracks = tracks ?: proj.tracks
+        val resolvedMarkers = markers ?: proj.markers
+        val resolvedEffectClips = effectClips ?: proj.effectClips
+        val resolvedMagnet = mainTrackMagnet ?: proj.mainTrackMagnet
+        val resolvedCoverFrameMs = coverFrameMs ?: proj.coverFrameMs
+        val resolvedSubtitleStyle = subtitleTextStyle ?: proj.subtitleTextStyle
+        val resolvedSpeakerProfiles = speakerProfiles ?: proj.speakerProfiles
+        val resolvedGlossary = glossary ?: proj.glossary
+
+        val audioTrackMuteChanged =
+            resolvedTracks.filter { it.kind == com.nexo.transvideo.core.model.TrackKind.AUDIO }
+                .map { it.id to it.muted } !=
+                proj.tracks.filter { it.kind == com.nexo.transvideo.core.model.TrackKind.AUDIO }
+                    .map { it.id to it.muted }
+        val clipsAudioChanged = hasClipAudioInputsChanged(proj.videoClips, videoClips)
+        val audioInputsChanged = clipsAudioChanged ||
+            nextSources != baselineSources ||
+            nextSegments != proj.segments ||
+            nextImported != proj.importedSegments ||
+            resolvedMusicTracks != proj.musicTracks ||
+            audioTrackMuteChanged ||
+            resolvedAudioConfig != proj.audioConfig
+        val videoOutputInvalidated = audioInputsChanged ||
+            videoClips != proj.videoClips ||
+            resolvedCanvas != proj.canvas ||
+            resolvedOverlays != proj.overlays ||
+            resolvedEffectClips != proj.effectClips ||
+            resolvedTracks != proj.tracks ||
+            resolvedSubtitleStyle != proj.subtitleTextStyle ||
+            resolvedExportConfig != proj.exportConfig ||
+            totalMs != proj.durationMs
+
+        invalidateDerivedMediaArtifacts(
+            projectId = projectId,
+            outputVideoPath = proj.outputVideoPath.takeIf { videoOutputInvalidated },
+            invalidateAudioMix = audioInputsChanged,
+        )
+        val nextStage = if (!videoOutputInvalidated) {
+            proj.stage
+        } else if (nextSegments.isNotEmpty()) {
+            ProjectStage.REVIEW_READY
+        } else {
+            ProjectStage.CREATED
+        }
         Result.success(
             proj.copy(
                 videoClips = videoClips,
                 mediaSources = nextSources,
                 segments = nextSegments,
                 importedSegments = nextImported,
-                canvas = canvas ?: proj.canvas,
-                overlays = overlays ?: proj.overlays,
-                musicTracks = musicTracks ?: proj.musicTracks,
-                exportConfig = exportConfig ?: proj.exportConfig,
-                tracks = tracks ?: proj.tracks,
-                markers = markers ?: proj.markers,
-                effectClips = effectClips ?: proj.effectClips,
-                mainTrackMagnet = mainTrackMagnet ?: proj.mainTrackMagnet,
-                coverFrameMs = coverFrameMs ?: proj.coverFrameMs,
-                subtitleTextStyle = subtitleTextStyle ?: proj.subtitleTextStyle,
-                audioConfig = audioConfig ?: proj.audioConfig,
-                speakerProfiles = speakerProfiles ?: proj.speakerProfiles,
-                glossary = glossary ?: proj.glossary,
+                canvas = resolvedCanvas,
+                overlays = resolvedOverlays,
+                musicTracks = resolvedMusicTracks,
+                exportConfig = resolvedExportConfig,
+                tracks = resolvedTracks,
+                markers = resolvedMarkers,
+                effectClips = resolvedEffectClips,
+                mainTrackMagnet = resolvedMagnet,
+                coverFrameMs = resolvedCoverFrameMs,
+                subtitleTextStyle = resolvedSubtitleStyle,
+                audioConfig = resolvedAudioConfig,
+                speakerProfiles = resolvedSpeakerProfiles,
+                glossary = resolvedGlossary,
                 durationMs = totalMs,
                 stage = nextStage,
-                outputVideoPath = null,
-                vocalsStemPath = null,
-                accompanimentStemPath = null,
+                outputVideoPath = if (videoOutputInvalidated) null else proj.outputVideoPath,
                 editRevision = proj.editRevision + 1,
                 updatedAtEpochMs = System.currentTimeMillis(),
             )
@@ -476,21 +526,29 @@ internal class DubbingProjectManager(
         val sourceId = "src_${UUID.randomUUID().toString().take(8)}"
         val clipId = "clip_${UUID.randomUUID().toString().take(8)}"
         val originId = "orig_${UUID.randomUUID().toString().take(8)}"
+        val clipDurationMs = if (meta.isImage) {
+            meta.durationMs.coerceAtLeast(VideoClip.DEFAULT_IMAGE_DURATION_MS)
+        } else {
+            meta.durationMs
+        }
         val newSource = MediaSource(
             id = sourceId,
             uriString = videoUriString,
             displayName = displayName.ifBlank { "Clip_${sourceId.takeLast(4)}" },
-            durationMs = meta.durationMs,
+            durationMs = clipDurationMs,
             width = meta.width,
             height = meta.height,
-            hasAudio = meta.hasAudioTrack,
+            hasAudio = if (meta.isImage) false else meta.hasAudioTrack,
+            kind = if (meta.isImage) MediaSourceKind.IMAGE else MediaSourceKind.VIDEO,
+            mimeType = if (meta.isImage) meta.mimeType.ifBlank { "image/jpeg" } else meta.mimeType.ifBlank { "video/mp4" },
         )
         val newClip = VideoClip(
             id = clipId,
             originId = originId,
             sourceId = sourceId,
             srcStartMs = 0L,
-            srcEndMs = meta.durationMs,
+            srcEndMs = clipDurationMs,
+            volume = if (meta.isImage) 0f else 1f,
         )
         state.mutateProjectLocked(projectId) { proj ->
             val baseClips = proj.videoClips.ifEmpty {
@@ -519,7 +577,11 @@ internal class DubbingProjectManager(
             )
             val nextSources = ensureMainSource(proj.mediaSources, proj) + newSource
             val totalMs = TimelineMapper.totalDurationMs(result.clips, proj.durationMs)
-            invalidateDerivedMediaArtifacts(projectId, proj.outputVideoPath)
+            invalidateDerivedMediaArtifacts(
+                projectId = projectId,
+                outputVideoPath = proj.outputVideoPath,
+                invalidateAudioMix = true,
+            )
             val nextSegments = if (result.segments.isNotEmpty()) {
                 AnchorTimeAligner.evaluateAll(result.segments, proj.audioConfig.maxSpeedCap, totalMs)
             } else emptyList()
@@ -536,8 +598,6 @@ internal class DubbingProjectManager(
                     durationMs = totalMs,
                     stage = nextStage,
                     outputVideoPath = null,
-                    vocalsStemPath = null,
-                    accompanimentStemPath = null,
                     editRevision = proj.editRevision + 1,
                     updatedAtEpochMs = System.currentTimeMillis(),
                 )
@@ -546,30 +606,17 @@ internal class DubbingProjectManager(
     }
 
     suspend fun exportEditedVideoOnly(projectId: String): Result<DubbingProject> =
-        withContext(dispatchers.io) {
+        state.launchOrAwaitPipeline(projectId, PipelineJobPhase.VIDEO_EXPORT) {
+            state.clearCancelled(projectId)
             val gateway = videoEditGateway
-                ?: return@withContext Result.failure(UnsupportedOperationException("Chưa cấu hình VideoEditGateway."))
+                ?: return@launchOrAwaitPipeline Result.failure(UnsupportedOperationException("Chưa cấu hình VideoEditGateway."))
             val proj = state.findProject(projectId)
-                ?: return@withContext Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
+                ?: return@launchOrAwaitPipeline Result.failure(IllegalArgumentException("Không tìm thấy dự án."))
             val workDir = storage.projectDir(projectId).apply { mkdirs() }
             val ext = if (proj.exportConfig.container == ExportContainer.MOV) "mov" else "mp4"
             val outputMp4 = File(workDir, "NexoTransV_${proj.id}.$ext")
-            // Preserve the dubbed mix track when present so exporting never strips dubbed audio.
-            val dubbedMixWav = listOf(
-                File(workDir, "dubbed_mix.wav"),
-                File(workDir, "audio/dubbed_mix.wav"),
-            ).firstOrNull { it.isFile && it.length() > 44L }
-            val rawPlan = EditPlanBuilder.build(
-                project = proj,
-                outputMp4Path = outputMp4.absolutePath,
-                audioWavOverridePath = dubbedMixWav?.absolutePath,
-            )
-            val plan = OverlayBitmapRasterizer.materializePlanOverlays(
-                plan = rawPlan,
-                overlaysDir = File(workDir, "overlays"),
-                revision = proj.editRevision,
-            )
             val startedAt = System.currentTimeMillis()
+            state.notifyStarted(projectId, proj.title, "Đang xuất video đã dựng")
             state.updateProgress(
                 projectId,
                 PipelineProgress(
@@ -585,6 +632,53 @@ internal class DubbingProjectManager(
                 ),
             )
             try {
+                // B03: rebuild dubbed mix from synthesized per-segment WAVs onto current timeline
+                // so editing the timeline never silently strips dubbed voices on "Xuất video".
+                val synthesizedPlacements = TimelineDubMixHelper.collectSynthesizedPlacements(proj)
+                val audioWavOverridePath: String? = if (synthesizedPlacements.isNotEmpty()) {
+                    val origMixWav = File(workDir, "audio/original_mix.wav")
+                    if (!origMixWav.exists() && !TimelineDubMixHelper.hasTimelineAudioEdits(proj)) {
+                        val audioDir = File(workDir, "audio").apply { mkdirs() }
+                        mediaProcessor.extractAudio(
+                            proj.resolveSourceUri() ?: proj.sourceUriString,
+                            audioDir.absolutePath,
+                        )
+                    }
+                    val mixRes = TimelineDubMixHelper.mixTimelineWithDub(
+                        project = proj,
+                        workDir = workDir,
+                        origMixWav = origMixWav,
+                        placements = synthesizedPlacements,
+                        mediaProcessor = mediaProcessor,
+                        videoEditGateway = videoEditGateway,
+                    )
+                    mixRes.getOrElse { err ->
+                        if (state.isCancelled(projectId)) {
+                            return@launchOrAwaitPipeline state.markVideoExportCancelled(projectId, proj)
+                        }
+                        state.clearProgress(projectId)
+                        state.notifyFailed(projectId, proj.title, err.message ?: "Lỗi trộn âm thanh")
+                        return@launchOrAwaitPipeline Result.failure(err)
+                    }.mixedWavFile.absolutePath
+                } else {
+                    listOf(
+                        File(workDir, "dubbed_mix.wav"),
+                        File(workDir, "audio/dubbed_mix.wav"),
+                    ).firstOrNull { it.isFile && it.length() > 44L }?.absolutePath
+                }
+                if (state.isCancelled(projectId)) {
+                    return@launchOrAwaitPipeline state.markVideoExportCancelled(projectId, proj)
+                }
+                val rawPlan = EditPlanBuilder.build(
+                    project = proj,
+                    outputMp4Path = outputMp4.absolutePath,
+                    audioWavOverridePath = audioWavOverridePath,
+                )
+                val plan = OverlayBitmapRasterizer.materializePlanOverlays(
+                    plan = rawPlan,
+                    overlaysDir = File(workDir, "overlays"),
+                    revision = proj.editRevision,
+                )
                 val res = gateway.renderVideo(plan) { frac, stage ->
                     state.updateProgress(
                         projectId,
@@ -601,8 +695,15 @@ internal class DubbingProjectManager(
                         ),
                     )
                 }.getOrElse { err ->
+                    if (state.isCancelled(projectId)) {
+                        return@launchOrAwaitPipeline state.markVideoExportCancelled(projectId, proj)
+                    }
                     state.clearProgress(projectId)
-                    return@withContext Result.failure(err)
+                    state.notifyFailed(projectId, proj.title, err.message ?: "Lỗi xuất video")
+                    return@launchOrAwaitPipeline Result.failure(err)
+                }
+                if (state.isCancelled(projectId)) {
+                    return@launchOrAwaitPipeline state.markVideoExportCancelled(projectId, proj)
                 }
                 val saved = state.mutateProjectLocked(projectId) { latest ->
                     val nextStage = if (latest.segments.isEmpty()) ProjectStage.COMPLETED else latest.stage
@@ -617,12 +718,21 @@ internal class DubbingProjectManager(
                     )
                 }
                 state.clearProgress(projectId)
+                saved.onSuccess { updated ->
+                    state.notifySucceeded(projectId, updated.title, "Xuất video thành công!")
+                }.onFailure { err ->
+                    state.notifyFailed(projectId, proj.title, err.message ?: "Lỗi lưu dự án sau xuất")
+                }
                 saved
             } catch (ce: CancellationException) {
-                state.clearProgress(projectId)
+                state.markVideoExportCancelled(projectId, proj)
                 throw ce
             } catch (t: Throwable) {
+                if (state.isCancelled(projectId)) {
+                    return@launchOrAwaitPipeline state.markVideoExportCancelled(projectId, proj)
+                }
                 state.clearProgress(projectId)
+                state.notifyFailed(projectId, proj.title, t.message ?: "Lỗi xuất video")
                 Result.failure(t)
             }
         }
@@ -654,18 +764,49 @@ internal class DubbingProjectManager(
         return listOf(main) + sources
     }
 
-    private fun invalidateDerivedMediaArtifacts(projectId: String, outputVideoPath: String?) {
+    private fun hasClipAudioInputsChanged(oldClips: List<VideoClip>, newClips: List<VideoClip>): Boolean {
+        if (oldClips.size != newClips.size) return true
+        for (i in oldClips.indices) {
+            val a = oldClips[i]
+            val b = newClips[i]
+            if (a.id != b.id ||
+                a.sourceId != b.sourceId ||
+                a.srcStartMs != b.srcStartMs ||
+                a.srcEndMs != b.srcEndMs ||
+                a.speed != b.speed ||
+                a.volume != b.volume ||
+                a.fadeInMs != b.fadeInMs ||
+                a.fadeOutMs != b.fadeOutMs ||
+                a.freezeFrame != b.freezeFrame ||
+                a.freezeHoldMs != b.freezeHoldMs ||
+                a.speedCurve != b.speedCurve ||
+                a.reversed != b.reversed ||
+                a.volumeKeyframes != b.volumeKeyframes ||
+                a.transitionIn != b.transitionIn
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun invalidateDerivedMediaArtifacts(
+        projectId: String,
+        outputVideoPath: String?,
+        invalidateAudioMix: Boolean,
+    ) {
         val workDir = storage.projectDir(projectId)
-        val stalePaths = listOf(
-            File(workDir, "audio/timeline_mix.wav"),
-            File(workDir, "audio/dubbed_mix.wav"),
-            File(workDir, "dubbed_mix.wav"),
-            File(workDir, "stems/vocals.wav"),
-            File(workDir, "stems/accompaniment.wav"),
-            File(workDir, "stems/vocals_16k_mono.pcm"),
-        )
-        stalePaths.forEach { file ->
-            runCatching { if (file.exists()) file.delete() }
+        // Never delete separated vocal/accompaniment stems (stems/*) on timeline edits.
+        if (invalidateAudioMix) {
+            val stalePaths = listOf(
+                File(workDir, "audio/timeline_mix.wav"),
+                File(workDir, "audio/dubbed_mix.wav"),
+                File(workDir, "dubbed_mix.wav"),
+                File(workDir, "dubbed_mix.sig"),
+            )
+            stalePaths.forEach { file ->
+                runCatching { if (file.exists()) file.delete() }
+            }
         }
         outputVideoPath?.let { path ->
             runCatching {

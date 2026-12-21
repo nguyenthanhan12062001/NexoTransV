@@ -128,7 +128,9 @@ class DubbingStudioViewModel(
             canRedo = local.canRedo,
             lastExportedEditRevision = local.lastExportedEditRevision ?: (base.project?.editRevision ?: 0),
             dismissedReexportRevision = local.dismissedReexportRevision,
-            isExportingEditedVideo = local.isExportingEditedVideo,
+            isExportingEditedVideo = local.isExportingEditedVideo ||
+                base.progress?.backendLabel == "VideoEdit" ||
+                base.progress?.backendLabel == "AudioMix",
             isDetectingBeats = local.isDetectingBeats,
             selectedClipIds = validClipMultiSelection,
             isClipMultiSelectMode = local.isClipMultiSelectActive || validClipMultiSelection.isNotEmpty(),

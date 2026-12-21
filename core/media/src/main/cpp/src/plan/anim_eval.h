@@ -34,6 +34,38 @@ AnimTransform evalItemAnimation(
     int64_t durationUs
 );
 
+struct ClipVisualTransform {
+    float posX = 0.5f;
+    float posY = 0.5f;
+    float scaleX = 1.0f;
+    float scaleY = 1.0f;
+    float rotationDeg = 0.0f;
+    float opacity = 1.0f;
+};
+
+// Evaluates clip base transform, keyframes (X/Y/Scale/Rotation/Opacity), and animIn/Out/Loop at localUs.
+ClipVisualTransform evalClipVisualTransform(
+    const ClipSpec& clip,
+    int64_t localUs,
+    int64_t clipDurationUs
+);
+
+constexpr size_t kMaxStackedEffects = 4;
+
+struct ActiveEffectSlot {
+    std::string effectId;
+    float intensity = 0.0f;
+    float timeSec = 0.0f;
+};
+
+// Collects up to kMaxStackedEffects enabled effects active for activeClipId at timelineUs,
+// evaluating intensityKeyframes relative to each effect's timelineStartUs.
+std::vector<ActiveEffectSlot> collectActiveEffects(
+    const EditPlanSpec& plan,
+    const std::string& activeClipId,
+    int64_t timelineUs
+);
+
 }  // namespace nexo::edit
 
 #endif  // NEXO_EDIT_PLAN_ANIM_EVAL_H

@@ -172,8 +172,8 @@ object TimelineSyncOps {
             if (idx == 0 || !clip.transitionIn.isEnabled()) {
                 clip
             } else {
-                val maxDur = (clip.timelineDurationMs / 2L).coerceIn(100L, 2_000L)
-                val clamped = clip.transitionIn.durationMs.coerceIn(100L, maxDur)
+                val maxDur = minOf(clips[idx - 1].timelineDurationMs / 2L, clip.timelineDurationMs / 2L, 2_000L)
+                val clamped = if (maxDur >= 100L) clip.transitionIn.durationMs.coerceIn(100L, maxDur) else 0L
                 if (clamped == clip.transitionIn.durationMs) clip
                 else clip.copy(transitionIn = clip.transitionIn.copy(durationMs = clamped))
             }

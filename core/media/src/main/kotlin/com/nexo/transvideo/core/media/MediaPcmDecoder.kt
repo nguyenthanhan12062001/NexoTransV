@@ -50,6 +50,7 @@ internal object MediaPcmDecoder {
         uriString: String,
         targetSampleRate: Int = 48_000,
         maxDurationMs: Long = 600_000L,
+        allowSilentNoAudioTrack: Boolean = false,
     ): FloatArray {
         val safeTargetRate = targetSampleRate.coerceIn(8_000, 96_000)
         val maxFrames = ((maxDurationMs.coerceAtLeast(1_000L) * safeTargetRate) / 1_000L)
@@ -71,7 +72,12 @@ internal object MediaPcmDecoder {
         val leftList = ArrayList<Float>(safeTargetRate * 8)
         val rightList = ArrayList<Float>(safeTargetRate * 8)
         var detectedSr = 0
-        decodeAudioFramesStereo(context, uriString, maxDurationMs) { sr, l, r ->
+        decodeAudioFramesStereo(
+            context = context,
+            uriString = uriString,
+            maxDurationMs = maxDurationMs,
+            allowNoAudioTrack = allowSilentNoAudioTrack,
+        ) { sr, l, r ->
             detectedSr = sr
             if (leftList.size < maxFrames * 2) {
                 leftList.add(l)
@@ -120,6 +126,7 @@ internal object MediaPcmDecoder {
         startMs: Long,
         endMs: Long,
         targetSampleRate: Int = 48_000,
+        allowSilentNoAudioTrack: Boolean = true,
     ): FloatArray {
         val safeStartMs = startMs.coerceAtLeast(0L)
         val safeEndMs = endMs.coerceAtLeast(safeStartMs + 100L)
@@ -129,6 +136,7 @@ internal object MediaPcmDecoder {
                 uriString = uriString,
                 targetSampleRate = targetSampleRate,
                 maxDurationMs = safeEndMs,
+                allowSilentNoAudioTrack = allowSilentNoAudioTrack,
             )
         }
         val safeTargetRate = targetSampleRate.coerceIn(8_000, 96_000)
@@ -143,6 +151,7 @@ internal object MediaPcmDecoder {
             uriString = uriString,
             maxDurationMs = safeEndMs,
             startMs = safeStartMs,
+            allowNoAudioTrack = allowSilentNoAudioTrack,
         ) { sr, l, r ->
             detectedSr = sr
             if (leftList.size < maxFrames * 2) {
@@ -251,9 +260,18 @@ internal object MediaPcmDecoder {
         uriString: String,
         maxDurationMs: Long,
         startMs: Long = 0L,
+        allowNoAudioTrack: Boolean = false,
         onFrame: (sampleRate: Int, left: Float, right: Float) -> Boolean,
     ) {
         val uri = Uri.parse(uriString)
+        val localFile = when (uri.scheme) {
+            null, "" -> File(uriString)
+            "file" -> uri.path?.let(::File)
+            else -> null
+        }
+        if (localFile != null && !localFile.exists()) {
+            throw java.io.FileNotFoundException("Không tìm thấy nguồn media: $uriString")
+        }
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -262,9 +280,17 @@ internal object MediaPcmDecoder {
             } else {
                 extractor.setDataSource(context, uri, null)
             }
-            val audioTrackIndex = (0 until extractor.trackCount).firstOrNull { idx ->
+            val trackCount = extractor.trackCount
+            if (trackCount <= 0) {
+                throw IllegalStateException("Nguồn media không có track nào hoặc bị hỏng: $uriString")
+            }
+            val audioTrackIndex = (0 until trackCount).firstOrNull { idx ->
                 extractor.getTrackFormat(idx).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw IllegalStateException("Không tìm thấy track âm thanh trong nguồn: $uriString")
+            } ?: if (allowNoAudioTrack) {
+                return
+            } else {
+                throw IllegalStateException("Không tìm thấy track âm thanh trong nguồn: $uriString")
+            }
 
             extractor.selectTrack(audioTrackIndex)
             if (startMs > 0L) {

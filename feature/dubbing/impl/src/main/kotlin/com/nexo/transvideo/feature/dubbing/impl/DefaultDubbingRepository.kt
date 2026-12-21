@@ -101,6 +101,7 @@ class DefaultDubbingRepository(
         dispatchers = dispatchers,
         pipelineNotifier = pipelineNotifier,
         backgroundScope = backgroundScope,
+        videoEditGateway = videoEditGateway,
     )
 
     private val voiceDictManager = DubbingVoiceDictManager(

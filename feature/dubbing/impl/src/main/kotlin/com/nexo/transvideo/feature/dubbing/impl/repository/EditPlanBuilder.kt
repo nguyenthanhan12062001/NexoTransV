@@ -66,18 +66,32 @@ internal object EditPlanBuilder {
         val mainSource = project.mediaSources.firstOrNull { it.id == MAIN_SOURCE_ID }
         val sourcesById = linkedMapOf<String, EditPlanSource>()
         if (project.sourceUriString.isNotBlank()) {
+            val mainMime = mainSource?.mimeType?.takeIf { it.isNotBlank() }
+                ?: if (mainSource?.isImage == true) "image/jpeg" else "video/mp4"
             sourcesById[MAIN_SOURCE_ID] = EditPlanSource(
                 id = MAIN_SOURCE_ID,
                 uriString = project.sourceUriString,
+                mimeType = mainMime,
                 durationUs = ((mainSource?.durationMs ?: project.durationMs).coerceAtLeast(0L)) * 1_000L,
             )
         }
         for (src in project.mediaSources) {
             if (src.uriString.isNotBlank()) {
+                val resolvedMime = when {
+                    src.mimeType.isNotBlank() && (src.mimeType.startsWith("image/", ignoreCase = true) || !src.isImage) -> src.mimeType
+                    src.isImage -> "image/jpeg"
+                    else -> "video/mp4"
+                }
+                val maxUsedEndMs = if (src.isImage) {
+                    clips.filter { it.sourceId == src.id }.maxOfOrNull { it.srcEndMs } ?: src.durationMs
+                } else {
+                    src.durationMs
+                }
                 sourcesById[src.id] = EditPlanSource(
                     id = src.id,
                     uriString = src.uriString,
-                    durationUs = src.durationMs.coerceAtLeast(0L) * 1_000L,
+                    mimeType = resolvedMime,
+                    durationUs = maxOf(src.durationMs, maxUsedEndMs).coerceAtLeast(0L) * 1_000L,
                 )
             }
         }

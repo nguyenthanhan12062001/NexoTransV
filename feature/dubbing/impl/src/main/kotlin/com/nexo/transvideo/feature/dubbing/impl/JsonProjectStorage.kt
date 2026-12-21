@@ -3,8 +3,16 @@ package com.nexo.transvideo.feature.dubbing.impl
 import com.nexo.transvideo.core.model.DubbingProject
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+
+data class CorruptProjectRecord(
+    val projectId: String,
+    val directory: File,
+    val reason: String,
+    val hasBackup: Boolean,
+)
 
 class JsonProjectStorage(
     private val projectsRootDir: File,
@@ -17,6 +25,10 @@ class JsonProjectStorage(
 
     private val projectLocks = ConcurrentHashMap<String, Any>()
 
+    @Volatile
+    var lastCorruptProjects: List<CorruptProjectRecord> = emptyList()
+        private set
+
     private fun lockFor(projectId: String): Any =
         synchronized(projectLocks) {
             projectLocks.getOrPut(projectId) { Any() }
@@ -28,28 +40,87 @@ class JsonProjectStorage(
     fun saveProject(project: DubbingProject) {
         synchronized(lockFor(project.id)) {
             val dir = projectDir(project.id)
-            val target = File(dir, "project.json")
-            writeAtomic(target, json.encodeToString(DubbingProject.serializer(), project))
+            val target = File(dir, PROJECT_FILE_NAME)
+            val encoded = json.encodeToString(DubbingProject.serializer(), project)
+            writeAtomic(target, encoded, keepValidBackup = true)
         }
     }
 
     fun loadAllProjects(): List<DubbingProject> {
-        if (!projectsRootDir.exists()) return emptyList()
-        return projectsRootDir.listFiles()
+        if (!projectsRootDir.exists()) {
+            lastCorruptProjects = emptyList()
+            return emptyList()
+        }
+        val corrupt = ArrayList<CorruptProjectRecord>()
+        val loaded = projectsRootDir.listFiles()
             ?.filter { it.isDirectory }
             ?.mapNotNull { dir ->
                 synchronized(lockFor(dir.name)) {
-                    val f = File(dir, "project.json")
-                    if (!f.exists()) null
-                    else runCatching {
-                        val raw = json.decodeFromString(DubbingProject.serializer(), f.readText(Charsets.UTF_8))
-                        ProjectSchemaMigrator.migrateToLatest(raw)
-                    }.getOrNull()
+                    val primary = File(dir, PROJECT_FILE_NAME)
+                    val backup = File(dir, BACKUP_FILE_NAME)
+                    if (!primary.exists() && !backup.exists()) return@synchronized null
+
+                    val primaryAttempt = if (primary.exists()) {
+                        runCatching { decodeAndMigrate(primary) }
+                    } else {
+                        null
+                    }
+                    if (primaryAttempt != null && primaryAttempt.isSuccess) {
+                        return@synchronized primaryAttempt.getOrThrow()
+                    }
+
+                    // Primary JSON is missing or corrupted — try restoring from last known-good backup.
+                    if (backup.exists()) {
+                        val backupAttempt = runCatching { decodeAndMigrate(backup) }
+                        if (backupAttempt.isSuccess) {
+                            val recovered = backupAttempt.getOrThrow()
+                            runCatching {
+                                writeAtomic(
+                                    primary,
+                                    json.encodeToString(DubbingProject.serializer(), recovered),
+                                    keepValidBackup = false,
+                                )
+                            }
+                            return@synchronized recovered
+                        }
+                    }
+
+                    val reason = primaryAttempt?.exceptionOrNull()?.message
+                        ?: if (!primary.exists()) "Thiếu project.json" else "Không đọc được project.json"
+                    corrupt += CorruptProjectRecord(
+                        projectId = dir.name,
+                        directory = dir,
+                        reason = reason,
+                        hasBackup = backup.exists(),
+                    )
+                    null
                 }
             }
             ?.sortedByDescending { it.updatedAtEpochMs }
             ?: emptyList()
+        lastCorruptProjects = corrupt
+        return loaded
     }
+
+    fun restoreProjectFromBackup(projectId: String): Result<DubbingProject> =
+        synchronized(lockFor(projectId)) {
+            val dir = File(projectsRootDir, projectId)
+            val backup = File(dir, BACKUP_FILE_NAME)
+            val primary = File(dir, PROJECT_FILE_NAME)
+            if (!backup.exists()) {
+                return@synchronized Result.failure(IllegalStateException("Không có bản sao lưu project.json.bak"))
+            }
+            runCatching {
+                val recovered = decodeAndMigrate(backup)
+                writeAtomic(
+                    primary,
+                    json.encodeToString(DubbingProject.serializer(), recovered),
+                    keepValidBackup = false,
+                )
+                lastCorruptProjects = lastCorruptProjects.filterNot { it.projectId == projectId }
+                recovered
+            }
+        }
 
     fun saveWaveform(projectId: String, peaks: List<Float>) {
         synchronized(lockFor(projectId)) {
@@ -72,6 +143,7 @@ class JsonProjectStorage(
     fun deleteProject(projectId: String) {
         synchronized(lockFor(projectId)) {
             File(projectsRootDir, projectId).deleteRecursively()
+            lastCorruptProjects = lastCorruptProjects.filterNot { it.projectId == projectId }
         }
         synchronized(projectLocks) {
             projectLocks.remove(projectId)
@@ -147,18 +219,59 @@ class JsonProjectStorage(
         }
     }
 
-    private fun writeAtomic(target: File, content: String) {
-        target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.tmp")
-        try {
-            tmp.writeText(content, Charsets.UTF_8)
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
+    private fun decodeAndMigrate(file: File): DubbingProject {
+        val raw = json.decodeFromString(DubbingProject.serializer(), file.readText(Charsets.UTF_8))
+        return ProjectSchemaMigrator.migrateToLatest(raw)
+    }
+
+    private fun writeAtomic(target: File, content: String, keepValidBackup: Boolean = false) {
+        val parent = target.parentFile?.apply { mkdirs() }
+        val bytes = content.toByteArray(Charsets.UTF_8)
+
+        if (keepValidBackup && target.exists() && target.length() > 0L) {
+            val existingValid = runCatching {
+                json.decodeFromString(DubbingProject.serializer(), target.readText(Charsets.UTF_8))
+            }.isSuccess
+            if (existingValid) {
+                val backup = File(parent, BACKUP_FILE_NAME)
+                val backupTmp = File(parent, "$BACKUP_FILE_NAME.${UUID.randomUUID()}.tmp")
+                try {
+                    writeBytesSynced(backupTmp, target.readBytes())
+                    replaceFileAtomically(backupTmp, backup)
+                } finally {
+                    runCatching { if (backupTmp.exists()) backupTmp.delete() }
+                }
             }
+        }
+
+        val tmp = File(parent, "${target.name}.${UUID.randomUUID()}.tmp")
+        try {
+            writeBytesSynced(tmp, bytes)
+            replaceFileAtomically(tmp, target)
         } finally {
             runCatching { if (tmp.exists()) tmp.delete() }
         }
+    }
+
+    private fun writeBytesSynced(file: File, bytes: ByteArray) {
+        FileOutputStream(file).use { fos ->
+            fos.write(bytes)
+            fos.flush()
+            runCatching { fos.fd.sync() }
+        }
+    }
+
+    private fun replaceFileAtomically(tmp: File, target: File) {
+        // On POSIX (Android/Linux) rename() atomically replaces an existing regular file
+        // without unlinking target first, preventing data loss on crash mid-write.
+        if (tmp.renameTo(target)) return
+        // Cross-filesystem or non-POSIX fallback: never delete target first.
+        tmp.copyTo(target, overwrite = true)
+    }
+
+    companion object {
+        const val PROJECT_FILE_NAME = "project.json"
+        const val BACKUP_FILE_NAME = "project.json.bak"
     }
 }
 

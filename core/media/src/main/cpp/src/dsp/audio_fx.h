@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace nexo::edit {
@@ -44,6 +45,24 @@ void applyNoiseGate(
 
 // Applies a transparent soft limiter using hyperbolic tangent above kneeThreshold.
 void applySoftLimiter(std::vector<float>& interleaved, float ceiling = 0.98f, float kneeThreshold = 0.80f);
+
+// Applies an AudioFxUtil-equivalent preset ("NONE", "BASS_BOOST", "TREBLE", "WARM", "RADIO", "ECHO_LIGHT").
+void applyAudioEffectPreset(
+    std::vector<float>& interleaved,
+    int32_t channels,
+    double sampleRate,
+    const std::string& preset
+);
+
+// Mixes clipSamples into mixed at startFrame with equal-power fade-in/out over transition overlaps.
+void mixClipWithOverlapCrossfade(
+    std::vector<float>& mixed,
+    const std::vector<float>& clipSamples,
+    int32_t channels,
+    size_t startFrame,
+    size_t overlapInFrames,
+    size_t overlapOutFrames
+);
 
 }  // namespace nexo::edit
 

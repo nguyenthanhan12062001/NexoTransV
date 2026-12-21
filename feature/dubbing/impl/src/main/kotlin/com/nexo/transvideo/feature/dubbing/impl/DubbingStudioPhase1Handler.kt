@@ -28,16 +28,13 @@ internal class DubbingStudioPhase1Handler(
     private val localState: MutableStateFlow<LocalStudioState>,
     private val undoStack: EditUndoStack,
     private val currentState: () -> DubbingStudioUiState,
+    private val latestProject: () -> DubbingProject?,
     private val sendEffect: (DubbingStudioEffect) -> Unit,
     private val currentSnapshot: (DubbingProject) -> ProjectEditSnapshot,
-    private val commitEdit: (
-        proj: DubbingProject,
-        nextClips: List<VideoClip>,
-        nextSegments: List<DubSegment>,
-        nextImported: List<DubSegment>,
-        nextSelectedClipId: String?,
-        nextMusicTracks: List<AudioOverlayTrack>?,
+    private val enqueueEdit: (
+        build: (DubbingProject, ProjectEditSnapshot) -> DubbingStudioEditHandler.PendingQueuedEdit?,
     ) -> Unit,
+    private val enqueueTask: (suspend () -> Unit) -> Unit,
 ) {
     fun handleEvent(event: DubbingStudioUiEvent): Boolean {
         when (event) {
@@ -87,111 +84,146 @@ internal class DubbingStudioPhase1Handler(
         return true
     }
 
+    private fun pendingFrom(
+        proj: DubbingProject,
+        clips: List<VideoClip>,
+        segments: List<DubSegment>,
+        imported: List<DubSegment>,
+        selectedClipId: String? = localState.value.selectedClipId,
+        musicTracks: List<AudioOverlayTrack> = proj.musicTracks,
+        preStateUpdate: ((LocalStudioState) -> LocalStudioState)? = null,
+    ) = DubbingStudioEditHandler.PendingQueuedEdit(
+        nextClips = clips,
+        nextSegments = segments,
+        nextImported = imported,
+        nextSelectedClipId = selectedClipId,
+        nextCanvas = proj.canvas,
+        nextOverlays = proj.overlays,
+        nextMusicTracks = musicTracks,
+        nextExportConfig = proj.exportConfig,
+        nextTracks = proj.tracks,
+        nextMarkers = proj.markers,
+        nextEffectClips = proj.effectClips,
+        nextMainTrackMagnet = proj.mainTrackMagnet,
+        nextCoverFrameMs = proj.coverFrameMs,
+        nextSubtitleTextStyle = proj.subtitleTextStyle,
+        preStateUpdate = preStateUpdate,
+    )
+
     private fun handleBatchDeleteClips() {
-        val proj = currentState().project ?: return
-        val snapshot = currentSnapshot(proj)
         val ids = localState.value.selectedClipIds
         if (ids.isEmpty()) return
-        if (ids.size >= snapshot.videoClips.size) {
-            sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_delete_last_clip_err)))
-            return
+        enqueueEdit { proj, snapshot ->
+            if (ids.size >= snapshot.videoClips.size) {
+                sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_delete_last_clip_err)))
+                return@enqueueEdit null
+            }
+            val res = EditOps.batchDeleteClips(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, ids)
+            if (res.clips == snapshot.videoClips) return@enqueueEdit null
+            pendingFrom(
+                proj = proj,
+                clips = res.clips,
+                segments = res.segments,
+                imported = res.importedSegments,
+                selectedClipId = res.clips.firstOrNull()?.id,
+                preStateUpdate = { it.copy(selectedClipIds = emptySet(), isClipMultiSelectActive = false) },
+            )
         }
-        val res = EditOps.batchDeleteClips(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, ids)
-        if (res.clips == snapshot.videoClips) return
-        localState.update { it.copy(selectedClipIds = emptySet(), isClipMultiSelectActive = false) }
-        commitEdit(proj, res.clips, res.segments, res.importedSegments, res.clips.firstOrNull()?.id, null)
     }
 
     private fun handleBatchSetSpeed(speed: Float) {
-        val proj = currentState().project ?: return
-        val snapshot = currentSnapshot(proj)
         val ids = localState.value.selectedClipIds
         if (ids.isEmpty()) return
-        val res = EditOps.batchSetSpeed(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, ids, speed)
-        if (res.clips == snapshot.videoClips) return
-        commitEdit(proj, res.clips, res.segments, res.importedSegments, localState.value.selectedClipId, null)
+        enqueueEdit { proj, snapshot ->
+            val res = EditOps.batchSetSpeed(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, ids, speed)
+            if (res.clips == snapshot.videoClips) return@enqueueEdit null
+            pendingFrom(proj, res.clips, res.segments, res.importedSegments)
+        }
     }
 
     private fun handleBatchSetVolume(volume: Float) {
-        val proj = currentState().project ?: return
-        val snapshot = currentSnapshot(proj)
         val ids = localState.value.selectedClipIds
         if (ids.isEmpty()) return
-        val res = EditOps.batchSetVolume(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, ids, volume)
-        if (res.clips == snapshot.videoClips) return
-        commitEdit(proj, res.clips, res.segments, res.importedSegments, localState.value.selectedClipId, null)
+        enqueueEdit { proj, snapshot ->
+            val res = EditOps.batchSetVolume(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, ids, volume)
+            if (res.clips == snapshot.videoClips) return@enqueueEdit null
+            pendingFrom(proj, res.clips, res.segments, res.importedSegments)
+        }
     }
 
     private fun handleSetClipFreezeHoldMs(clipId: String, holdMs: Long) {
-        val proj = currentState().project ?: return
-        val snapshot = currentSnapshot(proj)
-        val res = EditOps.setFreezeHoldMs(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, clipId, holdMs)
-        if (res.clips == snapshot.videoClips) return
-        commitEdit(proj, res.clips, res.segments, res.importedSegments, localState.value.selectedClipId, null)
+        enqueueEdit { proj, snapshot ->
+            val res = EditOps.setFreezeHoldMs(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, clipId, holdMs)
+            if (res.clips == snapshot.videoClips) return@enqueueEdit null
+            pendingFrom(proj, res.clips, res.segments, res.importedSegments)
+        }
     }
 
     private fun handleSetClipVolumeKeyframes(clipId: String, keyframes: List<FloatKeyframe>) {
-        val proj = currentState().project ?: return
-        val snapshot = currentSnapshot(proj)
-        val res = EditOps.setClipVolumeKeyframes(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, clipId, keyframes)
-        if (res.clips == snapshot.videoClips) return
-        commitEdit(proj, res.clips, res.segments, res.importedSegments, localState.value.selectedClipId, null)
+        enqueueEdit { proj, snapshot ->
+            val res = EditOps.setClipVolumeKeyframes(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, clipId, keyframes)
+            if (res.clips == snapshot.videoClips) return@enqueueEdit null
+            pendingFrom(proj, res.clips, res.segments, res.importedSegments)
+        }
     }
 
     private fun handleToggleClipVolumeKeyframe(clipId: String) {
-        val proj = currentState().project ?: return
-        val snapshot = currentSnapshot(proj)
-        val clipIndex = snapshot.videoClips.indexOfFirst { it.id == clipId }
-        if (clipIndex < 0) return
-        val clip = snapshot.videoClips[clipIndex]
-        val clipStartMs = TimelineMapper.clipStartMs(snapshot.videoClips, clipIndex)
-        val relMs = (localState.value.playheadMs - clipStartMs).coerceIn(0L, clip.timelineDurationMs)
-        val exists = clip.volumeKeyframes.any { abs(it.tMs - relMs) <= 50L }
-        val nextKfs = if (exists) {
-            EditOps.deleteFloatKeyframe(clip.volumeKeyframes, relMs, toleranceMs = 50L)
-        } else {
-            EditOps.addOrUpdateFloatKeyframe(
-                clip.volumeKeyframes,
-                FloatKeyframe(tMs = relMs, value = clip.volume.coerceIn(0f, 2f)),
-                toleranceMs = 50L,
-            )
+        val atMs = localState.value.playheadMs
+        enqueueEdit { proj, snapshot ->
+            val clipIndex = snapshot.videoClips.indexOfFirst { it.id == clipId }
+            if (clipIndex < 0) return@enqueueEdit null
+            val clip = snapshot.videoClips[clipIndex]
+            val clipStartMs = TimelineMapper.clipStartMs(snapshot.videoClips, clipIndex)
+            val relMs = (atMs - clipStartMs).coerceIn(0L, clip.timelineDurationMs)
+            val exists = clip.volumeKeyframes.any { abs(it.tMs - relMs) <= 50L }
+            val nextKfs = if (exists) {
+                EditOps.deleteFloatKeyframe(clip.volumeKeyframes, relMs, toleranceMs = 50L)
+            } else {
+                EditOps.addOrUpdateFloatKeyframe(
+                    clip.volumeKeyframes,
+                    FloatKeyframe(tMs = relMs, value = clip.volume.coerceIn(0f, 2f)),
+                    toleranceMs = 50L,
+                )
+            }
+            val res = EditOps.setClipVolumeKeyframes(snapshot.videoClips, snapshot.segments, snapshot.importedSegments, clipId, nextKfs)
+            if (res.clips == snapshot.videoClips) return@enqueueEdit null
+            pendingFrom(proj, res.clips, res.segments, res.importedSegments)
         }
-        handleSetClipVolumeKeyframes(clipId, nextKfs)
     }
 
     private fun handleToggleMusicAnchor(trackId: String) {
-        val proj = currentState().project ?: return
-        val snapshot = currentSnapshot(proj)
-        val track = snapshot.musicTracks.firstOrNull { it.id == trackId } ?: return
-        val nextTrack = if (track.anchor != null) {
-            track.copy(anchor = null)
-        } else {
-            val pos = TimelineMapper.timelineToSource(snapshot.videoClips, track.startMs)
-            val clip = snapshot.videoClips.getOrNull(pos.clipIndex) ?: return
-            val clipStart = TimelineMapper.clipStartMs(snapshot.videoClips, pos.clipIndex)
-            val offset = (track.startMs - clipStart).coerceIn(0L, clip.timelineDurationMs)
-            track.copy(anchor = TimelineAnchor(clipId = clip.id, offsetMs = offset))
+        enqueueEdit { proj, snapshot ->
+            val track = snapshot.musicTracks.firstOrNull { it.id == trackId } ?: return@enqueueEdit null
+            val nextTrack = if (track.anchor != null) {
+                track.copy(anchor = null)
+            } else {
+                val pos = TimelineMapper.timelineToSource(snapshot.videoClips, track.startMs)
+                val clip = snapshot.videoClips.getOrNull(pos.clipIndex) ?: return@enqueueEdit null
+                val clipStart = TimelineMapper.clipStartMs(snapshot.videoClips, pos.clipIndex)
+                val offset = (track.startMs - clipStart).coerceIn(0L, clip.timelineDurationMs)
+                track.copy(anchor = TimelineAnchor(clipId = clip.id, offsetMs = offset))
+            }
+            val nextTracks = snapshot.musicTracks.map { if (it.id == trackId) nextTrack else it }
+            pendingFrom(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, musicTracks = nextTracks)
         }
-        val nextTracks = snapshot.musicTracks.map { if (it.id == trackId) nextTrack else it }
-        commitEdit(proj, snapshot.videoClips, snapshot.segments, snapshot.importedSegments, localState.value.selectedClipId, nextTracks)
     }
 
     private fun handleExtractSelectedClipAudio(linkToClip: Boolean) {
-        val proj = currentState().project ?: return
         val clipId = localState.value.selectedClipId ?: run {
             sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_need_clip_err)))
             return
         }
-        val before = currentSnapshot(proj)
-        undoStack.pushBeforeEdit(before)
-        localState.update {
-            it.copy(
-                canUndo = undoStack.canUndo,
-                canRedo = undoStack.canRedo,
-                lastExportedEditRevision = it.lastExportedEditRevision ?: proj.editRevision,
-            )
-        }
-        scope.launch {
+        enqueueTask {
+            val proj = latestProject() ?: return@enqueueTask
+            val before = currentSnapshot(proj)
+            undoStack.pushBeforeEdit(before)
+            localState.update {
+                it.copy(
+                    canUndo = undoStack.canUndo,
+                    canRedo = undoStack.canRedo,
+                    lastExportedEditRevision = it.lastExportedEditRevision ?: proj.editRevision,
+                )
+            }
             dubbingRepository.extractClipAudio(projectId, clipId, linkToClip)
                 .onSuccess { updated ->
                     val newTrackId = updated.musicTracks.lastOrNull()?.id
@@ -216,7 +248,7 @@ internal class DubbingStudioPhase1Handler(
 
     private fun handleSetCoverFrameAtPlayhead() {
         val frameMs = localState.value.playheadMs.coerceAtLeast(0L)
-        scope.launch {
+        enqueueTask {
             dubbingRepository.setCoverFrame(projectId, frameMs)
                 .onSuccess {
                     sendEffect(DubbingStudioEffect.TriggerHaptic)

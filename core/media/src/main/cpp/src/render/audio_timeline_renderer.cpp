@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <unordered_map>
 #include <vector>
 
@@ -140,6 +141,11 @@ Status decodeAudioRange(
     AMediaFormat* fmt = nullptr;
     const char* mime = nullptr;
     const size_t trackCount = AMediaExtractor_getTrackCount(extractor);
+    if (trackCount == 0) {
+        AMediaExtractor_delete(extractor);
+        errorOut = "Media source contains no tracks (corrupt or unsupported): " + pathOrUri;
+        return Status::IoError;
+    }
     for (size_t i = 0; i < trackCount; ++i) {
         AMediaFormat* tf = AMediaExtractor_getTrackFormat(extractor, i);
         if (!tf) continue;
@@ -157,7 +163,7 @@ Status decodeAudioRange(
     if (audioTrack < 0 || !fmt || !mime) {
         if (fmt) AMediaFormat_delete(fmt);
         AMediaExtractor_delete(extractor);
-        // Silent audio when source video has no audio track.
+        // Silent audio when valid container has video/other tracks and no audio track.
         return Status::Ok;
     }
 
@@ -237,16 +243,38 @@ Status decodeAudioRange(
             if ((info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0) {
                 sawOutputEos = true;
             }
-            if (info.size > 0 && (endUs <= startUs || info.presentationTimeUs <= endUs)) {
+            if (info.size > 0 && (endUs <= startUs || info.presentationTimeUs < endUs)) {
                 size_t outSize = 0;
                 uint8_t* outBuf = AMediaCodec_getOutputBuffer(codec, static_cast<size_t>(outIdx), &outSize);
-                if (outBuf && info.presentationTimeUs + 50000 >= startUs) {
-                    const size_t sampleCount = static_cast<size_t>(info.size) / sizeof(int16_t);
-                    const auto* pcm = reinterpret_cast<const int16_t*>(outBuf + info.offset);
-                    const size_t prevSize = out.samples.size();
-                    out.samples.resize(prevSize + sampleCount);
-                    for (size_t s = 0; s < sampleCount; ++s) {
-                        out.samples[prevSize + s] = static_cast<float>(pcm[s]) / 32768.0f;
+                if (outBuf) {
+                    const size_t ch = static_cast<size_t>(std::max(1, out.channels));
+                    const size_t totalFrames = (static_cast<size_t>(info.size) / sizeof(int16_t)) / ch;
+                    const int64_t srSafe = std::max(1, out.sampleRate);
+                    const int64_t bufDurUs = (static_cast<int64_t>(totalFrames) * 1'000'000LL) / srSafe;
+                    const int64_t bufEndUs = info.presentationTimeUs + bufDurUs;
+                    if (bufEndUs > startUs && totalFrames > 0) {
+                        size_t startFrame = 0;
+                        if (info.presentationTimeUs < startUs) {
+                            startFrame = static_cast<size_t>(
+                                std::min<int64_t>(static_cast<int64_t>(totalFrames),
+                                                  ((startUs - info.presentationTimeUs) * srSafe) / 1'000'000LL));
+                        }
+                        size_t endFrame = totalFrames;
+                        if (endUs > startUs && bufEndUs > endUs) {
+                            endFrame = static_cast<size_t>(
+                                std::min<int64_t>(static_cast<int64_t>(totalFrames),
+                                                  ((endUs - info.presentationTimeUs) * srSafe) / 1'000'000LL));
+                        }
+                        if (endFrame > startFrame) {
+                            const size_t keepSamples = (endFrame - startFrame) * ch;
+                            const size_t offsetSamples = startFrame * ch;
+                            const auto* pcm = reinterpret_cast<const int16_t*>(outBuf + info.offset);
+                            const size_t prevSize = out.samples.size();
+                            out.samples.resize(prevSize + keepSamples);
+                            for (size_t s = 0; s < keepSamples; ++s) {
+                                out.samples[prevSize + s] = static_cast<float>(pcm[offsetSamples + s]) / 32768.0f;
+                            }
+                        }
                     }
                 }
             }
@@ -277,8 +305,38 @@ Status renderAudioTimeline(
     const int32_t targetRate = plan.audioSampleRate > 0 ? plan.audioSampleRate : 48000;
     const int32_t targetCh = std::clamp(plan.audioChannels, 1, 2);
 
-    std::vector<float> mixed;
+    const int64_t totalTimelineUs = totalTimelineDurationUs(plan.clips);
+    const size_t totalFrames = static_cast<size_t>(
+        std::max<int64_t>(1, (totalTimelineUs * targetRate) / 1'000'000));
+    const std::vector<int64_t> offsetsUs = clipStartOffsetsUs(plan.clips);
     const size_t clipCount = plan.clips.size();
+
+    struct TempAudioSpan {
+        std::string path;
+        size_t startFrame = 0;
+        size_t frameCount = 0;
+    };
+    struct TempSpanGuard {
+        std::vector<TempAudioSpan> spans;
+        ~TempSpanGuard() {
+            for (const auto& sp : spans) {
+                if (!sp.path.empty()) std::remove(sp.path.c_str());
+            }
+        }
+    } spanGuard;
+
+    auto writeTempFloatSpan = [&](const std::string& path,
+                                  const std::vector<float>& interleaved,
+                                  size_t frameCount) -> bool {
+        if (frameCount == 0 || interleaved.empty()) return true;
+        std::ofstream os(path, std::ios::binary | std::ios::trunc);
+        if (!os.is_open()) return false;
+        const size_t sampleCount = std::min(interleaved.size(), frameCount * static_cast<size_t>(targetCh));
+        os.write(reinterpret_cast<const char*>(interleaved.data()),
+                 static_cast<std::streamsize>(sampleCount * sizeof(float)));
+        os.flush();
+        return os.good();
+    };
 
     for (size_t i = 0; i < clipCount; ++i) {
         if (isCancelled && isCancelled()) {
@@ -288,23 +346,32 @@ Status renderAudioTimeline(
         const auto& clip = plan.clips[i];
         const SourceSpec* src = findSource(plan, clip.sourceId);
         if (!src) {
-            errorOut = "Clip references missing source: " + clip.sourceId;
+            errorOut = "Clip " + clip.id + " references missing source: " + clip.sourceId;
             return Status::InvalidPlan;
         }
 
+        const bool isImageSource = (src->mimeType.rfind("image/", 0) == 0);
         const bool isFreezeHold = (clip.freezeAtSrcUs >= 0 && clip.freezeHoldUs > 0);
         const int64_t expectedClipDurUs = clipTimelineDurationUs(clip);
         const size_t expectedFrames = static_cast<size_t>(
             std::max<int64_t>(1, (expectedClipDurUs * targetRate) / 1'000'000));
 
-        std::vector<float> clipSamples(expectedFrames * static_cast<size_t>(targetCh), 0.0f);
-        if (!isFreezeHold && !clip.muted && (clip.volume > 0.0001 || !clip.volumeKeyframes.empty())) {
+        if (!isImageSource && !isFreezeHold && !clip.muted &&
+            (clip.volume > 0.0001 || !clip.volumeKeyframes.empty())) {
             DecodedAudio decoded;
+            std::string clipErr;
             const Status dst = decodeAudioRange(
-                src->uriString, src->fd, clip.srcStartUs, clip.srcEndUs, decoded, isCancelled, errorOut);
-            if (dst == Status::Cancelled || dst == Status::Unsupported) return dst;
-            if (dst == Status::Ok && !decoded.samples.empty()) {
+                src->uriString, src->fd, clip.srcStartUs, clip.srcEndUs, decoded, isCancelled, clipErr);
+            if (dst != Status::Ok) {
+                errorOut = (dst == Status::Cancelled)
+                    ? "Cancelled"
+                    : ("Clip " + clip.id + ": " + clipErr);
+                return dst;
+            }
+            if (!decoded.samples.empty()) {
                 std::vector<float> chFixed = convertChannels(decoded.samples, decoded.channels, targetCh);
+                decoded.samples.clear();
+                decoded.samples.shrink_to_fit();
                 std::vector<float> resampled = (decoded.sampleRate != targetRate)
                     ? resampleLinear(chFixed, targetCh, decoded.sampleRate, targetRate)
                     : std::move(chFixed);
@@ -328,35 +395,83 @@ Status renderAudioTimeline(
                     clip.muted,
                     clip.fadeInUs,
                     clip.fadeOutUs);
-                const size_t copyCount = std::min(clipSamples.size(), stretched.size());
-                std::copy_n(stretched.data(), copyCount, clipSamples.data());
+
+                const size_t startFrame = static_cast<size_t>(
+                    std::max<int64_t>(0, (offsetsUs[i] * targetRate) / 1'000'000));
+                const size_t usableFrames = std::min(expectedFrames, stretched.size() / static_cast<size_t>(targetCh));
+                const int64_t overlapInUs = clipTransitionOverlapUs(plan.clips, i);
+                const int64_t overlapOutUs = (i + 1 < clipCount) ? clipTransitionOverlapUs(plan.clips, i + 1) : 0;
+                const size_t inFrames = static_cast<size_t>(std::max<int64_t>(0, (overlapInUs * targetRate) / 1'000'000));
+                const size_t outFrames = static_cast<size_t>(std::max<int64_t>(0, (overlapOutUs * targetRate) / 1'000'000));
+                constexpr double kHalfPi = 1.5707963267948966;
+                for (size_t f = 0; f < usableFrames; ++f) {
+                    float gain = 1.0f;
+                    if (inFrames > 0 && f < inFrames) {
+                        const double p = (static_cast<double>(f) + 0.5) / static_cast<double>(inFrames);
+                        gain *= static_cast<float>(std::sin(p * kHalfPi));
+                    }
+                    if (outFrames > 0 && usableFrames >= outFrames && f >= (usableFrames - outFrames)) {
+                        const size_t rem = (usableFrames - 1) - f;
+                        const double p = (static_cast<double>(rem) + 0.5) / static_cast<double>(outFrames);
+                        gain *= static_cast<float>(std::sin(p * kHalfPi));
+                    }
+                    if (gain < 0.9999f) {
+                        for (int32_t c = 0; c < targetCh; ++c) {
+                            stretched[f * static_cast<size_t>(targetCh) + static_cast<size_t>(c)] *= gain;
+                        }
+                    }
+                }
+                const size_t clampedFrames = (startFrame < totalFrames)
+                    ? std::min(usableFrames, totalFrames - startFrame)
+                    : 0;
+                if (clampedFrames > 0) {
+                    const std::string partPath = outWavPath + ".c" + std::to_string(i) + ".f32";
+                    if (!writeTempFloatSpan(partPath, stretched, clampedFrames)) {
+                        std::remove(partPath.c_str());
+                        errorOut = "Failed to stage clip audio temp chunk";
+                        return Status::IoError;
+                    }
+                    spanGuard.spans.push_back({partPath, startFrame, clampedFrames});
+                }
             }
         }
 
-        mixed.insert(mixed.end(), clipSamples.begin(), clipSamples.end());
         if (onProgress) {
-            onProgress(static_cast<float>(i + 1) / static_cast<float>(std::max<size_t>(1, clipCount)) * 0.85f, "audio_clips");
+            onProgress(static_cast<float>(i + 1) / static_cast<float>(std::max<size_t>(1, clipCount)) * 0.65f, "audio_clips");
         }
     }
 
-    // Mix optional music tracks on top of timeline audio.
-    const size_t totalFrames = mixed.size() / static_cast<size_t>(targetCh);
-    for (const auto& mt : plan.musicTracks) {
+    // Decode & stage optional music tracks one at a time.
+    for (size_t m = 0; m < plan.musicTracks.size(); ++m) {
         if (isCancelled && isCancelled()) {
             errorOut = "Cancelled";
             return Status::Cancelled;
         }
-        if (mt.uriString.empty() && mt.fd < 0) continue;
+        const auto& mt = plan.musicTracks[m];
+        if ((mt.uriString.empty() && mt.fd < 0) ||
+            (mt.volume <= 0.0001 && mt.volumeKeyframes.empty())) {
+            continue;
+        }
         DecodedAudio music;
-        const int64_t endUs = mt.durationUs > 0 ? mt.durationUs : 0;
-        const Status mst = decodeAudioRange(mt.uriString, mt.fd, 0, endUs, music, isCancelled, errorOut);
-        if (mst == Status::Cancelled || mst == Status::Unsupported) return mst;
-        if (mst != Status::Ok || music.samples.empty()) continue;
+        std::string musicErr;
+        const int64_t trimStartUs = std::max<int64_t>(0, mt.trimOffsetUs);
+        const int64_t endUs = (mt.durationUs > 0) ? (trimStartUs + mt.durationUs) : 0;
+        const Status mst = decodeAudioRange(mt.uriString, mt.fd, trimStartUs, endUs, music, isCancelled, musicErr);
+        if (mst != Status::Ok) {
+            errorOut = (mst == Status::Cancelled)
+                ? "Cancelled"
+                : ("Music " + mt.id + ": " + musicErr);
+            return mst;
+        }
+        if (music.samples.empty()) continue;
 
         std::vector<float> chFixed = convertChannels(music.samples, music.channels, targetCh);
+        music.samples.clear();
+        music.samples.shrink_to_fit();
         std::vector<float> resampled = (music.sampleRate != targetRate)
             ? resampleLinear(chFixed, targetCh, music.sampleRate, targetRate)
             : std::move(chFixed);
+        applyAudioEffectPreset(resampled, targetCh, static_cast<double>(targetRate), mt.audioEffect);
         applyGainKeyframesAndFades(
             resampled,
             targetCh,
@@ -368,26 +483,89 @@ Status renderAudioTimeline(
             mt.fadeOutUs);
         const size_t startFrame = static_cast<size_t>(std::max<int64_t>(0, (mt.startUs * targetRate) / 1'000'000));
         const size_t musicFrames = resampled.size() / static_cast<size_t>(targetCh);
-        for (size_t f = 0; f < musicFrames && (startFrame + f) < totalFrames; ++f) {
-            for (int32_t c = 0; c < targetCh; ++c) {
-                const size_t dstIdx = (startFrame + f) * static_cast<size_t>(targetCh) + static_cast<size_t>(c);
-                const size_t srcIdx = f * static_cast<size_t>(targetCh) + static_cast<size_t>(c);
-                mixed[dstIdx] += resampled[srcIdx];
+        const size_t clampedFrames = (startFrame < totalFrames)
+            ? std::min(musicFrames, totalFrames - startFrame)
+            : 0;
+        if (clampedFrames > 0) {
+            const std::string partPath = outWavPath + ".m" + std::to_string(m) + ".f32";
+            if (!writeTempFloatSpan(partPath, resampled, clampedFrames)) {
+                std::remove(partPath.c_str());
+                errorOut = "Failed to stage music temp chunk";
+                return Status::IoError;
             }
+            spanGuard.spans.push_back({partPath, startFrame, clampedFrames});
         }
     }
 
-    // Transparent soft-knee limiting avoids harsh clipping when voice + music sum above 0 dBFS.
-    applySoftLimiter(mixed, 0.98f, 0.82f);
-
+    // Stream mix in bounded 4-second chunks -> apply soft limiter -> write PCM16 via WavStreamWriter.
     const std::string tmpWav = outWavPath + ".tmp";
-    WavData wav;
-    wav.sampleRate = targetRate;
-    wav.channels = targetCh;
-    wav.samples = std::move(mixed);
-    if (!writeWav16(tmpWav, wav)) {
+    WavStreamWriter writer;
+    if (!writer.open(tmpWav, targetRate, targetCh)) {
+        errorOut = "Failed to open temporary streaming timeline WAV";
+        return Status::IoError;
+    }
+
+    const size_t kChunkFrames = static_cast<size_t>(targetRate) * 4u;
+    std::vector<float> chunkBuf;
+    std::vector<float> spanReadBuf;
+    for (size_t chunkStart = 0; chunkStart < totalFrames; chunkStart += kChunkFrames) {
+        if (isCancelled && isCancelled()) {
+            writer.abort();
+            errorOut = "Cancelled";
+            return Status::Cancelled;
+        }
+        const size_t chunkFrames = std::min(kChunkFrames, totalFrames - chunkStart);
+        const size_t chunkEnd = chunkStart + chunkFrames;
+        chunkBuf.assign(chunkFrames * static_cast<size_t>(targetCh), 0.0f);
+
+        for (const auto& sp : spanGuard.spans) {
+            const size_t spEnd = sp.startFrame + sp.frameCount;
+            if (spEnd <= chunkStart || sp.startFrame >= chunkEnd) continue;
+            const size_t ovStart = std::max(chunkStart, sp.startFrame);
+            const size_t ovEnd = std::min(chunkEnd, spEnd);
+            const size_t ovFrames = ovEnd - ovStart;
+            if (ovFrames == 0) continue;
+
+            const size_t samplesToRead = ovFrames * static_cast<size_t>(targetCh);
+            spanReadBuf.resize(samplesToRead);
+            std::ifstream is(sp.path, std::ios::binary);
+            if (!is.is_open()) {
+                writer.abort();
+                errorOut = "Failed to open staged audio span";
+                return Status::IoError;
+            }
+            const std::streamoff byteOffset = static_cast<std::streamoff>(
+                (ovStart - sp.startFrame) * static_cast<size_t>(targetCh) * sizeof(float));
+            is.seekg(byteOffset, std::ios::beg);
+            is.read(reinterpret_cast<char*>(spanReadBuf.data()),
+                    static_cast<std::streamsize>(samplesToRead * sizeof(float)));
+            if (!is.good()) {
+                writer.abort();
+                errorOut = "Failed to read staged audio span";
+                return Status::IoError;
+            }
+            const size_t dstBase = (ovStart - chunkStart) * static_cast<size_t>(targetCh);
+            for (size_t k = 0; k < samplesToRead; ++k) {
+                chunkBuf[dstBase + k] += spanReadBuf[k];
+            }
+        }
+
+        // Stateless soft-knee limiter per chunk keeps headroom identical to full-buffer pass.
+        applySoftLimiter(chunkBuf, 0.98f, 0.82f);
+        if (!writer.writeFloats(chunkBuf.data(), chunkBuf.size())) {
+            writer.abort();
+            errorOut = "Failed to write streaming timeline WAV chunk";
+            return Status::IoError;
+        }
+        if (onProgress) {
+            const float mixRatio = static_cast<float>(chunkEnd) / static_cast<float>(totalFrames);
+            onProgress(0.65f + mixRatio * 0.30f, "audio_mix_stream");
+        }
+    }
+
+    if (!writer.finalize()) {
         std::remove(tmpWav.c_str());
-        errorOut = "Failed to write temporary timeline WAV";
+        errorOut = "Failed to finalize streaming timeline WAV";
         return Status::IoError;
     }
     if (!atomicRenameFile(tmpWav, outWavPath)) {

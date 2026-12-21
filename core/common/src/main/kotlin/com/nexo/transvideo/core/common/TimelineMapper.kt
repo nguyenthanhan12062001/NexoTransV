@@ -17,10 +17,24 @@ object TimelineMapper {
         val srcMs: Long,
     )
 
+    fun transitionOverlapMs(clips: List<VideoClip>, clipIndex: Int): Long {
+        if (clipIndex <= 0 || clipIndex >= clips.size) return 0L
+        val tr = clips[clipIndex].transitionIn
+        if (!tr.isEnabled()) return 0L
+        val prevDur = clips[clipIndex - 1].timelineDurationMs
+        val curDur = clips[clipIndex].timelineDurationMs
+        val maxAllow = minOf(prevDur / 2L, curDur / 2L, 2_000L)
+        if (maxAllow < 100L) return 0L
+        return tr.durationMs.coerceIn(100L, maxAllow)
+    }
+
     fun clipStartOffsetsMs(clips: List<VideoClip>): LongArray {
         val offsets = LongArray(clips.size)
         var cursor = 0L
         for (i in clips.indices) {
+            if (i > 0) {
+                cursor = (cursor - transitionOverlapMs(clips, i)).coerceAtLeast(offsets[i - 1])
+            }
             offsets[i] = cursor
             cursor += clips[i].timelineDurationMs
         }
@@ -29,19 +43,14 @@ object TimelineMapper {
 
     fun clipStartMs(clips: List<VideoClip>, clipIndex: Int): Long {
         if (clipIndex <= 0 || clips.isEmpty()) return 0L
-        var cursor = 0L
-        val limit = clipIndex.coerceAtMost(clips.size)
-        for (i in 0 until limit) {
-            cursor += clips[i].timelineDurationMs
-        }
-        return cursor
+        val offsets = clipStartOffsetsMs(clips)
+        return if (clipIndex < offsets.size) offsets[clipIndex] else totalDurationMs(clips)
     }
 
     fun totalDurationMs(clips: List<VideoClip>, fallbackDurationMs: Long = 0L): Long {
         if (clips.isEmpty()) return fallbackDurationMs.coerceAtLeast(0L)
-        var sum = 0L
-        for (clip in clips) sum += clip.timelineDurationMs
-        return sum
+        val offsets = clipStartOffsetsMs(clips)
+        return offsets.last() + clips.last().timelineDurationMs
     }
 
     /**
@@ -54,8 +63,9 @@ object TimelineMapper {
         sourceId: String = MAIN_SOURCE_ID,
     ): Long? {
         if (clips.isEmpty()) return srcMs.coerceAtLeast(0L)
-        var cursor = 0L
-        for (clip in clips) {
+        val offsets = clipStartOffsetsMs(clips)
+        for (i in clips.indices) {
+            val clip = clips[i]
             val dur = clip.timelineDurationMs
             if (clip.sourceId == sourceId && srcMs in clip.srcStartMs..clip.srcEndMs) {
                 val srcOffset = (srcMs - clip.srcStartMs).coerceIn(0L, clip.sourceDurationMs)
@@ -65,9 +75,8 @@ object TimelineMapper {
                 } else {
                     (effectiveOffset / clip.safeSpeed.toDouble()).toLong()
                 }
-                return cursor + offset.coerceIn(0L, dur)
+                return offsets[i] + offset.coerceIn(0L, dur)
             }
-            cursor += dur
         }
         return null
     }
@@ -89,13 +98,14 @@ object TimelineMapper {
             )
         }
         val clamped = timelineMs.coerceAtLeast(0L)
-        var cursor = 0L
+        val offsets = clipStartOffsetsMs(clips)
         for (i in clips.indices) {
             val clip = clips[i]
             val dur = clip.timelineDurationMs
             val isLast = i == clips.lastIndex
-            if (clamped < cursor + dur || isLast) {
-                val localTl = (clamped - cursor).coerceIn(0L, dur)
+            val clipEnd = if (isLast) offsets[i] + dur else offsets[i + 1]
+            if (clamped < clipEnd || isLast) {
+                val localTl = (clamped - offsets[i]).coerceIn(0L, dur)
                 val rawSrcOffset = if (clip.speedCurve?.isActive() == true) {
                     SpeedCurveMapper.timelineOffsetToSourceOffset(localTl, clip.sourceDurationMs, clip.speedCurve)
                 } else {
@@ -110,7 +120,6 @@ object TimelineMapper {
                     srcMs = srcPos,
                 )
             }
-            cursor += dur
         }
         val last = clips.last()
         return SourcePosition(clips.lastIndex, last.id, last.sourceId, last.srcEndMs)
