@@ -15,16 +15,27 @@
 -keepattributes SourceFile,LineNumberTable
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Native JNI bridges & callbacks
--keepclasseswithmembernames class com.nexo.transvideo.nativebridge.** { *; }
--keepclasseswithmembernames class com.nexo.transvideo.core.media.edit.NativeEditBridge { *; }
+# Native JNI bridges & service entry point
+-keep class com.nexo.transvideo.nativebridge.NativeNexoBridge { *; }
+-keep class com.nexo.transvideo.core.media.edit.NativeEditBridge { *; }
 -keep class com.nexo.transvideo.core.speech.ipc.NativeWorkerService { *; }
 
-# ONNX Runtime Java/JNI bindings
+# Native JNI reflection callbacks (invoked via GetMethodID across packages)
+-keep interface com.nexo.transvideo.nativebridge.NativeAudioSink { *; }
+-keep class * implements com.nexo.transvideo.nativebridge.NativeAudioSink {
+    public boolean onPcmChunk(float[], int);
+}
+-keep interface com.nexo.transvideo.core.media.edit.NativeEditSink { *; }
+-keep class * implements com.nexo.transvideo.core.media.edit.NativeEditSink {
+    public void onProgress(float, java.lang.String);
+    public boolean isCancelled();
+}
+
+# ONNX Runtime Java/JNI bindings (incl. QNN EP)
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
 
-# kotlinx.serialization
+# kotlinx.serialization (R8 Full Mode safe rules for models, JSON configs, and Navigation routes)
 -keepattributes RuntimeVisibleAnnotations,AnnotationDefault
 -keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
 -keepclasseswithmembers class kotlinx.serialization.json.** { kotlinx.serialization.KSerializer serializer(...); }
@@ -35,7 +46,20 @@
 -keepclasseswithmembers class com.nexo.transvideo.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-if @kotlinx.serialization.Serializable class com.nexo.transvideo.**
+-keepclassmembers class <1> {
+    static ** INSTANCE;
+    static ** values();
+    static ** valueOf(java.lang.String);
+}
 
 # Media3 / ExoPlayer
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
+
+# Apache Commons Compress optional codecs (avoid R8 missing-class errors in release)
+-dontwarn org.apache.commons.compress.**
+-dontwarn org.tukaani.xz.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.**
+-dontwarn org.osgi.**
