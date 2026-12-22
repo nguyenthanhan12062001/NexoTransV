@@ -287,3 +287,18 @@
 - **Signing & Namespaces:** Never modify `signingConfigs` / `buildTypes.*.signingConfig` in `app/build.gradle.kts`; never reintroduce `com.example`.
 - **Robolectric SDK:** Keep `@Config(sdk = [36])` and `isIncludeAndroidResources = true` on Robolectric test modules.
 - **Workflow Tag Isolation:** App release tags (`v*`, `beta-v*`) and CI workflow tags (`wf-v*`) are versioned separately.
+
+---
+
+## 10. Project Working Rules
+- **Personal-App Policy (`/chuyphathanh.md`):** This is a personal-use app. Any Google Play / store-release compliance notes (e.g., removing broad `READ_MEDIA_*` permissions, reverting `MediaStoreScanner` to Photo Picker, release checklists) MUST be written to `/chuyphathanh.md` only — do **not** apply them to the active codebase unless explicitly requested.
+- **Module-by-Module Test Verification:** Run Gradle JVM/Robolectric tests **one module at a time** (do **not** batch all heavy modules into one `--no-daemon` command, as combining `:feature:dubbing:impl`'s ~27 Robolectric suites with others can exceed the container timeout and hang the FS): e.g. `./gradlew :core:speech:testDebugUnitTest --no-daemon` → `:feature:models:impl:testDebugUnitTest` → `:app:testDebugUnitTest` → `:feature:dubbing:impl:testDebugUnitTest` (or narrow with `--tests`). Do not build APKs in this container.
+- **R8 / ProGuard Maintenance (`app/proguard-rules.pro`):** Release enables `isMinifyEnabled = true` with `proguard-android-optimize.txt` (R8 Full Mode in AGP `9.1.1`). Always keep:
+  - JNI bridges & service: `-keep class` for `NativeNexoBridge`, `NativeEditBridge`, `NativeWorkerService`.
+  - JNI reflection callbacks across packages: `NativeAudioSink` (`onPcmChunk`) and `NativeEditSink` (`onProgress`, `isCancelled`) interfaces **and** `* implements ...`.
+  - `ai.onnxruntime.**`, `androidx.media3.**`, and `kotlinx.serialization` (`$$serializer`, `Companion`, `serializer(...)`, plus `@Serializable` `INSTANCE`, `values()`, `valueOf(String)`).
+  - `-dontwarn` for optional unused deps: `commons-compress` codecs (`org.tukaani.xz.**`, `com.github.luben.zstd.**`, `org.brotli.**`, `org.osgi.**`) and OkHttp TLS platforms (`org.bouncycastle.jsse.**`, `org.conscrypt.**`, `org.openjsse.**`).
+- **Verify External Specs Before Coding:** Confirm uncertain model URLs, shard sizes, SHA-256 hashes, tensor shapes, or library APIs from upstream GitHub/official docs/internet; if blocked or missing, ask the user to retrieve them instead of guessing.
+- **Architecture & Change Discipline:** Enforce feature-first `:api`/`:impl` separation (no cross-feature `:impl` imports), MVI (`StateFlow` + sealed events/effects), pure-Kotlin `:core:model` & `:core:common`, typed `Result<T>` native/IPC boundaries, minimal diffs, no unapproved Gradle dependencies, focused files (`< 400` lines target), and keep `docs/CODEBASE_MAP.md` synced in the same turn as structural/contract/model-pack changes.
+- **Studio Bento UI Standard:** Compose Material 3 supporting Dark/Light mode (Dark Studio Pro primary): flat layered Slate surfaces (`#0D1017` / `#161B26` / `#1D2433` Dark; `#F4F6FB` / `#FFFFFF` / `#EDF1F7` Light) with `1.dp` borders (`#283145` / `#D5DCE8`), Electric Violet (`#7C5CFF`) & Teal (`#2DD4BF`) accents, 24.dp gradient Hero Card + 2-column 16–20.dp Bento cards, Plus Jakarta Sans UI + JetBrains Mono metrics/specs, and halo icon-badge Empty States with a primary CTA.
+
