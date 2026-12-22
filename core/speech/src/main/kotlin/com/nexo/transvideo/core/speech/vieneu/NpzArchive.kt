@@ -34,6 +34,23 @@ object NpzArchive {
     return result
   }
 
+  /**
+   * Reads only the requested array keys from an `.npz` archive to avoid allocating huge unused
+   * arrays (e.g., skipping the ~50 MB `audio_emb` table when only `xvec_*` projection weights are needed).
+   */
+  fun readFloatArraysByKeys(npzFile: File, keys: Set<String>): Map<String, NpyArray> {
+    if (keys.isEmpty()) return emptyMap()
+    val result = mutableMapOf<String, NpyArray>()
+    ZipFile(npzFile).use { zip ->
+      for (key in keys) {
+        val entry = zip.getEntry("$key.npy") ?: continue
+        val bytes = zip.getInputStream(entry).use { it.readBytes() }
+        result[key] = parseNpy(bytes)
+      }
+    }
+    return result
+  }
+
   fun parseNpy(bytes: ByteArray): NpyArray {
     require(bytes.size >= 10) { "NPY buffer too small (${bytes.size} bytes)" }
     for (i in magic.indices) {

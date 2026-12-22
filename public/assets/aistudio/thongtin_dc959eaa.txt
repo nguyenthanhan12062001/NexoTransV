@@ -1,0 +1,39 @@
+Thông tin Fused 1-frame Q8 (turbo/frame_q8.onnx)
+
+1. Cách pack 17 cột của rows [1, S, 17] (int64)
+
+Trong nhánh đầu của frame_q8.onnx (các node 0..145):
+- Cột 0 (rows[:, :, 0]) — Text token:
+  + Tra thẳng vào bảng text_emb (Gather(text_emb, rows[:, :, 0])), không có bước mask 1024.
+  + Cột 0 luôn phải là ID hợp lệ trong text_vocab (0..418, với pad_token_id = 0).
+  + Khi pack prompt prefill:
+    * Các dòng text: [leading/style_token, text_prompt_start (3), ...phoneme_ids..., text_prompt_end (4)]
+    * Các dòng reference audio (nếu có): audio_ref_slot_token_id = 7
+    * Bước decode đầu tiên / tiếp theo: speech_generation_start_token_id = 5 (hoặc text_token / 0)
+- Cột 1..16 (rows[:, :, 1..16]) — 16 codebook (audio_emb_0..audio_emb_15):
+  + Cột k + 1 tương ứng với codebook k (k = 0..15, giá trị 0..1023).
+- Pad token:
+  + Audio codebook pad token là 1024 (audio_pad_token_id = 1024).
+  + Graph kiểm tra Equal(col, 1024) trên từng cột 1..16: nếu bằng 1024 thì thay tạm bằng index 0 để Gather không out-of-bounds, rồi nhân output embedding với 0.0 (tức bỏ qua codebook đó).
+  + Text pad token là 0 (pad_token_id = 0) — không điền 1024 vào cột 0 vì text_emb chỉ có 419 hàng.
+
+2. Nguồn tạo anchor [768] (float32)
+
+- Trong frame_q8.onnx:
+  + Graph không tự tính anchor. Ngay sau khi cộng xong text_emb + 16 audio_emb_k (ra tensor [1, S, 768]), node [146] thực hiện phép cộng trực tiếp:
+    Add_182 = Add(Add_181, anchor)   # [1, S, 768] + [768] -> đưa vào b0_ln1 (Layer 0)
+- Đúng là tính từ xvec_w / xvec_b / xvec_ln trong vieneu_v3_heads.npz:
+  + Trong onnx_update/vieneu_v3_heads.npz của pnnbao-ump/VieNeu-TTS-v3-Turbo có các tensor:
+    * xvec_w: [768, 192]
+    * xvec_b: [768]
+    * xvec_ln_w: [768]
+    * xvec_ln_b: [768]
+    * xvec_ln_eps: scalar (mặc định 1e-5)
+  + Từ speaker_emb 192 chiều (trích xuất bởi CAM++), anchor [768] được tính bằng Linear + LayerNorm:
+    y = heads["xvec_w"] @ speaker_emb + heads["xvec_b"]  # [768]
+    eps = float(heads["xvec_ln_eps"]) if "xvec_ln_eps" in heads else 1e-5
+    mean = y.mean()
+    var = ((y - mean) ** 2).mean()
+    anchor = ((y - mean) / np.sqrt(var + eps)) * heads["xvec_ln_w"] + heads["xvec_ln_b"]
+    anchor = anchor.astype(np.float32)  # [768]
+  + Nếu không dùng speaker embedding (chỉ test graph), có thể truyền np.zeros(768, dtype=np.float32) để phép Add giữ nguyên embedding gốc.

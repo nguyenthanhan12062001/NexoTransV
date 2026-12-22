@@ -49,12 +49,18 @@ internal fun VoiceTuningCard(
 ) {
     val effectivePack = packId?.takeIf { it.isNotBlank() } ?: TtsVoiceCatalog.defaultPackForEngine(engineKind)
     val isVieNeuNano = effectivePack == TtsVoiceCatalog.PACK_VIENEU_NANO || engineKind == TtsEngineKind.VIENEU_NANO
-    val isVieNeuOnnx = effectivePack == TtsVoiceCatalog.PACK_VIENEU_ONNX
+    val isVieNeuOnnx = effectivePack == TtsVoiceCatalog.PACK_VIENEU_ONNX ||
+        effectivePack == TtsVoiceCatalog.PACK_VIENEU_ONNX_INT8
+    val isVieNeuInt8 = effectivePack == TtsVoiceCatalog.PACK_VIENEU_ONNX_INT8
+    val isVieNeuFusedQ8 = effectivePack == TtsVoiceCatalog.PACK_VIENEU_FUSED_Q8
     val isVieNeuGguf = effectivePack == TtsVoiceCatalog.PACK_VIENEU_GGUF
-    val isPiper = engineKind == TtsEngineKind.PIPER && !isVieNeuNano && !isVieNeuOnnx && !isVieNeuGguf
+    val isPiper = engineKind == TtsEngineKind.PIPER &&
+        !isVieNeuNano && !isVieNeuOnnx && !isVieNeuFusedQ8 && !isVieNeuGguf
 
     val badgeLabel = when {
         isVieNeuNano -> stringResource(R.string.dubbing_vt_badge_vieneu_nano)
+        isVieNeuFusedQ8 -> stringResource(R.string.dubbing_vt_badge_vieneu_fused_q8)
+        isVieNeuInt8 -> stringResource(R.string.dubbing_vt_badge_vieneu_int8)
         isVieNeuOnnx -> stringResource(R.string.dubbing_vt_badge_vieneu_onnx)
         isVieNeuGguf -> stringResource(R.string.dubbing_vt_badge_vieneu_gguf)
         else -> stringResource(R.string.dubbing_vt_badge_piper)
@@ -223,6 +229,15 @@ internal fun VoiceTuningCard(
                 )
             }
 
+            if (isVieNeuFusedQ8) {
+                Text(
+                    text = stringResource(R.string.dubbing_vt_fused_sampling_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("vt_vieneu_fused_note"),
+                )
+            }
+
             if (isVieNeuOnnx) {
                 TuningSliderRow(
                     label = stringResource(R.string.dubbing_vt_rep_penalty, tuning.repetitionPenalty),
@@ -234,6 +249,9 @@ internal fun VoiceTuningCard(
                     },
                     testTag = "vt_vieneu_rep_penalty_slider",
                 )
+            }
+
+            if (isVieNeuOnnx || isVieNeuFusedQ8) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

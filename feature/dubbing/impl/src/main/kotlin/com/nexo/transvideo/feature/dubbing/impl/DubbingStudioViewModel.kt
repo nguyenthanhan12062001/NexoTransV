@@ -58,6 +58,8 @@ class DubbingStudioViewModel(
                 it == TtsVoiceCatalog.PACK_PIPER_VIVOS ||
                 it == TtsVoiceCatalog.PACK_VIENEU_NANO ||
                 it == TtsVoiceCatalog.PACK_VIENEU_ONNX ||
+                it == TtsVoiceCatalog.PACK_VIENEU_ONNX_INT8 ||
+                it == TtsVoiceCatalog.PACK_VIENEU_FUSED_Q8 ||
                 it == TtsVoiceCatalog.PACK_VIENEU_GGUF
         }.toSet()
         val ocrInstalled = "ocr-paddle-v4-zh" in installedIds

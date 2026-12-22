@@ -78,7 +78,12 @@ internal fun WorkflowStage3VoiceContent(
         mapOf(
             TtsEngineKind.PIPER to listOf(TtsVoiceCatalog.PACK_PIPER_VAIS1000, TtsVoiceCatalog.PACK_PIPER_VIVOS),
             TtsEngineKind.VIENEU_NANO to listOf(TtsVoiceCatalog.PACK_VIENEU_NANO),
-            TtsEngineKind.VIENEU_TURBO to listOf(TtsVoiceCatalog.PACK_VIENEU_ONNX, TtsVoiceCatalog.PACK_VIENEU_GGUF),
+            TtsEngineKind.VIENEU_TURBO to listOf(
+                TtsVoiceCatalog.PACK_VIENEU_ONNX,
+                TtsVoiceCatalog.PACK_VIENEU_ONNX_INT8,
+                TtsVoiceCatalog.PACK_VIENEU_FUSED_Q8,
+                TtsVoiceCatalog.PACK_VIENEU_GGUF,
+            ),
         )
     }
 
@@ -478,19 +483,31 @@ private fun ModelSpecificTuningBlock(
                 )
             }
             TtsEngineKind.VIENEU_TURBO -> {
-                WorkflowSliderRow(
-                    label = String.format(Locale.US, "Nhiệt độ ngữ điệu (temperature): %.2f", tuning.temperature),
-                    value = tuning.temperature,
-                    valueRange = 0.3f..1.3f,
-                    onValueChange = { onUpdate(tuning.copy(temperature = it)) },
-                )
-                WorkflowSliderRow(
-                    label = "Đa dạng mẫu (Top-K): ${tuning.topK}",
-                    value = tuning.topK.toFloat(),
-                    valueRange = 5f..60f,
-                    onValueChange = { onUpdate(tuning.copy(topK = it.roundToInt())) },
-                )
-                if (packId == TtsVoiceCatalog.PACK_VIENEU_ONNX) {
+                val isFusedQ8 = packId == TtsVoiceCatalog.PACK_VIENEU_FUSED_Q8
+                if (isFusedQ8) {
+                    Text(
+                        text = "Sampling (temp=0.8, top_k=25, top_p=0.95, rep=1.2) đã được cố định sẵn trong graph frame_q8.onnx.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    WorkflowSliderRow(
+                        label = String.format(Locale.US, "Nhiệt độ ngữ điệu (temperature): %.2f", tuning.temperature),
+                        value = tuning.temperature,
+                        valueRange = 0.3f..1.3f,
+                        onValueChange = { onUpdate(tuning.copy(temperature = it)) },
+                    )
+                    WorkflowSliderRow(
+                        label = "Đa dạng mẫu (Top-K): ${tuning.topK}",
+                        value = tuning.topK.toFloat(),
+                        valueRange = 5f..60f,
+                        onValueChange = { onUpdate(tuning.copy(topK = it.roundToInt())) },
+                    )
+                }
+                if (packId == TtsVoiceCatalog.PACK_VIENEU_ONNX ||
+                    packId == TtsVoiceCatalog.PACK_VIENEU_ONNX_INT8 ||
+                    isFusedQ8
+                ) {
                     WorkflowSwitchRow(
                         title = "Giữ mã tham chiếu giọng mẫu (Ref Codes)",
                         subtitle = "Bám sát màu giọng gốc của preset VieNeu ONNX.",

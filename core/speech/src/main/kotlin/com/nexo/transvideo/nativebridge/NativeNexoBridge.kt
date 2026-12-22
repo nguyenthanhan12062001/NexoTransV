@@ -102,6 +102,14 @@ object NativeNexoBridge {
     ): Int
 
     external fun nativePinBigCores(maxThreads: Int): Boolean
+    external fun nativePinCores(maxThreads: Int, avoidPrime: Boolean): Boolean
+    external fun nativePinLittleCores(maxThreads: Int): Boolean
+
+    external fun nativeEmbLoad(weights: FloatArray, nVq: Int, vocab: Int, hidden: Int): Boolean
+    external fun nativeEmbMatVec(ch: Int, vec: FloatArray, out: FloatArray): Boolean
+    external fun nativeEmbCopyRow(ch: Int, code: Int, out: FloatArray): Boolean
+    external fun nativeEmbRelease()
+    external fun nativeEmbBackendName(): String
 
     external fun nativeRunVadAsrJson(
         vadModelPath: String,

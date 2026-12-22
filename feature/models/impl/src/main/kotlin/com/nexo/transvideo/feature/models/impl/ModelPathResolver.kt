@@ -87,6 +87,10 @@ internal object ModelPathResolver {
                 it.category == ModelCategory.TTS && it.installState == ModelInstallState.INSTALLED
             }
             TtsEngineKind.VIENEU_TURBO -> packs.firstOrNull {
+                it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_FUSED_Q8 && it.installState == ModelInstallState.INSTALLED
+            } ?: packs.firstOrNull {
+                it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_INT8 && it.installState == ModelInstallState.INSTALLED
+            } ?: packs.firstOrNull {
                 it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX && it.installState == ModelInstallState.INSTALLED
             } ?: packs.firstOrNull {
                 it.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO && it.installState == ModelInstallState.INSTALLED
@@ -108,6 +112,8 @@ internal object ModelPathResolver {
         val effectiveKind = when (selected.id) {
             ModelCatalogDefaults.PACK_TTS_VIENEU_NANO -> TtsEngineKind.VIENEU_NANO
             ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX,
+            ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_INT8,
+            ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_FUSED_Q8,
             ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO,
             -> TtsEngineKind.VIENEU_TURBO
             else -> TtsEngineKind.PIPER
@@ -115,7 +121,9 @@ internal object ModelPathResolver {
 
         return when {
             selected.id == ModelCatalogDefaults.PACK_TTS_VIENEU_NANO -> resolveVieNeuNano(dir)
-            selected.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX -> resolveVieNeuTurboOnnx(dir)
+            selected.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_FUSED_Q8 -> resolveVieNeuTurboFusedQ8(dir)
+            selected.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_ONNX ||
+                selected.id == ModelCatalogDefaults.PACK_TTS_VIENEU_TURBO_INT8 -> resolveVieNeuTurboOnnx(dir)
             effectiveKind == TtsEngineKind.VIENEU_TURBO -> resolveVieNeuTurboGguf(dir)
             else -> resolvePiper(selected, dir, appFilesDir)
         }
@@ -156,16 +164,15 @@ internal object ModelPathResolver {
 
     private fun resolveVieNeuTurboOnnx(dir: File): Result<TtsModelPaths> {
         val minBin = ModelFileDownloader.MIN_BINARY_MODEL_BYTES
-        val prefillFile = File(dir, "vieneu_prefill.onnx")
-        if (!prefillFile.isFile || prefillFile.length() < minBin) {
-            return Result.failure(
-                IllegalStateException("Thiếu file vieneu_prefill.onnx trong gói VieNeu-TTS v3 Turbo ONNX.")
+        val prefillFile = com.nexo.transvideo.core.speech.vieneu.VieNeuModelFiles
+            .resolveVariant(dir, "vieneu_prefill", minBytes = minBin)
+            ?: return Result.failure(
+                IllegalStateException("Thiếu file vieneu_prefill (.ort/.int8.onnx/.onnx) trong gói VieNeu-TTS v3 Turbo ONNX.")
             )
-        }
-        val codecStepFile = File(dir, "moss_audio_tokenizer_decode_step.onnx")
-            .takeIf { it.isFile && it.length() >= minBin }
-            ?: File(dir, "moss_audio_tokenizer_decode_full.onnx")
-                .takeIf { it.isFile && it.length() >= minBin }
+        val codecStepFile = com.nexo.transvideo.core.speech.vieneu.VieNeuModelFiles
+            .resolveVariant(dir, "moss_audio_tokenizer_decode_step", minBytes = minBin)
+            ?: com.nexo.transvideo.core.speech.vieneu.VieNeuModelFiles
+                .resolveVariant(dir, "moss_audio_tokenizer_decode_full", minBytes = minBin)
             ?: return Result.failure(
                 IllegalStateException("Thiếu file giải mã MOSS 48kHz trong gói VieNeu-TTS v3 Turbo ONNX.")
             )
@@ -177,6 +184,43 @@ internal object ModelPathResolver {
                 engineKind = TtsEngineKind.VIENEU_TURBO,
                 modelDir = dir.absolutePath,
                 modelFile = prefillFile.absolutePath,
+                voicesFile = voicesFile?.absolutePath.orEmpty(),
+                codecFile = codecStepFile.absolutePath,
+            )
+        )
+    }
+
+    private fun resolveVieNeuTurboFusedQ8(dir: File): Result<TtsModelPaths> {
+        val minBin = ModelFileDownloader.MIN_BINARY_MODEL_BYTES
+        val fusedFile = File(dir, com.nexo.transvideo.core.speech.vieneu.VieNeuTurboFusedOnnxEngine.FUSED_MODEL_FILE)
+        if (!fusedFile.isFile || fusedFile.length() < minBin) {
+            return Result.failure(
+                IllegalStateException("Thiếu file frame_q8.onnx trong gói VieNeu-TTS v3 Turbo Fused Q8.")
+            )
+        }
+        for (i in 0..4) {
+            val shard = File(dir, "frame_q8.data$i")
+            if (!shard.isFile || shard.length() < minBin) {
+                return Result.failure(
+                    IllegalStateException("Thiếu file external data frame_q8.data$i trong gói VieNeu-TTS v3 Turbo Fused Q8.")
+                )
+            }
+        }
+        val codecStepFile = com.nexo.transvideo.core.speech.vieneu.VieNeuModelFiles
+            .resolveVariant(dir, "moss_audio_tokenizer_decode_step", minBytes = minBin)
+            ?: com.nexo.transvideo.core.speech.vieneu.VieNeuModelFiles
+                .resolveVariant(dir, "moss_audio_tokenizer_decode_full", minBytes = minBin)
+            ?: return Result.failure(
+                IllegalStateException("Thiếu file giải mã MOSS 48kHz trong gói VieNeu-TTS v3 Turbo Fused Q8.")
+            )
+        val voicesFile = listOf("voices_v3_turbo.json", "voices_turbo.json")
+            .map { File(dir, it) }
+            .firstOrNull { it.isFile && it.length() > 0L }
+        return Result.success(
+            TtsModelPaths(
+                engineKind = TtsEngineKind.VIENEU_TURBO,
+                modelDir = dir.absolutePath,
+                modelFile = fusedFile.absolutePath,
                 voicesFile = voicesFile?.absolutePath.orEmpty(),
                 codecFile = codecStepFile.absolutePath,
             )

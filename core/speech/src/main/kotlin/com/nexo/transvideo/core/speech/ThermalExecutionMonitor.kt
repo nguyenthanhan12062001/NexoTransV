@@ -14,7 +14,72 @@ data class ThermalExecutionPolicy(
     val allowSpinning: Boolean,
     val cooldownMs: Long,
     val label: String,
+    val avoidPrimeCore: Boolean = false,
 )
+
+/**
+ * Prevents repeated ORT session rebuilds when thermal status oscillates near a threshold.
+ * Escalations (stricter thread/spinning/core policy) apply immediately; relaxations require
+ * [relaxConfirmations] consecutive cooler observations.
+ */
+class ThermalHysteresisTracker(
+    private val relaxConfirmations: Int = 2,
+) {
+    private var activePolicy: ThermalExecutionPolicy? = null
+    private var pendingRelax: ThermalExecutionPolicy? = null
+    private var pendingRelaxCount: Int = 0
+
+    fun shouldRebuildEngine(current: ThermalExecutionPolicy, next: ThermalExecutionPolicy): Boolean =
+        current.threads != next.threads ||
+            current.allowSpinning != next.allowSpinning ||
+            current.avoidPrimeCore != next.avoidPrimeCore
+
+    fun update(candidate: ThermalExecutionPolicy): ThermalExecutionPolicy {
+        val current = activePolicy
+        if (current == null) {
+            activePolicy = candidate
+            pendingRelax = null
+            pendingRelaxCount = 0
+            return candidate
+        }
+        if (!shouldRebuildEngine(current, candidate)) {
+            pendingRelax = null
+            pendingRelaxCount = 0
+            // Keep fresher cooldown/label without triggering a rebuild.
+            activePolicy = candidate
+            return candidate
+        }
+        val isStricter = candidate.threads < current.threads ||
+            (!candidate.allowSpinning && current.allowSpinning) ||
+            (candidate.avoidPrimeCore && !current.avoidPrimeCore)
+        if (isStricter) {
+            activePolicy = candidate
+            pendingRelax = null
+            pendingRelaxCount = 0
+            return candidate
+        }
+        val pending = pendingRelax
+        if (pending != null && !shouldRebuildEngine(pending, candidate)) {
+            pendingRelaxCount++
+        } else {
+            pendingRelax = candidate
+            pendingRelaxCount = 1
+        }
+        if (pendingRelaxCount >= relaxConfirmations.coerceAtLeast(1)) {
+            activePolicy = candidate
+            pendingRelax = null
+            pendingRelaxCount = 0
+            return candidate
+        }
+        return current.copy(cooldownMs = candidate.cooldownMs, label = candidate.label)
+    }
+
+    fun reset() {
+        activePolicy = null
+        pendingRelax = null
+        pendingRelaxCount = 0
+    }
+}
 
 object ThermalExecutionMonitor {
     const val STATUS_NONE = 0
@@ -46,30 +111,35 @@ object ThermalExecutionMonitor {
                 allowSpinning = false,
                 cooldownMs = 1_500L,
                 label = "Quá nhiệt (${thermalStatus})",
+                avoidPrimeCore = true,
             )
             thermalStatus >= STATUS_SEVERE -> ThermalExecutionPolicy(
                 threads = minOf(safeBase, 2),
                 allowSpinning = false,
                 cooldownMs = 600L,
                 label = "Nhiệt cao",
+                avoidPrimeCore = true,
             )
             thermalStatus >= STATUS_MODERATE -> ThermalExecutionPolicy(
                 threads = minOf(safeBase, 3),
                 allowSpinning = false,
                 cooldownMs = 200L,
                 label = "Ấm",
+                avoidPrimeCore = true,
             )
             thermalStatus == STATUS_LIGHT -> ThermalExecutionPolicy(
                 threads = safeBase,
                 allowSpinning = true,
                 cooldownMs = 0L,
                 label = "Bình thường",
+                avoidPrimeCore = false,
             )
             else -> ThermalExecutionPolicy(
                 threads = safeBase,
                 allowSpinning = true,
                 cooldownMs = 0L,
                 label = "Mát",
+                avoidPrimeCore = false,
             )
         }
     }

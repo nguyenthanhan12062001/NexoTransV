@@ -57,6 +57,8 @@ data class TtsSynthesizeRequest(
     val cloningDir: String = "",
     val numThreads: Int = 4,
     val useGpu: Boolean = true,
+    val allowSpinning: Boolean = true,
+    val avoidPrimeCore: Boolean = false,
 )
 
 data class NanoVoiceCloneRequest(
@@ -102,6 +104,19 @@ interface VadAsrEngine {
 
 interface TtsEngine {
     suspend fun synthesizeToWave(request: TtsSynthesizeRequest): Result<TtsSynthesisResult>
+    suspend fun synthesizeBatchToWaves(
+        requests: List<TtsSynthesizeRequest>,
+        onItemDone: ((index: Int, total: Int, result: TtsSynthesisResult) -> Unit)? = null,
+    ): Result<List<TtsSynthesisResult>> {
+        if (requests.isEmpty()) return Result.success(emptyList())
+        val out = ArrayList<TtsSynthesisResult>(requests.size)
+        for ((idx, req) in requests.withIndex()) {
+            val res = synthesizeToWave(req).getOrElse { return Result.failure(it) }
+            out.add(res)
+            onItemDone?.invoke(idx, requests.size, res)
+        }
+        return Result.success(out)
+    }
     suspend fun enrollNanoClonedVoice(request: NanoVoiceCloneRequest): Result<ClonedNanoVoiceInfo> =
         Result.failure(UnsupportedOperationException("VieNeu Nano voice cloning không khả dụng."))
     fun cancel()

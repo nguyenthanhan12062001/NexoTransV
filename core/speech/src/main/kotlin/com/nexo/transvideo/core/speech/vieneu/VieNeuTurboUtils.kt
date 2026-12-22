@@ -20,36 +20,169 @@ class RepetitionHistory(
     const val DEFAULT_REP_WINDOW = 64
   }
 
-  class ChannelWindow(private val window: Int) {
-    private val seen = LinkedHashMap<Int, Int>()
-    private val order = ArrayDeque<Int>()
+  class ChannelWindow(
+    private val window: Int,
+    initialCapacity: Int = DEFAULT_MAX_CODE_CAPACITY,
+  ) {
+    private var counts = IntArray(initialCapacity.coerceAtLeast(64))
+    private var activePos = IntArray(counts.size) { -1 }
+    private var activeList = IntArray(if (window > 0) window else 64)
+    private var activeCount = 0
+    private val ring = if (window > 0) IntArray(window) else IntArray(0)
+    private var ringHead = 0
+    private var ringSize = 0
+    // Rare fallback if a token code ever falls outside [0, counts.size) after negative code
+    private var overflowSeen: LinkedHashMap<Int, Int>? = null
+    private var overflowOrder: ArrayDeque<Int>? = null
 
     fun add(code: Int) {
-      seen[code] = (seen[code] ?: 0) + 1
+      if (code < 0) {
+        addOverflow(code)
+        return
+      }
+      if (code >= counts.size) {
+        growCounts(code + 1)
+      }
+      val prev = counts[code]
+      counts[code] = prev + 1
+      if (prev == 0) {
+        if (activeCount == activeList.size) {
+          activeList = activeList.copyOf(activeList.size * 2)
+        }
+        activePos[code] = activeCount
+        activeList[activeCount] = code
+        activeCount++
+      }
       if (window > 0) {
-        order.addLast(code)
-        if (order.size > window) {
-          val old = order.removeFirst()
-          val count = seen[old] ?: 0
-          if (count <= 1) {
-            seen.remove(old)
-          } else {
-            seen[old] = count - 1
+        if (ringSize == window) {
+          val old = ring[ringHead]
+          decrement(old)
+          ring[ringHead] = code
+          ringHead = (ringHead + 1) % window
+        } else {
+          val tail = (ringHead + ringSize) % window
+          ring[tail] = code
+          ringSize++
+        }
+      }
+    }
+
+    fun applyPenalty(logits: FloatArray, repPen: Float) {
+      if (abs(repPen - 1.0f) <= 1e-6f) return
+      val vSize = logits.size
+      for (i in 0 until activeCount) {
+        val idx = activeList[i]
+        if (idx in 0 until vSize) {
+          val s = logits[idx]
+          logits[idx] = if (s < 0f) s * repPen else s / repPen
+        }
+      }
+      val ov = overflowSeen
+      if (ov != null && ov.isNotEmpty()) {
+        for (idx in ov.keys) {
+          if (idx in 0 until vSize) {
+            val s = logits[idx]
+            logits[idx] = if (s < 0f) s * repPen else s / repPen
           }
         }
       }
     }
 
-    fun uniqueCodes(): Set<Int> = seen.keys
+    fun uniqueCodes(): Set<Int> {
+      val ov = overflowSeen
+      if (activeCount == 0 && (ov == null || ov.isEmpty())) return emptySet()
+      val out = LinkedHashSet<Int>(activeCount + (ov?.size ?: 0))
+      for (i in 0 until activeCount) {
+        out.add(activeList[i])
+      }
+      if (ov != null) out.addAll(ov.keys)
+      return out
+    }
 
-    val size: Int get() = seen.size
+    val size: Int get() = activeCount + (overflowSeen?.size ?: 0)
 
-    fun isNotEmpty(): Boolean = seen.isNotEmpty()
+    fun isNotEmpty(): Boolean = size > 0
+
+    private fun decrement(old: Int) {
+      if (old < 0) {
+        val ov = overflowSeen ?: return
+        val c = ov[old] ?: return
+        if (c <= 1) ov.remove(old) else ov[old] = c - 1
+        return
+      }
+      val c = counts[old]
+      if (c <= 1) {
+        counts[old] = 0
+        val pos = activePos[old]
+        if (pos >= 0) {
+          val lastIdx = activeCount - 1
+          val lastCode = activeList[lastIdx]
+          activeList[pos] = lastCode
+          activePos[lastCode] = pos
+          activePos[old] = -1
+          activeCount = lastIdx
+        }
+      } else {
+        counts[old] = c - 1
+      }
+    }
+
+    private fun growCounts(minSize: Int) {
+      var newSize = counts.size
+      while (newSize < minSize) newSize *= 2
+      counts = counts.copyOf(newSize)
+      val oldPosSize = activePos.size
+      activePos = activePos.copyOf(newSize)
+      for (i in oldPosSize until newSize) activePos[i] = -1
+    }
+
+    private fun addOverflow(code: Int) {
+      val ov = overflowSeen ?: LinkedHashMap<Int, Int>().also { overflowSeen = it }
+      ov[code] = (ov[code] ?: 0) + 1
+      if (window > 0) {
+        val ord = overflowOrder ?: ArrayDeque<Int>().also { overflowOrder = it }
+        ord.addLast(code)
+        if (ord.size > window) {
+          val old = ord.removeFirst()
+          val c = ov[old] ?: 0
+          if (c <= 1) ov.remove(old) else ov[old] = c - 1
+        }
+      }
+    }
+
+    companion object {
+      private const val DEFAULT_MAX_CODE_CAPACITY = 4096
+    }
   }
 
   private val channels = Array(nChannels) { ChannelWindow(window) }
 
   operator fun get(ch: Int): ChannelWindow = channels[ch]
+}
+
+/**
+ * Reusable primitive scratch buffers for zero-allocation AR token sampling.
+ */
+class SamplingScratch(maxVocab: Int = 4096, maxTopK: Int = 256) {
+  var logits: FloatArray = FloatArray(maxVocab.coerceAtLeast(1))
+  var candIdx: IntArray = IntArray(maxTopK.coerceAtLeast(1))
+  var candVal: FloatArray = FloatArray(maxTopK.coerceAtLeast(1))
+  var order: IntArray = IntArray(maxTopK.coerceAtLeast(1))
+  var probs: DoubleArray = DoubleArray(maxTopK.coerceAtLeast(1))
+
+  fun ensureVocab(vSize: Int): FloatArray {
+    if (logits.size < vSize) logits = FloatArray(vSize)
+    return logits
+  }
+
+  fun ensureTopK(k: Int) {
+    if (candIdx.size < k) {
+      candIdx = IntArray(k)
+      candVal = FloatArray(k)
+      order = IntArray(k)
+      probs = DoubleArray(k)
+    }
+  }
 }
 
 data class BabbleEvaluation(
@@ -239,6 +372,38 @@ object VieNeuTurboUtils {
     )
   }
 
+  /**
+   * Fast pre-MOSS babble guard: catches obvious frame-cap hits before spending CPU on MOSS decode.
+   * Returns `null` when acoustic burst inspection on decoded audio is still required.
+   */
+  fun babbleSuspectFromCodes(
+    phonemes: String,
+    capFrames: Int,
+    nFrames: Int,
+  ): BabbleEvaluation? {
+    if (isCueOnly(phonemes)) {
+      return BabbleEvaluation(
+        suspect = nFrames >= capFrames - 1,
+        syllables = 0,
+        bursts = 0,
+        nFrames = nFrames,
+      )
+    }
+    val syl = syllableCount(phonemes)
+    if (syl == 0 || syl > BABBLE_MAX_SYLLABLES || phonemes.contains("<|emotion_")) {
+      return null
+    }
+    if (syl <= 2 && nFrames >= capFrames - 1) {
+      return BabbleEvaluation(
+        suspect = true,
+        syllables = syl,
+        bursts = syl + 1,
+        nFrames = nFrames,
+      )
+    }
+    return null
+  }
+
   fun babblePrefer(newEval: BabbleEvaluation, oldEval: BabbleEvaluation): Boolean {
     if (newEval.suspect != oldEval.suspect) return !newEval.suspect
     return newEval.bursts < oldEval.bursts ||
@@ -302,21 +467,63 @@ object VieNeuTurboUtils {
     repPen: Float,
     prevCodes: Set<Int>?,
     rng: Random,
+    scratch: SamplingScratch? = null,
   ): Int {
     val vSize = rawLogits.size
-    val logits = if (abs(repPen - 1.0f) > 1e-6f && !prevCodes.isNullOrEmpty()) {
-      rawLogits.copyOf().also { arr ->
-        for (idx in prevCodes) {
-          if (idx in 0 until vSize) {
-            val s = arr[idx]
-            arr[idx] = if (s < 0f) s * repPen else s / repPen
-          }
+    val hasPenalty = abs(repPen - 1.0f) > 1e-6f && !prevCodes.isNullOrEmpty()
+    val logits = if (hasPenalty) {
+      val buf = if (scratch != null) {
+        scratch.ensureVocab(vSize).also { rawLogits.copyInto(it, 0, 0, vSize) }
+      } else {
+        rawLogits.copyOf()
+      }
+      for (idx in prevCodes!!) {
+        if (idx in 0 until vSize) {
+          val s = buf[idx]
+          buf[idx] = if (s < 0f) s * repPen else s / repPen
         }
       }
+      buf
     } else {
       rawLogits
     }
+    return samplePreparedLogits(logits, vSize, temperature, topK, topP, rng, scratch)
+  }
 
+  /**
+   * Zero-allocation variant taking [RepetitionHistory.ChannelWindow] and reusable [SamplingScratch].
+   */
+  fun sampleLogitsWithHistory(
+    rawLogits: FloatArray,
+    temperature: Float,
+    topK: Int,
+    topP: Float,
+    repPen: Float,
+    history: RepetitionHistory.ChannelWindow?,
+    rng: Random,
+    scratch: SamplingScratch,
+  ): Int {
+    val vSize = rawLogits.size
+    val logits = if (history != null && history.isNotEmpty() && abs(repPen - 1.0f) > 1e-6f) {
+      val buf = scratch.ensureVocab(vSize)
+      rawLogits.copyInto(buf, 0, 0, vSize)
+      history.applyPenalty(buf, repPen)
+      buf
+    } else {
+      rawLogits
+    }
+    return samplePreparedLogits(logits, vSize, temperature, topK, topP, rng, scratch)
+  }
+
+  private fun samplePreparedLogits(
+    logits: FloatArray,
+    vSize: Int,
+    temperature: Float,
+    topK: Int,
+    topP: Float,
+    rng: Random,
+    scratch: SamplingScratch?,
+  ): Int {
     if (temperature <= 0f) {
       var bestIdx = 0
       var bestVal = logits[0]
@@ -332,16 +539,29 @@ object VieNeuTurboUtils {
     val invTemp = 1.0f / temperature
     val k = if (topK in 1 until vSize) topK else vSize
 
-    // Select top-k candidate indices without sorting full vocab when k < vSize
-    val candIdx = IntArray(k)
-    val candVal = FloatArray(k)
+    val candIdx: IntArray
+    val candVal: FloatArray
+    val order: IntArray
+    val probs: DoubleArray
+    if (scratch != null) {
+      scratch.ensureTopK(k)
+      candIdx = scratch.candIdx
+      candVal = scratch.candVal
+      order = scratch.order
+      probs = scratch.probs
+    } else {
+      candIdx = IntArray(k)
+      candVal = FloatArray(k)
+      order = IntArray(k)
+      probs = DoubleArray(k)
+    }
+
     if (k == vSize) {
       for (i in 0 until vSize) {
         candIdx[i] = i
         candVal[i] = logits[i] * invTemp
       }
     } else {
-      // Maintain a simple min-heap of size k
       for (i in 0 until k) {
         candIdx[i] = i
         candVal[i] = logits[i] * invTemp
@@ -359,12 +579,20 @@ object VieNeuTurboUtils {
       }
     }
 
-    // Sort the k candidates descending by value
-    val order = Array(k) { it }
-    order.sortWith { a, b -> candVal[b].compareTo(candVal[a]) }
+    // Insertion sort candidate indices descending (zero boxing, optimal for small top-K <= 128).
+    for (i in 0 until k) order[i] = i
+    for (i in 1 until k) {
+      val key = order[i]
+      val keyVal = candVal[key]
+      var j = i - 1
+      while (j >= 0 && candVal[order[j]] < keyVal) {
+        order[j + 1] = order[j]
+        j--
+      }
+      order[j + 1] = key
+    }
 
     val maxLogit = candVal[order[0]].toDouble()
-    val probs = DoubleArray(k)
     var probSum = 0.0
     for (i in 0 until k) {
       val e = exp(candVal[order[i]].toDouble() - maxLogit)

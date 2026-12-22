@@ -16,6 +16,7 @@ object NativeWorkerProtocol {
     const val MSG_EDIT_RENDER_VIDEO = 10
     const val MSG_EDIT_MIX_DUB = 11
     const val MSG_EDIT_THUMB_STRIP = 12
+    const val MSG_TTS_SYNTHESIZE_BATCH = 13
 
     // Worker -> Client (main process)
     const val MSG_PROGRESS = 101
@@ -107,6 +108,8 @@ data class WorkerTtsPayload(
     val cloningDir: String = "",
     val numThreads: Int,
     val useGpu: Boolean,
+    val allowSpinning: Boolean = true,
+    val avoidPrimeCore: Boolean = false,
 )
 
 @Serializable
@@ -115,6 +118,16 @@ data class WorkerTtsResult(
     val sampleRate: Int,
     val durationMs: Long,
     val activeBackend: String,
+)
+
+@Serializable
+data class WorkerTtsBatchPayload(
+    val items: List<WorkerTtsPayload>,
+)
+
+@Serializable
+data class WorkerTtsBatchResult(
+    val results: List<WorkerTtsResult>,
 )
 
 @Serializable

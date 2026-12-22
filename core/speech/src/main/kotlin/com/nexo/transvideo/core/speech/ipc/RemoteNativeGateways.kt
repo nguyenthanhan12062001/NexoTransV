@@ -121,40 +121,46 @@ class RemoteTtsEngine(
 ) : TtsEngine {
     private val activeRequestId = AtomicLong(-1L)
 
+    private fun TtsSynthesizeRequest.toWorkerPayload(): WorkerTtsPayload {
+        val p = modelPaths
+        return WorkerTtsPayload(
+            engineKindName = p.engineKind.name,
+            modelDir = p.modelDir,
+            modelFile = p.modelFile,
+            tokensFile = p.tokensFile,
+            lexiconFile = p.lexiconFile,
+            voicesFile = p.voicesFile,
+            espeakDataDir = p.espeakDataDir,
+            codecFile = p.codecFile,
+            text = text,
+            outputWavPath = outputWavPath,
+            speed = speed,
+            noiseScale = noiseScale,
+            noiseScaleW = noiseScaleW,
+            pitchSemitones = pitchSemitones,
+            temperature = temperature,
+            topK = topK,
+            topP = topP,
+            repetitionPenalty = repetitionPenalty,
+            useRefCodes = useRefCodes,
+            nanoSteps = nanoSteps,
+            nanoCfg = nanoCfg,
+            nanoSway = nanoSway,
+            speakerId = speakerId,
+            voiceKey = voiceKey,
+            referenceAudioPath = referenceAudioPath,
+            cloningDir = cloningDir,
+            numThreads = numThreads,
+            useGpu = useGpu,
+            allowSpinning = allowSpinning,
+            avoidPrimeCore = avoidPrimeCore,
+        )
+    }
+
     override suspend fun synthesizeToWave(request: TtsSynthesizeRequest): Result<TtsSynthesisResult> {
-        val p = request.modelPaths
         val payload = workerJson.encodeToString(
             WorkerTtsPayload.serializer(),
-            WorkerTtsPayload(
-                engineKindName = p.engineKind.name,
-                modelDir = p.modelDir,
-                modelFile = p.modelFile,
-                tokensFile = p.tokensFile,
-                lexiconFile = p.lexiconFile,
-                voicesFile = p.voicesFile,
-                espeakDataDir = p.espeakDataDir,
-                codecFile = p.codecFile,
-                text = request.text,
-                outputWavPath = request.outputWavPath,
-                speed = request.speed,
-                noiseScale = request.noiseScale,
-                noiseScaleW = request.noiseScaleW,
-                pitchSemitones = request.pitchSemitones,
-                temperature = request.temperature,
-                topK = request.topK,
-                topP = request.topP,
-                repetitionPenalty = request.repetitionPenalty,
-                useRefCodes = request.useRefCodes,
-                nanoSteps = request.nanoSteps,
-                nanoCfg = request.nanoCfg,
-                nanoSway = request.nanoSway,
-                speakerId = request.speakerId,
-                voiceKey = request.voiceKey,
-                referenceAudioPath = request.referenceAudioPath,
-                cloningDir = request.cloningDir,
-                numThreads = request.numThreads,
-                useGpu = request.useGpu,
-            ),
+            request.toWorkerPayload(),
         )
         return try {
             client.execute(
@@ -169,6 +175,38 @@ class RemoteTtsEngine(
                     durationMs = dto.durationMs,
                     activeBackend = dto.activeBackend,
                 )
+            }
+        } finally {
+            activeRequestId.set(-1L)
+        }
+    }
+
+    override suspend fun synthesizeBatchToWaves(
+        requests: List<TtsSynthesizeRequest>,
+        onItemDone: ((index: Int, total: Int, result: TtsSynthesisResult) -> Unit)?,
+    ): Result<List<TtsSynthesisResult>> {
+        if (requests.isEmpty()) return Result.success(emptyList())
+        val payload = workerJson.encodeToString(
+            WorkerTtsBatchPayload.serializer(),
+            WorkerTtsBatchPayload(items = requests.map { it.toWorkerPayload() }),
+        )
+        return try {
+            client.execute(
+                command = NativeWorkerProtocol.MSG_TTS_SYNTHESIZE_BATCH,
+                payloadJson = payload,
+                onRequestIdAssigned = { activeRequestId.set(it) },
+            ).mapCatching { raw ->
+                val dto = workerJson.decodeFromString(WorkerTtsBatchResult.serializer(), raw)
+                dto.results.mapIndexed { idx, r ->
+                    val res = TtsSynthesisResult(
+                        wavPath = r.wavPath,
+                        sampleRate = r.sampleRate,
+                        durationMs = r.durationMs,
+                        activeBackend = r.activeBackend,
+                    )
+                    onItemDone?.invoke(idx, dto.results.size, res)
+                    res
+                }
             }
         } finally {
             activeRequestId.set(-1L)

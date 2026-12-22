@@ -25,8 +25,8 @@ class NexoTransVAppRobolectricTest {
 
     @Test
     fun `app launches into home screen and navigates to model manager and settings`() {
-        assertEquals("2.4.0", BuildConfig.VERSION_NAME)
-        assertEquals(42, BuildConfig.VERSION_CODE)
+        assertEquals("2.5.0", BuildConfig.VERSION_NAME)
+        assertEquals(44, BuildConfig.VERSION_CODE)
 
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         assertNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher))

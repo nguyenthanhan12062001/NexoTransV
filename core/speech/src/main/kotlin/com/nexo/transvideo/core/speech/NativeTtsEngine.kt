@@ -1,5 +1,6 @@
 package com.nexo.transvideo.core.speech
 
+import android.content.Context
 import com.nexo.transvideo.core.common.DispatcherProvider
 import com.nexo.transvideo.core.model.TtsEngineKind
 import com.nexo.transvideo.core.speech.vieneu.VieNeuNanoSynthesizer
@@ -10,9 +11,10 @@ import java.io.File
 
 class NativeTtsEngine(
     private val dispatchers: DispatcherProvider,
+    private val appContext: Context? = null,
 ) : TtsEngine {
 
-    private val turboOnnxSynthesizer by lazy { VieNeuTurboSynthesizer() }
+    private val turboOnnxSynthesizer by lazy { VieNeuTurboSynthesizer(appContext = appContext) }
     private val nanoOnnxSynthesizer by lazy { VieNeuNanoSynthesizer() }
 
     override suspend fun synthesizeToWave(request: TtsSynthesizeRequest): Result<TtsSynthesisResult> =
@@ -107,6 +109,30 @@ class NativeTtsEngine(
                 onFailure = { Result.failure(it) },
             )
         }
+
+    override suspend fun synthesizeBatchToWaves(
+        requests: List<TtsSynthesizeRequest>,
+        onItemDone: ((index: Int, total: Int, result: TtsSynthesisResult) -> Unit)?,
+    ): Result<List<TtsSynthesisResult>> = withContext(dispatchers.io) {
+        if (requests.isEmpty()) return@withContext Result.success(emptyList())
+        val allTurboOnnx = requests.all { req ->
+            val p = req.modelPaths
+            p.engineKind == TtsEngineKind.VIENEU_TURBO &&
+                VieNeuTurboSynthesizer.isTurboOnnxModel(p.modelFile, p.modelDir)
+        }
+        if (allTurboOnnx) {
+            return@withContext runCatching {
+                turboOnnxSynthesizer.synthesizeBatchToWaves(requests, onItemDone)
+            }
+        }
+        val out = ArrayList<TtsSynthesisResult>(requests.size)
+        for ((idx, req) in requests.withIndex()) {
+            val res = synthesizeToWave(req).getOrElse { return@withContext Result.failure(it) }
+            out.add(res)
+            onItemDone?.invoke(idx, requests.size, res)
+        }
+        Result.success(out)
+    }
 
     override suspend fun enrollNanoClonedVoice(
         request: NanoVoiceCloneRequest,

@@ -62,6 +62,41 @@ object AudioPostProcessor {
   }
 
   /**
+   * In-place variant of [normalizeLoudness] to avoid allocating a duplicate PCM buffer.
+   */
+  fun normalizeLoudnessInPlace(
+    samples: FloatArray,
+    targetRms: Float = 0.14f,
+    peakCeiling: Float = 0.92f,
+    maxGain: Float = 4.5f,
+  ) {
+    if (samples.isEmpty()) return
+    var sumSq = 0.0
+    var activeCount = 0
+    var peak = 0f
+    for (s in samples) {
+      val a = abs(s)
+      if (a > peak) peak = a
+      if (a >= 0.004f) {
+        sumSq += s * s
+        activeCount++
+      }
+    }
+    if (peak < 1e-4f || activeCount == 0) return
+
+    val activeRms = sqrt(sumSq / activeCount).toFloat()
+    if (activeRms < 1e-4f) return
+
+    val desiredGain = (targetRms / activeRms).coerceIn(0.25f, maxGain)
+    val safeGain = min(desiredGain, peakCeiling / peak)
+    if (abs(safeGain - 1.0f) < 0.02f) return
+
+    for (i in samples.indices) {
+      samples[i] = (samples[i] * safeGain).coerceIn(-peakCeiling, peakCeiling)
+    }
+  }
+
+  /**
    * Linear resampling used when combining audio turns from different offline engines
    * (e.g. Piper 16kHz / 22.05kHz, VieNeu Nano 24kHz, VieNeu Turbo 48kHz) into one file.
    */

@@ -22,13 +22,15 @@ data class TtsVoiceOption(
  * - Piper VITS Vais1000 (`tts-piper-vi-vais1000`): 1 single-speaker voice
  * - Piper VITS VIVOS (`tts-piper-vi-vivos-x-low`): 65 voices (Speaker ID 0–64)
  * - VieNeu-TTS v3 Nano (`tts-vieneu-nano-onnx`): 11 named 24 kHz Flow-Matching presets + Nano-only cloned voices
- * - VieNeu-TTS v3 Turbo (`tts-vieneu-turbo-onnx-fp32` / `tts-vieneu-turbo-48k`): 25 named presets
+ * - VieNeu-TTS v3 Turbo (`tts-vieneu-turbo-onnx-fp32` / `tts-vieneu-turbo-onnx-int8` / `tts-vieneu-turbo-fused-q8` / `tts-vieneu-turbo-48k`): 25 named presets
  */
 object TtsVoiceCatalog {
     const val PACK_PIPER_VAIS1000 = "tts-piper-vi-vais1000"
     const val PACK_PIPER_VIVOS = "tts-piper-vi-vivos-x-low"
     const val PACK_VIENEU_NANO = "tts-vieneu-nano-onnx"
     const val PACK_VIENEU_ONNX = "tts-vieneu-turbo-onnx-fp32"
+    const val PACK_VIENEU_ONNX_INT8 = "tts-vieneu-turbo-onnx-int8"
+    const val PACK_VIENEU_FUSED_Q8 = "tts-vieneu-turbo-fused-q8"
     const val PACK_VIENEU_GGUF = "tts-vieneu-turbo-48k"
     const val CLONED_VOICE_KEY_PREFIX = "clone:"
 
@@ -89,7 +91,7 @@ object TtsVoiceCatalog {
             val clonedOptions = clonedNanoVoices.map(::clonedNanoVoiceOption)
             clonedOptions + loadVieNeuNanoPresets()
         }
-        PACK_VIENEU_ONNX, PACK_VIENEU_GGUF -> loadVieNeuPresets().map { preset ->
+        PACK_VIENEU_ONNX, PACK_VIENEU_ONNX_INT8, PACK_VIENEU_FUSED_Q8, PACK_VIENEU_GGUF -> loadVieNeuPresets().map { preset ->
             preset.copy(packId = packId)
         }
         else -> emptyList()
@@ -103,7 +105,7 @@ object TtsVoiceCatalog {
 
     fun engineForPack(packId: String): TtsEngineKind = when (packId) {
         PACK_VIENEU_NANO -> TtsEngineKind.VIENEU_NANO
-        PACK_VIENEU_ONNX, PACK_VIENEU_GGUF -> TtsEngineKind.VIENEU_TURBO
+        PACK_VIENEU_ONNX, PACK_VIENEU_ONNX_INT8, PACK_VIENEU_FUSED_Q8, PACK_VIENEU_GGUF -> TtsEngineKind.VIENEU_TURBO
         else -> TtsEngineKind.PIPER
     }
 
@@ -112,6 +114,8 @@ object TtsVoiceCatalog {
         PACK_PIPER_VIVOS -> "VIVOS (65)"
         PACK_VIENEU_NANO -> if (clonedNanoCount > 0) "VieNeu Nano (11 + $clonedNanoCount)" else "VieNeu Nano (11)"
         PACK_VIENEU_ONNX -> "VieNeu ONNX (25)"
+        PACK_VIENEU_ONNX_INT8 -> "VieNeu INT8 (25)"
+        PACK_VIENEU_FUSED_Q8 -> "VieNeu Q8 Fused (25)"
         PACK_VIENEU_GGUF -> "VieNeu GGUF (25)"
         else -> packId
     }

@@ -3,25 +3,48 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.4.0",
-    "versionCode": 42,
+    "versionName": "2.5.0",
+    "versionCode": 44,
     "status": "draft",
     "releasedAt": "2026-12-21",
-    "tag": "v2.4.0",
+    "tag": "v2.5.0",
     "commitSha": "",
-    "releaseNotes": "v2.4.0: Completed CapCut-style Overlay/PIP/Adjustment stack (M03) across Kotlin preview & native C++ GLES3/DSP renderers, fixed POSIX ::close(fd) scope conflicts in video_timeline_renderer.cpp, and shipped the Nexo Export Studio Bento screen with Dark/Light modes, live bitrate/size estimation, animated render monitor, and gallery/share showcase."
+    "releaseNotes": "v2.5.0: Snapdragon 778G (Motorola Edge 2021) VieNeu-TTS v3 Turbo optimization suite — split AR/MOSS SessionOptions, zero-copy OnnxTensor KV handoff, primitive zero-alloc sampling/history, thermal hysteresis + Gold/LITTLE core pinning, C++ FP16 audioEmb cache, -mcpu=cortex-a78 -flto=thin, R8 arm64-v8a release config, ADPF hint session, batch IPC pipelining, .ort_opt_cache, disk voice-prefix cache, and Qualcomm QNN EP integration (onnxruntime-android-qnn:1.22.0) with context-cached MOSS fallback and variant resolution."
   },
   "beta": {
-    "versionName": "2.5.0-beta.1",
-    "versionCode": 43,
-    "baseStableVersionCode": 42,
+    "versionName": "2.5.0-beta.2",
+    "versionCode": 45,
+    "baseStableVersionCode": 44,
     "status": "draft",
     "releasedAt": "2026-12-21",
-    "tag": "beta-v2.5.0-beta.1",
+    "tag": "beta-v2.5.0-beta.2",
     "commitSha": "",
-    "releaseNotes": "Beta v2.5.0-beta.1 built on v2.4.0: CapCut-style Overlay/PIP/Adjustment multi-layer stack (M03), native C++ ::close(fd) fix, and Nexo Export Studio Bento screen."
+    "releaseNotes": "Beta v2.5.0-beta.2 built on v2.5.0: SD778G VieNeu-TTS v3 Turbo optimizations, native FP16 audioEmb cache, and Qualcomm QNN EP integration with automatic CPU/XNNPACK fallback."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.5.0",
+      "versionCode": 44,
+      "date": "2026-12-21",
+      "tag": "v2.5.0",
+      "notes": [
+        "SD778G VieNeu-TTS v3 Turbo runtime & memory optimizations: split AR vs MOSS SessionOptions (MOSS max 2T, allowSpinning=false), zero-copy OnnxTensor KV/state handoff across VieNeuTurboOnnxEngine and MossCodecRunner, primitive RepetitionHistory & SamplingScratch, pre-MOSS babbleSuspectFromCodes, in-place SpeechAudioPolish & loudness normalization, and VoicePrefixDiskCache (.prefix_cache).",
+        "Thermal, scheduling & pipelining: cached CPU topology with avoidPrimeCore Gold pinning & LITTLE-core worker pinning, ThermalHysteresisTracker, AdpfHintSession (API 31+), MSG_TTS_SYNTHESIZE_BATCH (ID 13) with A78/A55 G2P/DSP pipelining, and .ort_opt_cache + denormal-as-zero + arena shrinkage.",
+        "Native C++ & release optimizations: portable FP16 audioEmb cache with runtime AT_HWCAP HWCAP_ASIMDHP NEON dispatch, NEXO_TARGET_CORTEX_A78 (-mcpu=cortex-a78 -flto=thin, default ON via nexoTargetSd778g=true), and R8 release minify with arm64-v8a abiFilters and keep rules.",
+        "Qualcomm QNN EP Phase 2 foundation: switched to onnxruntime-android-qnn:1.22.0 (allowed=true), added libcdsprpc.so uses-native-library and useLegacyPackaging=true for FastRPC loading, added QnnRuntimeHelper with ADSP_LIBRARY_PATH and MOSS context-cached QNN offload with CPU+XNNPACK fallback, and updated ModelPathResolver to honor .ort/.int8.onnx/.fp16.onnx/.onnx variants."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.5.0-beta.2",
+      "versionCode": 45,
+      "date": "2026-12-21",
+      "tag": "beta-v2.5.0-beta.2",
+      "notes": [
+        "Aligned beta channel (2.5.0-beta.2) on top of v2.5.0 SD778G VieNeu-TTS v3 Turbo optimizations, native FP16 audioEmb cache, and Qualcomm QNN EP integration."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.4.0",

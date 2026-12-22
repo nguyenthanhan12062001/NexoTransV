@@ -373,7 +373,10 @@
     <string name="dubbing_vt_badge_piper">Piper VITS</string>
     <string name="dubbing_vt_badge_vieneu_nano">VieNeu Nano</string>
     <string name="dubbing_vt_badge_vieneu_onnx">VieNeu ONNX</string>
+    <string name="dubbing_vt_badge_vieneu_int8">VieNeu INT8</string>
+    <string name="dubbing_vt_badge_vieneu_fused_q8">VieNeu Q8 Fused</string>
     <string name="dubbing_vt_badge_vieneu_gguf">VieNeu GGUF</string>
+    <string name="dubbing_vt_fused_sampling_note">Sampling (temp=0.8, top_k=25, top_p=0.95, rep=1.2) is baked into frame_q8.onnx.</string>
     <string name="dubbing_vt_nano_steps">Flow-Matching steps</string>
     <string name="dubbing_vt_nano_steps_fast">8 (Fast)</string>
     <string name="dubbing_vt_nano_steps_balanced">16 (Balanced)</string>

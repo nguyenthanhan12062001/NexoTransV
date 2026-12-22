@@ -54,7 +54,7 @@ class NativeWorkerService : Service() {
     private val hardwareProbe by lazy { NativeHardwareProbeGateway(dispatchers) }
     private val vadAsrEngine by lazy { NativeVadAsrEngine(dispatchers) }
     private val llmGateway by lazy { NativeLlmTranslationGatewayImpl(dispatchers) }
-    private val ttsEngine by lazy { NativeTtsEngine(dispatchers) }
+    private val ttsEngine by lazy { NativeTtsEngine(dispatchers, applicationContext) }
     private val vocalSeparator by lazy { SpleeterOnnxEngine() }
     private val mediaProcessor by lazy { AndroidMediaProcessor(applicationContext, dispatchers) }
     private val videoEditEngine by lazy {
@@ -178,38 +178,7 @@ class NativeWorkerService : Service() {
                         val kind = TtsEngineKind.entries.firstOrNull { it.name == payload.engineKindName }
                             ?: TtsEngineKind.PIPER
                         val result = ttsEngine.synthesizeToWave(
-                            TtsSynthesizeRequest(
-                                modelPaths = TtsModelPaths(
-                                    engineKind = kind,
-                                    modelDir = payload.modelDir,
-                                    modelFile = payload.modelFile,
-                                    tokensFile = payload.tokensFile,
-                                    lexiconFile = payload.lexiconFile,
-                                    voicesFile = payload.voicesFile,
-                                    espeakDataDir = payload.espeakDataDir,
-                                    codecFile = payload.codecFile,
-                                ),
-                                text = payload.text,
-                                outputWavPath = payload.outputWavPath,
-                                speed = payload.speed,
-                                noiseScale = payload.noiseScale,
-                                noiseScaleW = payload.noiseScaleW,
-                                pitchSemitones = payload.pitchSemitones,
-                                temperature = payload.temperature,
-                                topK = payload.topK,
-                                topP = payload.topP,
-                                repetitionPenalty = payload.repetitionPenalty,
-                                useRefCodes = payload.useRefCodes,
-                                nanoSteps = payload.nanoSteps,
-                                nanoCfg = payload.nanoCfg,
-                                nanoSway = payload.nanoSway,
-                                speakerId = payload.speakerId,
-                                voiceKey = payload.voiceKey,
-                                referenceAudioPath = payload.referenceAudioPath,
-                                cloningDir = payload.cloningDir,
-                                numThreads = thermalPolicy.threads,
-                                useGpu = payload.useGpu,
-                            )
+                            toTtsRequest(payload, thermalPolicy)
                         ).getOrThrow()
                         json.encodeToString(
                             WorkerTtsResult.serializer(),
@@ -218,6 +187,52 @@ class NativeWorkerService : Service() {
                                 sampleRate = result.sampleRate,
                                 durationMs = result.durationMs,
                                 activeBackend = result.activeBackend,
+                            ),
+                        )
+                    }
+                }
+
+                NativeWorkerProtocol.MSG_TTS_SYNTHESIZE_BATCH -> {
+                    dispatchRequest(requestId, replyTo) {
+                        val batch = json.decodeFromString(WorkerTtsBatchPayload.serializer(), payloadJson)
+                        if (batch.items.isEmpty()) {
+                            return@dispatchRequest json.encodeToString(
+                                WorkerTtsBatchResult.serializer(),
+                                WorkerTtsBatchResult(emptyList()),
+                            )
+                        }
+                        val thermalStatus = ThermalExecutionMonitor.currentThermalStatus(this@NativeWorkerService)
+                        val thermalPolicy = ThermalExecutionMonitor.computeAdaptivePolicy(
+                            thermalStatus = thermalStatus,
+                            baseThreads = batch.items.first().numThreads,
+                        )
+                        if (thermalPolicy.cooldownMs > 0L) {
+                            sendProgress(
+                                replyTo,
+                                requestId,
+                                0.05f,
+                                "Máy đang ${thermalPolicy.label.lowercase()}, hạ tải batch (${thermalPolicy.threads} luồng)...",
+                            )
+                            delay(thermalPolicy.cooldownMs)
+                        } else {
+                            sendProgress(replyTo, requestId, 0.05f, "Đang tổng hợp batch ${batch.items.size} câu...")
+                        }
+                        val requests = batch.items.map { item -> toTtsRequest(item, thermalPolicy) }
+                        val results = ttsEngine.synthesizeBatchToWaves(requests) { idx, total, _ ->
+                            val frac = ((idx + 1).toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            sendProgress(replyTo, requestId, frac, "Đã tổng hợp ${idx + 1}/$total câu...")
+                        }.getOrThrow()
+                        json.encodeToString(
+                            WorkerTtsBatchResult.serializer(),
+                            WorkerTtsBatchResult(
+                                results = results.map { r ->
+                                    WorkerTtsResult(
+                                        wavPath = r.wavPath,
+                                        sampleRate = r.sampleRate,
+                                        durationMs = r.durationMs,
+                                        activeBackend = r.activeBackend,
+                                    )
+                                },
                             ),
                         )
                     }
@@ -438,6 +453,48 @@ class NativeWorkerService : Service() {
         runCatching { vocalSeparator.cancel() }
         runCatching { videoEditEngine.cancel() }
         runCatching { mediaProcessor.cancel() }
+    }
+
+    private fun toTtsRequest(
+        payload: WorkerTtsPayload,
+        thermalPolicy: com.nexo.transvideo.core.speech.ThermalExecutionPolicy,
+    ): TtsSynthesizeRequest {
+        val kind = TtsEngineKind.entries.firstOrNull { it.name == payload.engineKindName }
+            ?: TtsEngineKind.PIPER
+        return TtsSynthesizeRequest(
+            modelPaths = TtsModelPaths(
+                engineKind = kind,
+                modelDir = payload.modelDir,
+                modelFile = payload.modelFile,
+                tokensFile = payload.tokensFile,
+                lexiconFile = payload.lexiconFile,
+                voicesFile = payload.voicesFile,
+                espeakDataDir = payload.espeakDataDir,
+                codecFile = payload.codecFile,
+            ),
+            text = payload.text,
+            outputWavPath = payload.outputWavPath,
+            speed = payload.speed,
+            noiseScale = payload.noiseScale,
+            noiseScaleW = payload.noiseScaleW,
+            pitchSemitones = payload.pitchSemitones,
+            temperature = payload.temperature,
+            topK = payload.topK,
+            topP = payload.topP,
+            repetitionPenalty = payload.repetitionPenalty,
+            useRefCodes = payload.useRefCodes,
+            nanoSteps = payload.nanoSteps,
+            nanoCfg = payload.nanoCfg,
+            nanoSway = payload.nanoSway,
+            speakerId = payload.speakerId,
+            voiceKey = payload.voiceKey,
+            referenceAudioPath = payload.referenceAudioPath,
+            cloningDir = payload.cloningDir,
+            numThreads = thermalPolicy.threads,
+            useGpu = payload.useGpu,
+            allowSpinning = thermalPolicy.allowSpinning,
+            avoidPrimeCore = thermalPolicy.avoidPrimeCore,
+        )
     }
 
     private fun encodeEditError(err: Throwable): Throwable =

@@ -61,6 +61,8 @@ private val SUPPORTED_TTS_PACKS = listOf(
     TtsVoiceCatalog.PACK_PIPER_VIVOS,
     TtsVoiceCatalog.PACK_VIENEU_NANO,
     TtsVoiceCatalog.PACK_VIENEU_ONNX,
+    TtsVoiceCatalog.PACK_VIENEU_ONNX_INT8,
+    TtsVoiceCatalog.PACK_VIENEU_FUSED_Q8,
     TtsVoiceCatalog.PACK_VIENEU_GGUF,
 )
 
@@ -187,6 +189,8 @@ internal fun VoicePickerSection(
         val isNanoInstalled = TtsVoiceCatalog.PACK_VIENEU_NANO in installedPackIds
         val isVieNeu = isNano ||
             activePackId == TtsVoiceCatalog.PACK_VIENEU_ONNX ||
+            activePackId == TtsVoiceCatalog.PACK_VIENEU_ONNX_INT8 ||
+            activePackId == TtsVoiceCatalog.PACK_VIENEU_FUSED_Q8 ||
             activePackId == TtsVoiceCatalog.PACK_VIENEU_GGUF
         val isVivos = activePackId == TtsVoiceCatalog.PACK_PIPER_VIVOS
 

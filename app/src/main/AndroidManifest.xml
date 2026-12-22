@@ -29,6 +29,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.NexoTransV">
 
+        <uses-native-library
+            android:name="libcdsprpc.so"
+            android:required="false" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"

@@ -47,51 +47,54 @@ object SpeechAudioPolish {
     ): FloatArray {
         if (samples.isEmpty() || sampleRate <= 0) return samples
 
-        val cleaned = FloatArray(samples.size) { i ->
+        val buf = FloatArray(samples.size)
+        var peakRaw = 0f
+        for (i in samples.indices) {
             val v = samples[i]
-            if (v.isFinite()) v.coerceIn(-1f, 1f) else 0f
+            val c = if (v.isFinite()) v.coerceIn(-1f, 1f) else 0f
+            buf[i] = c
+            val a = abs(c)
+            if (a > peakRaw) peakRaw = a
         }
-        val peakRaw = cleaned.maxOfOrNull { abs(it) } ?: 0f
-        if (peakRaw < 1e-4f) return cleaned
+        if (peakRaw < 1e-4f) return buf
 
-        val highPassed = when (mode) {
-            SpeechPolishMode.VIENEU_48K -> applyOnePoleHighPass(cleaned, sampleRate, cutoffHz = 60.0)
-            SpeechPolishMode.PIPER_VITS -> applyOnePoleHighPass(cleaned, sampleRate, cutoffHz = 75.0)
+        when (mode) {
+            SpeechPolishMode.VIENEU_48K -> applyOnePoleHighPassInPlace(buf, sampleRate, cutoffHz = 60.0)
+            SpeechPolishMode.PIPER_VITS -> applyOnePoleHighPassInPlace(buf, sampleRate, cutoffHz = 75.0)
         }
 
-        val eqShaped = when (mode) {
-            SpeechPolishMode.VIENEU_48K -> highPassed
-            SpeechPolishMode.PIPER_VITS -> {
-                var buf = highPassed
-                // Subtle low-mid body warmth + presence lift (guarded well below Nyquist for 16 kHz VIVOS).
-                if (sampleRate > 2_000) {
-                    buf = applyPeakingEq(buf, sampleRate, centerHz = 220.0, q = 0.9, gainDb = 1.2)
-                }
-                if (2_800.0 < sampleRate * 0.42) {
-                    buf = applyPeakingEq(buf, sampleRate, centerHz = 2_800.0, q = 1.0, gainDb = 1.6)
-                }
-                buf
+        if (mode == SpeechPolishMode.PIPER_VITS) {
+            // Subtle low-mid body warmth + presence lift (guarded well below Nyquist for 16 kHz VIVOS).
+            if (sampleRate > 2_000) {
+                applyPeakingEqInPlace(buf, sampleRate, centerHz = 220.0, q = 0.9, gainDb = 1.2)
+            }
+            if (2_800.0 < sampleRate * 0.42) {
+                applyPeakingEqInPlace(buf, sampleRate, centerHz = 2_800.0, q = 1.0, gainDb = 1.6)
             }
         }
 
         val edged = when (mode) {
-            SpeechPolishMode.VIENEU_48K -> applyEdgeFade(eqShaped, sampleRate, fadeSec = 0.010f)
+            SpeechPolishMode.VIENEU_48K -> {
+                applyEdgeFadeInPlace(buf, sampleRate, fadeSec = 0.010f)
+                buf
+            }
             SpeechPolishMode.PIPER_VITS -> VieNeuAudioDsp.trimAndFade(
-                wav = eqShaped,
+                wav = buf,
                 sampleRate = sampleRate,
                 keepS = 0.04f,
                 fadeS = 0.015f,
             )
         }
 
-        val leveled = AudioPostProcessor.normalizeLoudness(
+        AudioPostProcessor.normalizeLoudnessInPlace(
             samples = edged,
             targetRms = TARGET_RMS,
             peakCeiling = PEAK_CEILING,
             maxGain = MAX_GAIN,
         )
 
-        return applySoftLimiter(leveled)
+        applySoftLimiterInPlace(edged)
+        return edged
     }
 
     /**
@@ -223,33 +226,31 @@ object SpeechAudioPolish {
         return (polished.size * 1000L) / sampleRate
     }
 
-    private fun applyOnePoleHighPass(samples: FloatArray, sampleRate: Int, cutoffHz: Double): FloatArray {
-        if (samples.size < 2) return samples
+    private fun applyOnePoleHighPassInPlace(samples: FloatArray, sampleRate: Int, cutoffHz: Double) {
+        if (samples.size < 2) return
         val rc = 1.0 / (2.0 * PI * cutoffHz)
         val dt = 1.0 / sampleRate.toDouble()
         val alpha = (rc / (rc + dt)).toFloat()
-        val out = FloatArray(samples.size)
         var prevX = samples[0]
         var prevY = 0f
-        out[0] = 0f
+        samples[0] = 0f
         for (i in 1 until samples.size) {
             val x = samples[i]
             val y = alpha * (prevY + x - prevX)
-            out[i] = y
+            samples[i] = y
             prevX = x
             prevY = y
         }
-        return out
     }
 
-    private fun applyPeakingEq(
+    private fun applyPeakingEqInPlace(
         samples: FloatArray,
         sampleRate: Int,
         centerHz: Double,
         q: Double,
         gainDb: Double,
-    ): FloatArray {
-        if (samples.size < 3 || abs(gainDb) < 0.05) return samples
+    ) {
+        if (samples.size < 3 || abs(gainDb) < 0.05) return
         val a = 10.0.pow(gainDb / 40.0)
         val omega = 2.0 * PI * centerHz / sampleRate.toDouble()
         val sn = sin(omega)
@@ -269,7 +270,6 @@ object SpeechAudioPolish {
         val ca1 = (a1 / a0).toFloat()
         val ca2 = (a2 / a0).toFloat()
 
-        val out = FloatArray(samples.size)
         var x1 = 0f
         var x2 = 0f
         var y1 = 0f
@@ -277,32 +277,31 @@ object SpeechAudioPolish {
         for (i in samples.indices) {
             val x0 = samples[i]
             val y0 = cb0 * x0 + cb1 * x1 + cb2 * x2 - ca1 * y1 - ca2 * y2
-            out[i] = if (y0.isFinite()) y0.coerceIn(-1.5f, 1.5f) else 0f
+            val out = if (y0.isFinite()) y0.coerceIn(-1.5f, 1.5f) else 0f
+            samples[i] = out
             x2 = x1
             x1 = x0
             y2 = y1
-            y1 = out[i]
+            y1 = out
         }
-        return out
     }
 
-    private fun applyEdgeFade(samples: FloatArray, sampleRate: Int, fadeSec: Float): FloatArray {
+    private fun applyEdgeFadeInPlace(samples: FloatArray, sampleRate: Int, fadeSec: Float) {
         val n = minOf((fadeSec * sampleRate).toInt(), samples.size / 2)
-        if (n <= 1) return samples
-        val out = samples.copyOf()
+        if (n <= 1) return
+        val last = samples.size - 1
         for (i in 0 until n) {
             val ramp = (0.5 - 0.5 * cos(PI * i.toDouble() / (n - 1).toDouble())).toFloat()
-            out[i] *= ramp
-            out[out.size - 1 - i] *= ramp
+            samples[i] *= ramp
+            samples[last - i] *= ramp
         }
-        return out
     }
 
-    private fun applySoftLimiter(samples: FloatArray): FloatArray {
+    private fun applySoftLimiterInPlace(samples: FloatArray) {
         val head = (SOFT_KNEE_CEIL - SOFT_KNEE_START).coerceAtLeast(1e-4f)
-        return FloatArray(samples.size) { i ->
+        for (i in samples.indices) {
             val x = samples[i]
-            if (!x.isFinite()) {
+            samples[i] = if (!x.isFinite()) {
                 0f
             } else {
                 val ax = abs(x)

@@ -72,7 +72,16 @@ class MossCodecRunner(
   private class StreamingDecodeState(
     val intStates: MutableMap<String, IntArrayBuf> = LinkedHashMap(),
     val floatStates: MutableMap<String, FloatArrayBuf> = LinkedHashMap(),
-  )
+    var prevResult: OrtSession.Result? = null,
+    val carriedTensors: MutableMap<String, OnnxTensor> = LinkedHashMap(),
+  ) : AutoCloseable {
+    override fun close() {
+      carriedTensors.clear()
+      val r = prevResult
+      prevResult = null
+      runCatching { r?.close() }
+    }
+  }
 
   private val streamMeta: StreamingDecodeMeta?
   private val decodeStepSession: OrtSession?
@@ -118,24 +127,25 @@ class MossCodecRunner(
     val stepSess = decodeStepSession
     val meta = streamMeta
     if (stepSess != null && meta != null) {
-      val state = newStreamingState(meta)
-      val chunks = ArrayList<FloatArray>((codes.size + DECODE_WINDOW - 1) / DECODE_WINDOW)
-      var totalLen = 0
-      var offset = 0
-      while (offset < codes.size) {
-        val end = minOf(offset + DECODE_WINDOW, codes.size)
-        val wav = runDecodeStep(stepSess, meta, codes.subList(offset, end), nVq, state)
-        chunks.add(wav)
-        totalLen += wav.size
-        offset = end
+      return newStreamingState(meta).use { state ->
+        val chunks = ArrayList<FloatArray>((codes.size + DECODE_WINDOW - 1) / DECODE_WINDOW)
+        var totalLen = 0
+        var offset = 0
+        while (offset < codes.size) {
+          val end = minOf(offset + DECODE_WINDOW, codes.size)
+          val wav = runDecodeStep(stepSess, meta, codes.subList(offset, end), nVq, state)
+          chunks.add(wav)
+          totalLen += wav.size
+          offset = end
+        }
+        val out = FloatArray(totalLen)
+        var cursor = 0
+        for (c in chunks) {
+          c.copyInto(out, cursor)
+          cursor += c.size
+        }
+        out
       }
-      val out = FloatArray(totalLen)
-      var cursor = 0
-      for (c in chunks) {
-        c.copyInto(out, cursor)
-        cursor += c.size
-      }
-      return out
     }
 
     val fullSess = decodeFullSession ?: error("MOSS decoder session unavailable.")
@@ -143,8 +153,8 @@ class MossCodecRunner(
   }
 
   /**
-   * Decodes streaming groups incrementally using [decodeStepSession], maintaining state across
-   * calls within one utterance. Returns `null` when streaming `decode_step` is absent.
+   * Decodes streaming groups incrementally using [decodeStepSession], maintaining zero-copy
+   * `OnnxTensor` state across calls within one utterance. Always close the returned decoder.
    */
   fun openStreamDecoder(): StreamDecoder? {
     val stepSess = decodeStepSession ?: return null
@@ -158,11 +168,16 @@ class MossCodecRunner(
         if (frames.isEmpty()) return FloatArray(0)
         return runDecodeStep(stepSess, meta, frames, nVq, state, createdTensors, feeds, lenArr)
       }
+
+      override fun close() {
+        state.close()
+      }
     }
   }
 
-  interface StreamDecoder {
+  interface StreamDecoder : AutoCloseable {
     fun decodeNext(frames: List<IntArray>, nVq: Int): FloatArray
+    override fun close() {}
   }
 
   /**
@@ -247,6 +262,8 @@ class MossCodecRunner(
     feeds.clear()
     lenArr[0] = kFrames
 
+    val oldRes = state.prevResult
+    var newRes: OrtSession.Result? = null
     try {
       val codesT = OnnxTensor.createTensor(
         env,
@@ -260,37 +277,54 @@ class MossCodecRunner(
       createdTensors.add(lenT)
       feeds["audio_code_lengths"] = lenT
 
-      for ((name, buf) in state.intStates) {
-        val t = OnnxTensor.createTensor(env, IntBuffer.wrap(buf.data), buf.shape)
-        createdTensors.add(t)
-        feeds[name] = t
-      }
-      for ((name, buf) in state.floatStates) {
-        val t = OnnxTensor.createTensor(env, FloatBuffer.wrap(buf.data), buf.shape)
-        createdTensors.add(t)
-        feeds[name] = t
+      if (oldRes != null && state.carriedTensors.isNotEmpty()) {
+        // Zero-copy handoff: reuse OnnxTensors owned by oldRes without adding to createdTensors.
+        for ((name, t) in state.carriedTensors) {
+          feeds[name] = t
+        }
+      } else {
+        for ((name, buf) in state.intStates) {
+          val t = OnnxTensor.createTensor(env, IntBuffer.wrap(buf.data), buf.shape)
+          createdTensors.add(t)
+          feeds[name] = t
+        }
+        for ((name, buf) in state.floatStates) {
+          val t = OnnxTensor.createTensor(env, FloatBuffer.wrap(buf.data), buf.shape)
+          createdTensors.add(t)
+          feeds[name] = t
+        }
       }
 
-      return sess.run(feeds).use { res ->
-        for (tMeta in meta.transformerOffsets) {
-          val outT = res[tMeta.outputName].get() as OnnxTensor
-          state.intStates[tMeta.inputName] = readIntBuf(outT)
-        }
-        for (aMeta in meta.attentionCaches) {
-          state.intStates[aMeta.offsetInputName] = readIntBuf(res[aMeta.offsetOutputName].get() as OnnxTensor)
-          state.floatStates[aMeta.cachedKeysInputName] = readFloatBuf(res[aMeta.cachedKeysOutputName].get() as OnnxTensor)
-          state.floatStates[aMeta.cachedValuesInputName] = readFloatBuf(res[aMeta.cachedValuesOutputName].get() as OnnxTensor)
-          state.intStates[aMeta.cachedPositionsInputName] = readIntBuf(res[aMeta.cachedPositionsOutputName].get() as OnnxTensor)
-        }
-
-        val audioTensor = res["audio"].get() as OnnxTensor
-        val lengthsTensor = res["audio_lengths"].get() as OnnxTensor
-        val validLen = readFirstInt(lengthsTensor)
-        extractMeanAudio(audioTensor, validLen)
+      newRes = sess.run(feeds)
+      // Strictly after sess.run completes, release oldRes and map newRes outputs for the next step.
+      state.carriedTensors.clear()
+      for (tMeta in meta.transformerOffsets) {
+        state.carriedTensors[tMeta.inputName] = newRes[tMeta.outputName].get() as OnnxTensor
       }
+      for (aMeta in meta.attentionCaches) {
+        state.carriedTensors[aMeta.offsetInputName] = newRes[aMeta.offsetOutputName].get() as OnnxTensor
+        state.carriedTensors[aMeta.cachedKeysInputName] = newRes[aMeta.cachedKeysOutputName].get() as OnnxTensor
+        state.carriedTensors[aMeta.cachedValuesInputName] = newRes[aMeta.cachedValuesOutputName].get() as OnnxTensor
+        state.carriedTensors[aMeta.cachedPositionsInputName] = newRes[aMeta.cachedPositionsOutputName].get() as OnnxTensor
+      }
+      state.prevResult = newRes
+      val audioTensor = newRes["audio"].get() as OnnxTensor
+      val lengthsTensor = newRes["audio_lengths"].get() as OnnxTensor
+      val validLen = readFirstInt(lengthsTensor)
+      val wav = extractMeanAudio(audioTensor, validLen)
+      newRes = null // Ownership transferred to state.prevResult
+      return wav
+    } catch (t: Throwable) {
+      state.carriedTensors.clear()
+      state.prevResult = null
+      runCatching { newRes?.close() }
+      throw t
     } finally {
       for (t in createdTensors) {
         runCatching { t.close() }
+      }
+      if (oldRes != null) {
+        runCatching { oldRes.close() }
       }
     }
   }

@@ -1,0 +1,189 @@
+VIE NEU TTS TURBO — THÔNG TIN MODEL CẦN THIẾT
+
+1. OFFICIAL INT8
+Repository:
+https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/tree/main/onnx_int8
+
+File và kích thước:
+- config.json — 2.15 kB
+  https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_int8/config.json
+- tokenizer.json — 22.3 kB
+  https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_int8/tokenizer.json
+- vieneu_acoustic_cached.onnx — 7.21 MB
+  https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_int8/vieneu_acoustic_cached.onnx
+- vieneu_backbone_shared.data — 104 MB
+  https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_int8/vieneu_backbone_shared.data
+- vieneu_decode_step.onnx — 1.06 MB
+  https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_int8/vieneu_decode_step.onnx
+- vieneu_prefill.onnx — 1.09 MB
+  https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_int8/vieneu_prefill.onnx
+- vieneu_v3_heads.npz — 52.2 MB
+  https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_int8/vieneu_v3_heads.npz
+
+Tổng dung lượng thư mục: khoảng 165 MB.
+
+2. FUSED 1-FRAME Q8
+Repository:
+https://huggingface.co/khanhphan/sonabooks-vieneu-onnx/tree/main/turbo
+
+File và kích thước:
+- frame_q8.onnx — 134,203 bytes (134 kB)
+  https://huggingface.co/khanhphan/sonabooks-vieneu-onnx/resolve/main/turbo/frame_q8.onnx
+- frame_q8.data0 — 39,035,904 bytes (39 MB)
+  https://huggingface.co/khanhphan/sonabooks-vieneu-onnx/resolve/main/turbo/frame_q8.data0
+- frame_q8.data1 — 39,725,056 bytes (39.7 MB)
+  https://huggingface.co/khanhphan/sonabooks-vieneu-onnx/resolve/main/turbo/frame_q8.data1
+- frame_q8.data2 — 39,518,208 bytes (39.5 MB)
+  https://huggingface.co/khanhphan/sonabooks-vieneu-onnx/resolve/main/turbo/frame_q8.data2
+- frame_q8.data3 — 38,928,384 bytes (38.9 MB)
+  https://huggingface.co/khanhphan/sonabooks-vieneu-onnx/resolve/main/turbo/frame_q8.data3
+- frame_q8.data4 — 20,348,928 bytes (20.3 MB)
+  https://huggingface.co/khanhphan/sonabooks-vieneu-onnx/resolve/main/turbo/frame_q8.data4
+
+Tổng dung lượng 6 file: 177,690,683 bytes (khoảng 177.69 MB).
+
+SHA-256:
+- frame_q8.onnx: 08af776a2234a52f9277bc3d4db57d41e71b5b8551ad23f6d4f1af81169a1b98
+- frame_q8.data0: cc7d4cadec0f7f80cfcab46e354ae9f6a1df6e862bdf9f13c43340306c68965f
+- frame_q8.data1: 7ae2487b9f2159de4aba11f2f99ce94a37bd7e4133bbdd6bcf1c53aeb3f2ff5e
+- frame_q8.data2: 2df5618b700eedb1b968e2546ed20d8a9ee84d331b801b9dcf2c71875829aa7e
+- frame_q8.data3: 081987bd37f03f1cf642834e22181f039eca434a60f2ce459bae8e89cc4a8ff4
+- frame_q8.data4: 265e79a704ea9759da9e4ced72f122f4f540f96525581a6011c8b1293558b39c
+
+3. INPUT / OUTPUT VÀ QUY ƯỚC TENSOR CỦA FUSED Q8
+
+KV cache input:
+- past_key_0 ... past_key_11
+- past_value_0 ... past_value_11
+- Không phải past_k_0 ... past_k_11.
+- Shape mỗi KV cache: [1, 4, P, 64].
+- seqlens_k: INT32 [1].
+- total_seq_len: INT32 scalar.
+
+Tensor rows:
+- Kiểu dữ liệu: INT64.
+- Shape: [1, S, 17].
+- Cấu trúc dự kiến: cột 0 là text token; cột 1–16 là 16 audio codebook tokens.
+- Lưu ý: shape được xác nhận; thứ tự ý nghĩa từng cột cần đối chiếu graph/mã tạo input để xác nhận độc lập.
+
+Input khác:
+- anchor: FLOAT [768].
+- rep_mask: FLOAT [16, 1024].
+- uniforms: FLOAT [16].
+
+Output:
+- codes: INT64 [16].
+- text_token: INT64 [1].
+- last_hidden: hidden state.
+- present_key_i / present_value_i: KV cache mới.
+
+Một lần gọi graph tạo một codec frame tương ứng 80 ms âm thanh.
+
+4. PHỤ THUỘC / KHẢ NĂNG DÙNG CHUNG
+
+- Fused frame_q8.onnx đã tích hợp backbone, acoustic decoder, output heads và sampling trong graph.
+- Fused Q8 không cần vieneu_v3_heads.npz để chạy frame_q8.onnx.
+- Fused Q8 vẫn cần MOSS Audio Tokenizer để giải mã audio codes thành waveform.
+- Codec tham chiếu:
+  https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX
+- Các file codec được nêu:
+  moss_audio_tokenizer_decode_step.onnx
+  moss_audio_tokenizer_decode_shared.data
+- tokenizer.json vẫn cần; dùng tokenizer tương thích với model Turbo.
+- Dictionary sea-g2p:
+  https://github.com/sea-g2p
+
+Ghi chú:
+- Không coi frame_q8.data0..data4 là các model độc lập; đây là external data của frame_q8.onnx.
+- Xác minh lại thứ tự 17 cột rows trực tiếp từ ONNX graph hoặc mã tạo input trước khi tích hợp.
+
+5. ĐỐI CHIẾU FILE DÙNG CHUNG GIỮA onnx_update/ VÀ onnx_int8/
+
+Hai thư mục:
+- onnx_update/: https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/tree/main/onnx_update
+- onnx_int8/: https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/tree/main/onnx_int8
+
+Các file có mặt trong CẢ HAI thư mục:
+- config.json — 2.15 kB ở cả hai.
+- tokenizer.json — 22.3 kB ở cả hai.
+- vieneu_v3_heads.npz — 52.2 MB ở cả hai.
+- vieneu_acoustic_cached.onnx.
+- vieneu_backbone_shared.data.
+- vieneu_decode_step.onnx.
+- vieneu_prefill.onnx.
+
+Ý nghĩa:
+- config.json và tokenizer.json là file cấu hình/tokenizer đi kèm thư mục graph; runtime ONNX đọc chúng từ thư mục model được chọn.
+- vieneu_v3_heads.npz có trong cả hai thư mục và thuộc nhóm weights heads/xvec projection mà runtime ONNX sử dụng.
+- onnx_int8 được mô tả là re-export từ weights nhánh update/, với backbone INT8 và acoustic INT8. Không được lấy file backbone_shared.data hoặc các graph ONNX của onnx_update thay cho bản tương ứng trong onnx_int8, vì chúng có kích thước/precision khác.
+- Danh sách và kích thước giống nhau của config.json, tokenizer.json và vieneu_v3_heads.npz cho thấy chúng là các ứng viên dùng chung. Tuy nhiên, trang danh sách HF không đủ để chứng minh byte-for-byte giống hệt; cần so sánh SHA-256/LFS OID trước khi chỉ lưu một bản và dùng chung vật lý.
+
+6. MOSS CODEC — VỊ TRÍ VÀ DÙNG CHUNG
+
+- MOSS codec KHÔNG nằm trong onnx_update/ hoặc onnx_int8/.
+- Codec được tải từ repository riêng:
+  https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX
+- VieNeu ONNX runtime tham chiếu các artifact codec ở repository riêng; các tên được liệt kê trong runtime gồm:
+  moss_audio_tokenizer_decode_full.onnx
+  moss_audio_tokenizer_decode_shared.data
+  moss_audio_tokenizer_decode_step.onnx
+  moss_audio_tokenizer_encode.onnx
+  moss_audio_tokenizer_encode.data
+  codec_browser_onnx_meta.json
+- Vì codec tách riêng khỏi hai thư mục ONNX của VieNeu, cùng một bộ MOSS codec tương thích có thể được dùng chung giữa onnx_update và onnx_int8. Không cần tải một bản codec riêng cho từng thư mục model.
+- Fused frame_q8 cũng cần codec MOSS để giải mã audio codes; không đồng nghĩa codec được tích hợp vào frame_q8.onnx.
+
+7. FUSED Q8 — XÁC NHẬN TRỰC TIẾP TỪ README REPOSITORY
+
+Nguồn README:
+https://huggingface.co/khanhphan/sonabooks-vieneu-onnx
+
+Mô tả graph:
+- Một graph duy nhất tạo một codec frame 80 ms mỗi lần gọi.
+- Tích hợp Qwen3-style backbone 12 layers, GroupQueryAttention với KV cache và rotary.
+- Tích hợp acoustic decoder 1 layer, unroll cho 16 codebooks.
+- Tích hợp tied output heads, sampling và text head báo kết thúc phát âm.
+- Sampling được mô tả: temperature 0.8, top-k 25, top-p 0.95, repetition penalty 1.2 từ rep_mask; random draws lấy từ uniforms.
+
+Danh sách input và shape được README xác nhận:
+- rows: INT64 [1,S,17]
+- anchor: FLOAT32 [768]
+- rep_mask: FLOAT32 [16,1024]
+- uniforms: FLOAT32 [16]
+- seqlens_k: INT32 [1]
+- total_seq_len: INT32 scalar (0-D)
+- past_key_i: [1,4,P,64], i = 0..11
+- past_value_i: [1,4,P,64], i = 0..11
+
+Do đó:
+- Tên KV cache chính xác là past_key_0..past_key_11 và past_value_0..past_value_11.
+- Không phải past_k_0..past_k_11.
+- total_seq_len là scalar 0-D, không phải [1].
+- seqlens_k mới có shape [1].
+
+Danh sách output được README xác nhận:
+- codes: INT64 [16]
+- text_token: INT64 [1]; giá trị 6 là end-of-speech.
+- last_hidden
+- present_key_i
+- present_value_i
+
+README không công bố shape cụ thể của last_hidden và present_key_i/present_value_i.
+
+8. FUSED Q8 — FILE PHỤ THUỘC VÀ DÙNG CHUNG
+
+- vieneu_v3_heads.npz: Không cần cho frame_q8.onnx. README xác nhận tied output heads đã được tích hợp trong graph fused.
+- sea-g2p: Cần dictionary tiếng Việt từ repository sea-g2p; README nói dictionary được tải riêng, không nằm trong turbo/. README không ghi trực tiếp tên file sea_g2p.bin trong phần mô tả Turbo, nên cần xác nhận tên file theo phiên bản sea-g2p engine đang tích hợp.
+- MOSS codec: Cần codec rời để chuyển codec codes thành audio. README chỉ rõ:
+  moss_audio_tokenizer_decode_step.onnx
+  moss_audio_tokenizer_decode_shared.data
+  Nguồn: https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX
+- tokenizer.json: Cần lấy riêng từ repository VieNeu-TTS-v3-Turbo; không nằm trong turbo/.
+- Các external data frame_q8.data0..data4 phải đặt cạnh frame_q8.onnx.
+
+9. CÁC ĐIỂM README CHƯA XÁC NHẬN — KHÔNG TỰ SUY DIỄN
+
+- README chỉ ghi rows có shape INT64 [1,S,17], không mô tả ý nghĩa từng cột. Vì vậy chưa thể xác nhận cột 0 là text token và cột 1–16 là codebook tokens chỉ dựa trên README.
+- README không mô tả công thức, nguồn dữ liệu hoặc quy trình tạo anchor [768]. Cần đọc mã chạy mẫu hoặc kiểm tra graph/runtime code để xác nhận cách tạo anchor.
+- README không ghi shape của last_hidden và present_key_i/present_value_i.
+- Không được dùng giả định từ engine cũ để điền các phần này khi tích hợp graph fused.
