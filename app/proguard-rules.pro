@@ -63,3 +63,8 @@
 -dontwarn com.github.luben.zstd.**
 -dontwarn org.brotli.**
 -dontwarn org.osgi.**
+
+# OkHttp optional TLS platform providers (unused on Android; probed at runtime)
+-dontwarn org.bouncycastle.jsse.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
