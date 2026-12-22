@@ -165,4 +165,114 @@ class Batch6OverlayOpsTest {
         assertEquals(BlendModeKind.SCREEN, restored.blendMode)
         assertEquals(0.25f, restored.adjustments?.contrast ?: 0f, 0.001f)
     }
+
+    @Test
+    fun `duplicateClipAsOverlay works on single-clip project and anchors PIP below main track`() {
+        val c1 = VideoClip(
+            id = "c1",
+            originId = "o1",
+            sourceId = "main",
+            srcStartMs = 500L,
+            srcEndMs = 4_500L,
+            speed = 2.0f,
+            volume = 0.8f,
+            posX = 0.45f,
+            posY = 0.55f,
+            scale = 1.2f,
+            transformRotationDeg = 15f,
+        )
+        val (overlays, createdId) = EditOps.duplicateClipAsOverlay(
+            clips = listOf(c1),
+            overlays = emptyList(),
+            clipId = "c1",
+            isImageSource = false,
+            newOverlayId = "ov_dup",
+        )
+        assertEquals("ov_dup", createdId)
+        val pip = overlays.single()
+        assertEquals(OverlayKind.PIP_VIDEO, pip.kind)
+        assertEquals(0L, pip.startMs)
+        assertEquals(2_000L, pip.endMs)
+        assertEquals(500L, pip.srcStartMs)
+        assertEquals(4_500L, pip.srcEndMs)
+        assertEquals(2.0f, pip.speed, 0.001f)
+        assertEquals(0.45f, pip.x, 0.001f)
+        assertEquals(0.55f, pip.y, 0.001f)
+        assertEquals(1.2f, pip.scale, 0.001f)
+        assertEquals(15f, pip.rotationDegrees, 0.001f)
+        assertEquals("c1", pip.anchor?.clipId)
+        assertEquals(0L, pip.anchor?.offsetMs)
+    }
+
+    @Test
+    fun `autoAlignOverlayToMainClip aligns timeline bounds, spatial frame, source bounds, and keeps anchor synced`() {
+        val c1 = VideoClip(id = "c1", originId = "o1", sourceId = "main", srcStartMs = 0L, srcEndMs = 2_000L)
+        val c2 = VideoClip(
+            id = "c2",
+            originId = "o2",
+            sourceId = "main2",
+            srcStartMs = 0L,
+            srcEndMs = 4_000L,
+            posX = 0.6f,
+            posY = 0.4f,
+            scale = 1.0f,
+            transformRotationDeg = 10f,
+        )
+        val unalignedPip = OverlayItem(
+            id = "pip_a",
+            kind = OverlayKind.PIP_VIDEO,
+            sourceId = "pip_src",
+            srcStartMs = 500L,
+            srcEndMs = 2_500L,
+            startMs = 2_400L,
+            endMs = 3_600L,
+            x = 0.25f,
+            y = 0.75f,
+            scale = 0.5f,
+            rotationDegrees = 45f,
+            speed = 1.0f,
+        )
+
+        // Align when source video has plenty of duration (10s) -> matches c2 [2000..6000ms] & transform
+        val aligned = EditOps.autoAlignOverlayToMainClip(
+            clips = listOf(c1, c2),
+            overlays = listOf(unalignedPip),
+            overlayId = "pip_a",
+            maxSourceDurationMs = 10_000L,
+        ).single()
+        assertEquals(2_000L, aligned.startMs)
+        assertEquals(6_000L, aligned.endMs)
+        assertEquals(500L, aligned.srcStartMs)
+        assertEquals(4_500L, aligned.srcEndMs)
+        assertEquals(0.6f, aligned.x, 0.001f)
+        assertEquals(0.4f, aligned.y, 0.001f)
+        assertEquals(1.0f, aligned.scale, 0.001f)
+        assertEquals(10f, aligned.rotationDegrees, 0.001f)
+        assertEquals("c2", aligned.anchor?.clipId)
+
+        // When c1 expands by 1s, TimelineSyncOps keeps aligned PIP anchored cleanly to c2's new start (3000ms)
+        val expandedC1 = c1.copy(srcEndMs = 3_000L)
+        val synced = TimelineSyncOps.syncDependents(
+            oldClips = listOf(c1, c2),
+            newClips = listOf(expandedC1, c2),
+            overlays = listOf(aligned),
+            musicTracks = emptyList(),
+            markers = emptyList(),
+            effectClips = emptyList(),
+        )
+        assertEquals(3_000L, synced.overlays.single().startMs)
+        assertEquals(7_000L, synced.overlays.single().endMs)
+
+        // If source video max duration is only 2.5s (shorter than 4s clip), align caps duration to 2.5s
+        val capped = EditOps.autoAlignOverlayToMainClip(
+            clips = listOf(c1, c2),
+            overlays = listOf(unalignedPip),
+            overlayId = "pip_a",
+            maxSourceDurationMs = 2_500L,
+        ).single()
+        assertEquals(2_000L, capped.startMs)
+        assertEquals(4_500L, capped.endMs)
+        assertEquals(0L, capped.srcStartMs)
+        assertEquals(2_500L, capped.srcEndMs)
+    }
 }

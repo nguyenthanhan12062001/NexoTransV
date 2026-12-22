@@ -57,6 +57,111 @@ internal fun TextOverlayLaneCanvas(
     onPreviewMove: (overlayId: String, newStartMs: Long) -> Unit = { _, _ -> },
     onPreviewTrim: (overlayId: String, newStartMs: Long, newEndMs: Long) -> Unit = { _, _, _ -> },
     onCommitEdit: () -> Unit = {},
+) = OverlayLaneCanvasImpl(
+    overlays = overlays,
+    selectedOverlayId = selectedOverlayId,
+    playheadMs = playheadMs,
+    pxPerSec = pxPerSec,
+    safeDurationMs = safeDurationMs,
+    textMeasurer = textMeasurer,
+    blockColor = blockColor,
+    selectionStrokeColor = selectionStrokeColor,
+    textColor = textColor,
+    horizontalScrubModifier = horizontalScrubModifier,
+    onSelectOverlay = onSelectOverlay,
+    onScrubTo = onScrubTo,
+    canvasTestTag = "timeline_lane_text",
+    modifier = modifier,
+    isEditMode = isEditMode,
+    viewportWidthPx = viewportWidthPx,
+    clips = clips,
+    segments = segments,
+    markers = markers,
+    mainTrackMagnet = mainTrackMagnet,
+    snapLineColor = snapLineColor,
+    onPreviewMove = onPreviewMove,
+    onPreviewTrim = onPreviewTrim,
+    onCommitEdit = onCommitEdit,
+)
+
+@Composable
+internal fun MediaOverlayLaneCanvas(
+    overlays: List<OverlayItem>,
+    selectedOverlayId: String?,
+    playheadMs: Long,
+    pxPerSec: Float,
+    safeDurationMs: Long,
+    textMeasurer: TextMeasurer,
+    blockColor: Color,
+    selectionStrokeColor: Color,
+    textColor: Color,
+    horizontalScrubModifier: Modifier,
+    onSelectOverlay: (String) -> Unit,
+    onScrubTo: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    isEditMode: Boolean = false,
+    viewportWidthPx: Float = 0f,
+    clips: List<VideoClip> = emptyList(),
+    segments: List<DubSegment> = emptyList(),
+    markers: List<TimelineMarker> = emptyList(),
+    mainTrackMagnet: Boolean = true,
+    snapLineColor: Color = Color(0xFF2DD4BF),
+    onPreviewMove: (overlayId: String, newStartMs: Long) -> Unit = { _, _ -> },
+    onPreviewTrim: (overlayId: String, newStartMs: Long, newEndMs: Long) -> Unit = { _, _, _ -> },
+    onCommitEdit: () -> Unit = {},
+) = OverlayLaneCanvasImpl(
+    overlays = overlays,
+    selectedOverlayId = selectedOverlayId,
+    playheadMs = playheadMs,
+    pxPerSec = pxPerSec,
+    safeDurationMs = safeDurationMs,
+    textMeasurer = textMeasurer,
+    blockColor = blockColor,
+    selectionStrokeColor = selectionStrokeColor,
+    textColor = textColor,
+    horizontalScrubModifier = horizontalScrubModifier,
+    onSelectOverlay = onSelectOverlay,
+    onScrubTo = onScrubTo,
+    canvasTestTag = "timeline_lane_overlay",
+    modifier = modifier,
+    isEditMode = isEditMode,
+    viewportWidthPx = viewportWidthPx,
+    clips = clips,
+    segments = segments,
+    markers = markers,
+    mainTrackMagnet = mainTrackMagnet,
+    snapLineColor = snapLineColor,
+    onPreviewMove = onPreviewMove,
+    onPreviewTrim = onPreviewTrim,
+    onCommitEdit = onCommitEdit,
+)
+
+@Composable
+private fun OverlayLaneCanvasImpl(
+    overlays: List<OverlayItem>,
+    selectedOverlayId: String?,
+    playheadMs: Long,
+    pxPerSec: Float,
+    safeDurationMs: Long,
+    textMeasurer: TextMeasurer,
+    blockColor: Color,
+    selectionStrokeColor: Color,
+    textColor: Color,
+    horizontalScrubModifier: Modifier,
+    onSelectOverlay: (String) -> Unit,
+    onScrubTo: (Long) -> Unit,
+    canvasTestTag: String,
+    modifier: Modifier = Modifier,
+    isEditMode: Boolean = false,
+    viewportWidthPx: Float = 0f,
+    clips: List<VideoClip> = emptyList(),
+    segments: List<DubSegment> = emptyList(),
+    markers: List<TimelineMarker> = emptyList(),
+    mainTrackMagnet: Boolean = true,
+    snapLineColor: Color = Color(0xFF2DD4BF),
+    onPreviewMove: (overlayId: String, newStartMs: Long) -> Unit = { _, _ -> },
+    onPreviewTrim: (overlayId: String, newStartMs: Long, newEndMs: Long) -> Unit = { _, _, _ -> },
+    onCommitEdit: () -> Unit = {},
 ) {
     val latestPlayheadMs by rememberUpdatedState(playheadMs)
     val latestOverlays by rememberUpdatedState(overlays)
@@ -83,7 +188,7 @@ internal fun TextOverlayLaneCanvas(
                         }
                     }
                 }
-                .testTag("timeline_lane_text"),
+                .testTag(canvasTestTag),
         ) {
             val centerX = size.width * 0.5f
             fun msToX(ms: Long): Float = centerX + ((ms - playheadMs).toFloat() / 1000f) * pxPerSec
@@ -137,7 +242,8 @@ internal fun TextOverlayLaneCanvas(
                         OverlayKind.TEXT, OverlayKind.STICKER, OverlayKind.SUBTITLE -> "T"
                     }
                     val baseTitle = ov.text.trim().ifBlank { fallbackTitle }.replace('\n', ' ')
-                    val label = "[L${ov.zIndex + 1}] $kindTag$baseTitle"
+                    val anchorPrefix = if (ov.anchor != null) "⚓ " else ""
+                    val label = "$anchorPrefix[L${ov.zIndex + 1}] $kindTag$baseTitle"
                     val maxChars = (blockW / 11f).toInt().coerceIn(3, 28)
                     val snippet = if (label.length > maxChars) label.take(maxChars - 1) + "…" else label
                     drawText(

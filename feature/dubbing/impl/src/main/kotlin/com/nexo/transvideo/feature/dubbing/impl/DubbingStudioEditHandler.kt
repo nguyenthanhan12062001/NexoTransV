@@ -79,6 +79,7 @@ internal class DubbingStudioEditHandler(
         val nextCoverFrameMs: Long,
         val nextSubtitleTextStyle: TextStyleSpec?,
         val preStateUpdate: ((LocalStudioState) -> LocalStudioState)? = null,
+        val successMessageResId: Int? = null,
     )
 
     private fun latestProject(): DubbingProject? =
@@ -252,6 +253,9 @@ internal class DubbingStudioEditHandler(
             is DubbingStudioUiEvent.SendOverlayBackward -> overlayMusicHandler.sendOverlayBackward(event.overlayId)
             is DubbingStudioUiEvent.PromoteOverlayToMainTrack -> overlayMusicHandler.promoteOverlayToMainTrack(event.overlayId)
             DubbingStudioUiEvent.DemoteClipToOverlay -> overlayMusicHandler.demoteClipToOverlay()
+            DubbingStudioUiEvent.DuplicateSelectedClipAsOverlay -> overlayMusicHandler.duplicateSelectedClipAsOverlay()
+            is DubbingStudioUiEvent.AutoAlignOverlayToMain ->
+                overlayMusicHandler.autoAlignOverlayToMain(event.overlayId, event.matchCanvasFrame)
             is DubbingStudioUiEvent.AddTextOverlay -> overlayMusicHandler.addTextOverlay(event.text, event.x, event.y)
             is DubbingStudioUiEvent.UpdateOverlay -> overlayMusicHandler.updateOverlay(event.item)
             is DubbingStudioUiEvent.DeleteOverlay -> overlayMusicHandler.deleteOverlay(event.overlayId)
@@ -459,6 +463,9 @@ internal class DubbingStudioEditHandler(
             }
             if (pending.seekAfterMs != null) {
                 sendEffect(DubbingStudioEffect.SeekPlayer(targetPlayhead))
+            }
+            pending.successMessageResId?.let { msgRes ->
+                sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(msgRes)))
             }
             sendEffect(DubbingStudioEffect.TriggerHaptic)
         }.onFailure { err ->

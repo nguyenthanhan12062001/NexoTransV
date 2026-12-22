@@ -1,22 +1,47 @@
 package com.nexo.transvideo.feature.dubbing.impl.studio
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.EasingKind
 import com.nexo.transvideo.core.model.VideoClip
+import com.nexo.transvideo.core.ui.theme.NexoTheme
 import com.nexo.transvideo.feature.dubbing.impl.ClipTool
 import com.nexo.transvideo.feature.dubbing.impl.DockedProcessingBanner
 import com.nexo.transvideo.feature.dubbing.impl.DubbingStudioUiEvent
@@ -61,6 +86,7 @@ internal fun VideoEditorScreenLayout(
 ) {
     var showMediaPicker by remember { mutableStateOf(false) }
     var showOverlayPicker by remember { mutableStateOf(false) }
+    var showDuplicateChoiceDialog by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isPortrait = maxHeight > maxWidth
@@ -265,6 +291,7 @@ internal fun VideoEditorScreenLayout(
                     onBringOverlayForward = { onEvent(DubbingStudioUiEvent.BringOverlayForward(it)) },
                     onSendOverlayBackward = { onEvent(DubbingStudioUiEvent.SendOverlayBackward(it)) },
                     onPromoteOverlayToMainTrack = { onEvent(DubbingStudioUiEvent.PromoteOverlayToMainTrack(it)) },
+                    onAutoAlignOverlayToMain = { onEvent(DubbingStudioUiEvent.AutoAlignOverlayToMain(it)) },
                 )
             } else {
                 MultiTrackTimeline(
@@ -373,7 +400,7 @@ internal fun VideoEditorScreenLayout(
                 onEditAddClip = { showMediaPicker = true },
                 onEditSplitClip = { onEvent(DubbingStudioUiEvent.SplitClipAtPlayhead) },
                 onEditDeleteClip = { onEvent(DubbingStudioUiEvent.DeleteSelectedClip) },
-                onEditDuplicateClip = { onEvent(DubbingStudioUiEvent.DuplicateSelectedClip) },
+                onEditDuplicateClip = { showDuplicateChoiceDialog = true },
                 onEditOpenTool = { onEvent(DubbingStudioUiEvent.OpenClipTool(it)) },
                 onEditRotateClip = { onEvent(DubbingStudioUiEvent.RotateSelectedClip) },
                 onEditFlipClip = { onEvent(DubbingStudioUiEvent.ToggleFlipSelectedClipH) },
@@ -413,6 +440,112 @@ internal fun VideoEditorScreenLayout(
                     onEvent(DubbingStudioUiEvent.AddMediaOverlay(uriString = uri, displayName = name))
                 }
             },
+        )
+    }
+
+    if (showDuplicateChoiceDialog) {
+        val isDark = NexoTheme.colors.isDark
+        val dialogBg = if (isDark) Color(0xFF161B26) else Color(0xFFFFFFFF)
+        val tileBg = if (isDark) Color(0xFF1D2433) else Color(0xFFEDF1F7)
+        val borderColor = if (isDark) Color(0xFF283145) else Color(0xFFD5DCE8)
+        AlertDialog(
+            onDismissRequest = { showDuplicateChoiceDialog = false },
+            containerColor = dialogBg,
+            title = {
+                Text(
+                    text = stringResource(R.string.dubbing_duplicate_dialog_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.dubbing_duplicate_dialog_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(tileBg)
+                            .border(1.dp, Color(0xFF7C5CFF).copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                            .clickable(role = Role.Button) {
+                                showDuplicateChoiceDialog = false
+                                onEvent(DubbingStudioUiEvent.DuplicateSelectedClipAsOverlay)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("duplicate_choice_as_overlay"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFF7C5CFF), Color(0xFF2DD4BF)))),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Layers,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.dubbing_duplicate_as_overlay),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(tileBg)
+                            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
+                            .clickable(role = Role.Button) {
+                                showDuplicateChoiceDialog = false
+                                onEvent(DubbingStudioUiEvent.DuplicateSelectedClip)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("duplicate_choice_main_track"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(borderColor.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.dubbing_duplicate_main_track),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = { showDuplicateChoiceDialog = false },
+                    modifier = Modifier.testTag("duplicate_choice_cancel"),
+                ) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            },
+            modifier = Modifier.testTag("duplicate_clip_choice_dialog"),
         )
     }
 }

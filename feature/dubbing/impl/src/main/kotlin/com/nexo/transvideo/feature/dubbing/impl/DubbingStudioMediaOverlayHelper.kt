@@ -285,4 +285,95 @@ internal class DubbingStudioMediaOverlayHelper(
             )
         }
     }
+
+    fun duplicateSelectedClipAsOverlay() {
+        val targetClipId = localState.value.selectedClipId ?: run {
+            sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.dubbing_edit_need_clip_err)))
+            return
+        }
+        enqueueEditMutation { proj, snapshot ->
+            val clip = snapshot.videoClips.firstOrNull { it.id == targetClipId } ?: return@enqueueEditMutation null
+            val src = snapshot.mediaSources.firstOrNull { it.id == clip.sourceId }
+            val isImage = src?.kind == MediaSourceKind.IMAGE
+            val imgPath = if (isImage) src?.uriString?.removePrefix("file://") else null
+            val newOvId = "ov_${UUID.randomUUID().toString().take(8)}"
+            val (nextOverlays, createdId) = EditOps.duplicateClipAsOverlay(
+                clips = snapshot.videoClips,
+                overlays = snapshot.overlays,
+                clipId = targetClipId,
+                isImageSource = isImage,
+                imagePath = imgPath,
+                newOverlayId = newOvId,
+            )
+            if (createdId == null) return@enqueueEditMutation null
+            DubbingStudioEditHandler.PendingQueuedEdit(
+                nextClips = snapshot.videoClips,
+                nextSegments = snapshot.segments,
+                nextImported = snapshot.importedSegments,
+                nextSelectedClipId = null,
+                nextCanvas = proj.canvas,
+                nextOverlays = nextOverlays,
+                nextMusicTracks = proj.musicTracks,
+                nextExportConfig = proj.exportConfig,
+                nextTracks = proj.tracks,
+                nextMarkers = proj.markers,
+                nextEffectClips = proj.effectClips,
+                nextMainTrackMagnet = proj.mainTrackMagnet,
+                nextCoverFrameMs = proj.coverFrameMs,
+                nextSubtitleTextStyle = proj.subtitleTextStyle,
+                successMessageResId = R.string.overlay_duplicate_done,
+                preStateUpdate = {
+                    it.copy(
+                        studioMode = StudioMode.EDIT,
+                        selectedOverlayId = createdId,
+                        activeClipTool = ClipTool.OVERLAY,
+                    )
+                },
+            )
+        }
+    }
+
+    fun autoAlignOverlayToMain(overlayId: String, matchCanvasFrame: Boolean) {
+        val selId = localState.value.selectedClipId
+        val atMs = localState.value.playheadMs
+        enqueueEditMutation { proj, snapshot ->
+            val ov = snapshot.overlays.firstOrNull { it.id == overlayId } ?: return@enqueueEditMutation null
+            val maxSrcDur = if (ov.kind == OverlayKind.PIP_VIDEO) {
+                val src = ov.sourceId?.let { sid -> snapshot.mediaSources.firstOrNull { it.id == sid } }
+                src?.durationMs?.takeIf { it > 0L } ?: Long.MAX_VALUE
+            } else {
+                Long.MAX_VALUE
+            }
+            val nextOverlays = EditOps.autoAlignOverlayToMainClip(
+                clips = snapshot.videoClips,
+                overlays = snapshot.overlays,
+                overlayId = overlayId,
+                targetClipId = null,
+                playheadMs = atMs,
+                maxSourceDurationMs = maxSrcDur,
+                matchCanvasFrame = matchCanvasFrame,
+            )
+            if (nextOverlays == snapshot.overlays) {
+                sendEffect(DubbingStudioEffect.ShowMessage(DubbingUiText.Resource(R.string.overlay_auto_align_done)))
+                return@enqueueEditMutation null
+            }
+            DubbingStudioEditHandler.PendingQueuedEdit(
+                nextClips = snapshot.videoClips,
+                nextSegments = snapshot.segments,
+                nextImported = snapshot.importedSegments,
+                nextSelectedClipId = selId,
+                nextCanvas = proj.canvas,
+                nextOverlays = nextOverlays,
+                nextMusicTracks = proj.musicTracks,
+                nextExportConfig = proj.exportConfig,
+                nextTracks = proj.tracks,
+                nextMarkers = proj.markers,
+                nextEffectClips = proj.effectClips,
+                nextMainTrackMagnet = proj.mainTrackMagnet,
+                nextCoverFrameMs = proj.coverFrameMs,
+                nextSubtitleTextStyle = proj.subtitleTextStyle,
+                successMessageResId = R.string.overlay_auto_align_done,
+            )
+        }
+    }
 }

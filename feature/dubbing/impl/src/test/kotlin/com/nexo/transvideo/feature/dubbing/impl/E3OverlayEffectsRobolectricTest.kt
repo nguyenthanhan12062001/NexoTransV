@@ -211,7 +211,8 @@ class E3OverlayEffectsRobolectricTest {
         composeRule.onNodeWithTag("edit_mode_edit_tab").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("timeline_lane_text").assertIsDisplayed()
-        composeRule.onNodeWithTag("timeline_lane_music").assertIsDisplayed()
+        composeRule.onNodeWithTag("timeline_lane_overlay").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("timeline_lane_music").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("rail_edit_text").performScrollTo().performClick()
         composeRule.waitForIdle()
 

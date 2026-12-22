@@ -736,4 +736,14 @@
     <string name="nexo_export_done_ready_local">File ready to save to Gallery or share immediately.</string>
     <string name="nexo_export_done_action_done">Done · Back to Studio</string>
     <string name="nexo_export_back_cd">Close export screen</string>
+
+    <!-- Dedicated Overlay Track, Auto-Align, & Duplicate Choice -->
+    <string name="dubbing_timeline_track_overlay">Overlay</string>
+    <string name="overlay_auto_align">Match Main Video</string>
+    <string name="overlay_auto_align_done">Overlay aligned to match main clip.</string>
+    <string name="overlay_duplicate_done">Duplicated clip to the overlay track below.</string>
+    <string name="dubbing_duplicate_dialog_title">Duplicate Video</string>
+    <string name="dubbing_duplicate_dialog_desc">Choose where to place the duplicated clip:</string>
+    <string name="dubbing_duplicate_main_track">Duplicate on Main Track</string>
+    <string name="dubbing_duplicate_as_overlay">Duplicate as Overlay (Below)</string>
 </resources>

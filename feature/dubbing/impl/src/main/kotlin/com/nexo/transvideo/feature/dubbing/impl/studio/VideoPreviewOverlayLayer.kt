@@ -131,7 +131,7 @@ internal fun InteractivePreviewOverlayLayer(
 
             val effX = ((liveDraft?.x ?: kfX) + anim.offsetX).coerceIn(0.02f, 0.98f)
             val effY = ((liveDraft?.y ?: kfY) + anim.offsetY).coerceIn(0.02f, 0.98f)
-            val effScale = ((liveDraft?.scale ?: kfScale) * anim.scale).coerceIn(0.25f, 4f)
+            val effScale = ((liveDraft?.scale ?: kfScale) * anim.scale).coerceIn(0.2f, 4f)
             val effRot = (liveDraft?.rotationDegrees ?: kfRot) + anim.rotationDeg
             val effOpacity = (kfOpacity * anim.opacity).coerceIn(0f, 1f)
             val isSelected = ov.id == selectedOverlayId
@@ -151,10 +151,10 @@ internal fun InteractivePreviewOverlayLayer(
             val centerPxY = effY * hPx
             val offsetX = (centerPxX - boxSize.width * 0.5f)
                 .roundToInt()
-                .coerceIn(0, (wPx - boxSize.width).coerceAtLeast(0f).roundToInt())
+                .coerceIn((-boxSize.width * 0.5f).roundToInt(), (wPx - boxSize.width * 0.5f).roundToInt())
             val offsetY = (centerPxY - boxSize.height * 0.5f)
                 .roundToInt()
-                .coerceIn(0, (hPx - boxSize.height).coerceAtLeast(0f).roundToInt())
+                .coerceIn((-boxSize.height * 0.5f).roundToInt(), (hPx - boxSize.height * 0.5f).roundToInt())
 
             Box(
                 modifier = Modifier
@@ -210,7 +210,7 @@ internal fun InteractivePreviewOverlayLayer(
 
                                     curX = nextX
                                     curY = nextY
-                                    curScale = (curScale * zoom).coerceIn(0.25f, 4f)
+                                    curScale = (curScale * zoom).coerceIn(0.2f, 4f)
                                     curRot = (((curRot + rot + 180f) % 360f) + 360f) % 360f - 180f
 
                                     liveDraft = currentOv.copy(
@@ -290,8 +290,8 @@ internal fun InteractivePreviewOverlayLayer(
                             sourceUriString = srcUri,
                             playheadMs = playheadMs,
                             isPlaying = isPlaying,
-                            boxWidthDp = (containerMaxWidth * 0.42f).coerceAtLeast(96.dp),
-                            boxHeightDp = (containerMaxHeight * 0.42f).coerceAtLeast(72.dp),
+                            boxWidthDp = containerMaxWidth.coerceAtLeast(96.dp),
+                            boxHeightDp = containerMaxHeight.coerceAtLeast(72.dp),
                         )
                     }
                     OverlayKind.ADJUSTMENT -> {
@@ -314,10 +314,10 @@ internal fun InteractivePreviewOverlayLayer(
             }
 
             if (isSelected && boxSize.width > 0) {
-                val badgeX = (offsetX + boxSize.width * effScale - deleteBtnPx * 0.45f)
+                val badgeX = (centerPxX + (boxSize.width * effScale) * 0.5f - deleteBtnPx * 0.45f)
                     .roundToInt()
                     .coerceIn(0, (wPx - deleteBtnPx).coerceAtLeast(0f).roundToInt())
-                val badgeY = (offsetY - deleteBtnPx * 0.55f)
+                val badgeY = (centerPxY - (boxSize.height * effScale) * 0.5f - deleteBtnPx * 0.55f)
                     .roundToInt()
                     .coerceIn(0, (hPx - deleteBtnPx).coerceAtLeast(0f).roundToInt())
 

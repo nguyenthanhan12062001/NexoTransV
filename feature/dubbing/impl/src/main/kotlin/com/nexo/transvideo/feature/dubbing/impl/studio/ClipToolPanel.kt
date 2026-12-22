@@ -139,6 +139,7 @@ internal fun ClipToolPanel(
     onBringOverlayForward: (String) -> Unit = {},
     onSendOverlayBackward: (String) -> Unit = {},
     onPromoteOverlayToMainTrack: (String) -> Unit = {},
+    onAutoAlignOverlayToMain: (String) -> Unit = {},
 ) {
     val titleRes = when (tool) {
         ClipTool.SPEED -> R.string.dubbing_edit_speed
@@ -330,6 +331,7 @@ internal fun ClipToolPanel(
                 onPromoteOverlayToMainTrack = onPromoteOverlayToMainTrack,
                 onToggleKeyframeAtPlayhead = onToggleKeyframeAtPlayhead,
                 onImportLutClick = onImportLutClick,
+                onAutoAlignOverlayToMain = onAutoAlignOverlayToMain,
             )
         }
     }

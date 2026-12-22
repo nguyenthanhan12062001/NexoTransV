@@ -62,6 +62,11 @@ internal class DubbingStudioOverlayMusicHandler(
 
     fun demoteClipToOverlay() = mediaOverlayHelper.demoteClipToOverlay()
 
+    fun duplicateSelectedClipAsOverlay() = mediaOverlayHelper.duplicateSelectedClipAsOverlay()
+
+    fun autoAlignOverlayToMain(overlayId: String, matchCanvasFrame: Boolean) =
+        mediaOverlayHelper.autoAlignOverlayToMain(overlayId, matchCanvasFrame)
+
     fun addTextOverlay(text: String, x: Float, y: Float) {
         val selId = localState.value.selectedClipId
         val atMs = localState.value.playheadMs

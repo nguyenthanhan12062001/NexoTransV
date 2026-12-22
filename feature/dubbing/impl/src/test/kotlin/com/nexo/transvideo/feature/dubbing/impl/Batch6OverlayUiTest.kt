@@ -7,9 +7,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import com.nexo.transvideo.core.model.ColorAdjustments
 import com.nexo.transvideo.core.model.DubbingProject
 import com.nexo.transvideo.core.model.MediaSource
@@ -23,6 +26,7 @@ import com.nexo.transvideo.core.ui.theme.NexoDarkColorScheme
 import com.nexo.transvideo.core.ui.theme.ProvideNexoColors
 import com.nexo.transvideo.feature.dubbing.impl.studio.CapCutBottomToolbar
 import com.nexo.transvideo.feature.dubbing.impl.studio.OverlayToolsPanel
+import com.nexo.transvideo.feature.dubbing.impl.studio.timeline.MultiTrackTimeline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -125,6 +129,7 @@ class Batch6OverlayUiTest {
         )
         var openOverlayClicks = 0
         var promotedId: String? = null
+        var alignedId: String? = null
         composeRule.setContent {
             ProvideNexoColors(isDark = true) {
                 MaterialTheme(colorScheme = NexoDarkColorScheme) {
@@ -155,6 +160,7 @@ class Batch6OverlayUiTest {
                                 onPromoteOverlayToMainTrack = { promotedId = it },
                                 onToggleKeyframeAtPlayhead = {},
                                 onImportLutClick = {},
+                                onAutoAlignOverlayToMain = { alignedId = it },
                             )
                         }
                         CapCutBottomToolbar(
@@ -188,6 +194,8 @@ class Batch6OverlayUiTest {
         composeRule.onNodeWithTag("overlay_layer_down_btn").assertIsNotEnabled()
         composeRule.onNodeWithTag("overlay_speed_slider").assertIsDisplayed()
         composeRule.onNodeWithTag("overlay_mute_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("overlay_auto_align_btn").performClick()
+        assertEquals("pip1", alignedId)
         composeRule.onNodeWithTag("overlay_to_main_track_btn").performClick()
         assertEquals("pip1", promotedId)
 
@@ -264,4 +272,127 @@ class Batch6OverlayUiTest {
 
         collector.cancel()
     }
+
+    @Test
+    fun `MultiTrackTimeline renders dedicated overlay track below main video track`() {
+        val c1 = VideoClip(id = "c1", originId = "o1", sourceId = "main", srcStartMs = 0L, srcEndMs = 5_000L)
+        val pip = OverlayItem(id = "pip1", kind = OverlayKind.PIP_VIDEO, sourceId = "broll", startMs = 0L, endMs = 4_000L)
+        composeRule.setContent {
+            ProvideNexoColors(isDark = true) {
+                MaterialTheme(colorScheme = NexoDarkColorScheme) {
+                    MultiTrackTimeline(
+                        durationMs = 5_000L,
+                        playheadMs = 1_000L,
+                        pxPerSec = 56f,
+                        waveform = emptyList(),
+                        segments = emptyList(),
+                        selectedSegmentId = null,
+                        thumbnails = emptyMap(),
+                        showSubtitleLane = false,
+                        laneHeight = 40.dp,
+                        onRequestThumbnail = {},
+                        onScrubTo = {},
+                        onSelectSegment = {},
+                        onZoomChange = {},
+                        videoClips = listOf(c1),
+                        selectedClipId = "c1",
+                        isEditMode = true,
+                        overlays = listOf(pip),
+                        selectedOverlayId = "pip1",
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("timeline_lane_text").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_clip_lane").assertIsDisplayed()
+        composeRule.onNodeWithTag("timeline_lane_overlay").assertIsDisplayed()
+        val textBounds = composeRule.onNodeWithTag("timeline_lane_text").getUnclippedBoundsInRoot()
+        val videoBounds = composeRule.onNodeWithTag("video_clip_lane").getUnclippedBoundsInRoot()
+        val overlayBounds = composeRule.onNodeWithTag("timeline_lane_overlay").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected text track bottom (${textBounds.bottom}) to sit above video track top (${videoBounds.top})",
+            videoBounds.top >= textBounds.bottom - 1.dp,
+        )
+        assertTrue(
+            "Expected overlay track top (${overlayBounds.top}) to sit below video track bottom (${videoBounds.bottom})",
+            overlayBounds.top >= videoBounds.bottom - 1.dp,
+        )
+    }
+
+    @Test
+    fun `Studio duplicate choice dialog duplicates single clip as overlay below and auto-align matches main clip`() =
+        runTest(testDispatcher) {
+            val c1 = VideoClip(id = "c1", originId = "o1", sourceId = "main", srcStartMs = 0L, srcEndMs = 6_000L)
+            val project = DubbingProject(
+                id = "p_dup",
+                title = "SingleClipDup",
+                sourceUriString = "content://video/main",
+                sourceLanguage = SourceLanguage.ENGLISH,
+                durationMs = 6_000L,
+                stage = ProjectStage.REVIEW_READY,
+                videoClips = listOf(c1),
+                mediaSources = listOf(
+                    MediaSource(id = "main", uriString = "content://video/main", displayName = "Main", durationMs = 6_000L),
+                ),
+            )
+            val repo = EditFakeDubbingRepository(listOf(project))
+            val vm = DubbingStudioViewModel("p_dup", repo, FakeModelCatalogRepository(ready = true))
+
+            composeRule.setContent {
+                ProvideNexoColors(isDark = true) {
+                    MaterialTheme(colorScheme = NexoDarkColorScheme) {
+                        DubbingStudioScreen(
+                            viewModel = vm,
+                            onBack = {},
+                            onOpenModelsManager = {},
+                        )
+                    }
+                }
+            }
+            advanceUntilIdle()
+            composeRule.waitForIdle()
+
+            // Switch to Edit mode & select main clip c1
+            composeRule.onNodeWithTag("edit_mode_edit_tab").performClick()
+            advanceUntilIdle()
+            vm.onEvent(DubbingStudioUiEvent.SelectClip("c1"))
+            advanceUntilIdle()
+            composeRule.waitForIdle()
+
+            // Click Duplicate -> opens choice dialog -> pick Duplicate as Overlay
+            composeRule.onNodeWithTag("rail_edit_duplicate").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("duplicate_clip_choice_dialog").assertIsDisplayed()
+            composeRule.onNodeWithTag("duplicate_choice_as_overlay").performClick()
+            advanceUntilIdle()
+            composeRule.waitForIdle()
+
+            val afterDup = repo.projects.value.first()
+            assertEquals(1, afterDup.videoClips.size)
+            val dupOverlay = afterDup.overlays.single()
+            assertEquals(OverlayKind.PIP_VIDEO, dupOverlay.kind)
+            assertEquals(0L, dupOverlay.startMs)
+            assertEquals(6_000L, dupOverlay.endMs)
+            assertEquals("c1", dupOverlay.anchor?.clipId)
+            assertEquals(1.0f, dupOverlay.scale, 0.001f)
+            assertEquals(ClipTool.OVERLAY, vm.uiState.value.activeClipTool)
+
+            // Alter overlay timing/scale and test AutoAlignOverlayToMain
+            vm.onEvent(
+                DubbingStudioUiEvent.UpdateOverlay(
+                    dupOverlay.copy(startMs = 500L, endMs = 2_000L, scale = 0.5f, x = 0.25f, anchor = null),
+                ),
+            )
+            advanceUntilIdle()
+            vm.onEvent(DubbingStudioUiEvent.AutoAlignOverlayToMain(dupOverlay.id))
+            advanceUntilIdle()
+            val afterAlign = repo.projects.value.first().overlays.single()
+            assertEquals(0L, afterAlign.startMs)
+            assertEquals(6_000L, afterAlign.endMs)
+            assertEquals(1.0f, afterAlign.scale, 0.001f)
+            assertEquals(0.5f, afterAlign.x, 0.001f)
+            assertEquals("c1", afterAlign.anchor?.clipId)
+        }
 }

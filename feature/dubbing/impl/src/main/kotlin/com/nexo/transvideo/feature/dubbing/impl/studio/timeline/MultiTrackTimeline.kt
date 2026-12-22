@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -82,6 +83,7 @@ import com.nexo.transvideo.core.model.EasingKind
 import com.nexo.transvideo.core.model.EffectInstance
 import com.nexo.transvideo.core.model.MAIN_SOURCE_ID
 import com.nexo.transvideo.core.model.OverlayItem
+import com.nexo.transvideo.core.model.OverlayKind
 import com.nexo.transvideo.core.model.SubtitleLane
 import com.nexo.transvideo.core.model.TimelineMarker
 import com.nexo.transvideo.core.model.VideoClip
@@ -176,12 +178,14 @@ internal fun MultiTrackTimeline(
     val textAccent = MaterialTheme.colorScheme.secondary
     val musicAccent = MaterialTheme.colorScheme.tertiary
     val effectsAccent = Color(0xFF7C5CFF)
+    val overlayAccent = Color(0xFF2DD4BF)
     val subAccent = palette.tight
     val importedAccent = palette.fits
     val videoLaneBg = videoAccent.copy(alpha = if (palette.isDark) 0.08f else 0.07f)
     val origLaneBg = origAccent.copy(alpha = if (palette.isDark) 0.07f else 0.07f)
     val dubLaneBg = dubAccent.copy(alpha = if (palette.isDark) 0.09f else 0.08f)
     val textLaneBg = textAccent.copy(alpha = if (palette.isDark) 0.08f else 0.08f)
+    val overlayLaneBg = overlayAccent.copy(alpha = if (palette.isDark) 0.10f else 0.08f)
     val musicLaneBg = musicAccent.copy(alpha = if (palette.isDark) 0.08f else 0.08f)
     val effectsLaneBg = effectsAccent.copy(alpha = if (palette.isDark) 0.10f else 0.08f)
     val subLaneBg = subAccent.copy(alpha = if (palette.isDark) 0.08f else 0.09f)
@@ -189,6 +193,7 @@ internal fun MultiTrackTimeline(
     val subClipColor = subAccent.copy(alpha = if (palette.isDark) 0.24f else 0.28f)
     val importedClipColor = importedAccent.copy(alpha = if (palette.isDark) 0.26f else 0.30f)
     val textBlockColor = textAccent.copy(alpha = if (palette.isDark) 0.28f else 0.26f)
+    val overlayBlockColor = overlayAccent.copy(alpha = if (palette.isDark) 0.28f else 0.24f)
     val musicBlockColor = musicAccent.copy(alpha = if (palette.isDark) 0.28f else 0.26f)
     val effectsBlockColor = effectsAccent.copy(alpha = if (palette.isDark) 0.32f else 0.24f)
     val subTextColor = MaterialTheme.colorScheme.onSurface
@@ -454,19 +459,34 @@ internal fun MultiTrackTimeline(
                     }
                 }
 
+                val textOverlays = remember(overlays) {
+                    overlays.filter {
+                        it.kind == OverlayKind.TEXT ||
+                            it.kind == OverlayKind.STICKER ||
+                            it.kind == OverlayKind.SUBTITLE
+                    }
+                }
+                val mediaOverlays = remember(overlays) {
+                    overlays.filter {
+                        it.kind == OverlayKind.PIP_VIDEO ||
+                            it.kind == OverlayKind.BITMAP ||
+                            it.kind == OverlayKind.ADJUSTMENT
+                    }
+                }
+
                 // Track 0: Text & Sticker Overlays
-                if (overlays.isNotEmpty() || isEditMode) {
+                if (textOverlays.isNotEmpty() || isEditMode) {
                     TimelineTrackRow(
                         icon = Icons.Default.Title,
                         label = stringResource(R.string.dubbing_timeline_track_text),
                         accentColor = textAccent,
                         laneBg = textLaneBg,
                         dividerColor = dividerColor,
-                        highlighted = selectedOverlayId != null,
+                        highlighted = selectedOverlayId != null && textOverlays.any { it.id == selectedOverlayId },
                         height = laneHeight,
                     ) {
                         TextOverlayLaneCanvas(
-                            overlays = overlays,
+                            overlays = textOverlays,
                             selectedOverlayId = selectedOverlayId,
                             playheadMs = playheadMs,
                             pxPerSec = pxPerSec,
@@ -601,6 +621,44 @@ internal fun MultiTrackTimeline(
                             onDeleteKeyframe = { relMs ->
                                 onDeleteClipKeyframe?.invoke(selClip.id, relMs)
                             },
+                        )
+                    }
+                }
+
+                // Track 1c: Dedicated Media / PIP / Adjustment Overlays (BELOW Main Video Track)
+                if (mediaOverlays.isNotEmpty() || isEditMode) {
+                    TimelineTrackRow(
+                        icon = Icons.Default.Layers,
+                        label = stringResource(R.string.dubbing_timeline_track_overlay),
+                        accentColor = overlayAccent,
+                        laneBg = overlayLaneBg,
+                        dividerColor = dividerColor,
+                        highlighted = selectedOverlayId != null && mediaOverlays.any { it.id == selectedOverlayId },
+                        height = mediaLaneHeight,
+                    ) {
+                        MediaOverlayLaneCanvas(
+                            overlays = mediaOverlays,
+                            selectedOverlayId = selectedOverlayId,
+                            playheadMs = playheadMs,
+                            pxPerSec = pxPerSec,
+                            safeDurationMs = safeDurationMs,
+                            textMeasurer = textMeasurer,
+                            blockColor = overlayBlockColor,
+                            selectionStrokeColor = overlayAccent,
+                            textColor = subTextColor,
+                            horizontalScrubModifier = horizontalScrubModifier,
+                            onSelectOverlay = onSelectOverlay,
+                            onScrubTo = onScrubTo,
+                            isEditMode = isEditMode,
+                            viewportWidthPx = viewportWidthPx,
+                            clips = effectiveClips,
+                            segments = segments,
+                            markers = markers,
+                            mainTrackMagnet = mainTrackMagnet,
+                            snapLineColor = playheadColor,
+                            onPreviewMove = onPreviewMoveOverlay,
+                            onPreviewTrim = onPreviewTrimOverlay,
+                            onCommitEdit = onCommitOverlayEdit,
                         )
                     }
                 }

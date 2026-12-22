@@ -805,6 +805,155 @@ object EditOps {
         )
     }
 
+    fun duplicateClipAsOverlay(
+        clips: List<VideoClip>,
+        overlays: List<OverlayItem>,
+        clipId: String,
+        isImageSource: Boolean,
+        imagePath: String? = null,
+        newOverlayId: String = nextId("ov"),
+    ): Pair<List<OverlayItem>, String?> {
+        val idx = clips.indexOfFirst { it.id == clipId }
+        if (idx < 0) return overlays to null
+        val target = clips[idx]
+        val startMs = TimelineMapper.clipStartMs(clips, idx)
+        val durMs = target.timelineDurationMs.coerceAtLeast(200L)
+        val nextZ = (overlays.maxOfOrNull { it.zIndex } ?: -1) + 1
+        val kind = if (isImageSource) OverlayKind.BITMAP else OverlayKind.PIP_VIDEO
+        val ov = OverlayItem(
+            id = newOverlayId,
+            kind = kind,
+            imagePath = if (isImageSource) imagePath else null,
+            sourceId = target.sourceId,
+            srcStartMs = target.srcStartMs,
+            srcEndMs = target.srcEndMs,
+            startMs = startMs,
+            endMs = startMs + durMs,
+            x = target.posX.coerceIn(0.05f, 0.95f),
+            y = target.posY.coerceIn(0.05f, 0.95f),
+            scale = target.scale.coerceIn(0.2f, 4f),
+            rotationDegrees = target.transformRotationDeg,
+            opacity = target.opacity,
+            speed = target.safeSpeed,
+            volume = target.volume,
+            muted = isImageSource || target.volume <= 0.001f,
+            blendMode = target.blendMode,
+            mask = target.mask,
+            chromaKey = target.chromaKey,
+            adjustments = target.adjustments,
+            animIn = target.animIn,
+            animOut = target.animOut,
+            animLoop = target.animLoop,
+            keyframesX = target.keyframesX,
+            keyframesY = target.keyframesY,
+            keyframesScale = target.keyframesScale,
+            keyframesRotation = target.keyframesRotation,
+            keyframesOpacity = target.keyframesOpacity,
+            anchor = TimelineAnchor(clipId = target.id, offsetMs = 0L),
+            zIndex = nextZ,
+        )
+        return addOverlay(overlays, ov) to ov.id
+    }
+
+    fun autoAlignOverlayToMainClip(
+        clips: List<VideoClip>,
+        overlays: List<OverlayItem>,
+        overlayId: String,
+        targetClipId: String? = null,
+        playheadMs: Long? = null,
+        maxSourceDurationMs: Long = Long.MAX_VALUE,
+        matchCanvasFrame: Boolean = true,
+    ): List<OverlayItem> {
+        if (clips.isEmpty()) return overlays
+        val ov = overlays.firstOrNull { it.id == overlayId } ?: return overlays
+        val starts = TimelineMapper.clipStartOffsetsMs(clips)
+        val explicitIdx = targetClipId?.let { tid -> clips.indexOfFirst { it.id == tid } }?.takeIf { it >= 0 }
+        val targetIdx = explicitIdx ?: run {
+            val ovStart = ov.startMs
+            val ovEnd = ov.endMs.coerceAtLeast(ov.startMs + 1L)
+            var bestOverlapIdx = -1
+            var bestOverlapMs = 0L
+            for (i in clips.indices) {
+                val cStart = starts[i]
+                val cEnd = cStart + clips[i].timelineDurationMs.coerceAtLeast(1L)
+                val overlap = minOf(ovEnd, cEnd) - maxOf(ovStart, cStart)
+                if (overlap > bestOverlapMs) {
+                    bestOverlapMs = overlap
+                    bestOverlapIdx = i
+                }
+            }
+            if (bestOverlapIdx >= 0) {
+                bestOverlapIdx
+            } else if (playheadMs != null) {
+                val phIdx = clips.indices.firstOrNull { i ->
+                    val cStart = starts[i]
+                    val cEnd = cStart + clips[i].timelineDurationMs.coerceAtLeast(1L)
+                    playheadMs in cStart..cEnd
+                }
+                phIdx ?: 0
+            } else {
+                0
+            }
+        }
+
+        val targetClip = clips[targetIdx]
+        val clipStart = starts[targetIdx]
+        val clipDur = targetClip.timelineDurationMs.coerceAtLeast(200L)
+        val alignedStart = clipStart
+        var alignedEnd = clipStart + clipDur
+        var nextSrcStart = ov.srcStartMs
+        var nextSrcEnd = ov.srcEndMs
+
+        if (ov.kind == OverlayKind.PIP_VIDEO) {
+            val safeSpeed = ov.speed.coerceIn(VideoClip.MIN_SPEED, VideoClip.MAX_SPEED)
+            val desiredSrcSpan = (clipDur * safeSpeed).roundToLong().coerceAtLeast(100L)
+            val availMax = if (maxSourceDurationMs in 1L until Long.MAX_VALUE) maxSourceDurationMs else Long.MAX_VALUE
+            if (availMax < Long.MAX_VALUE) {
+                val baseStart = ov.srcStartMs.coerceAtLeast(0L)
+                if (baseStart + desiredSrcSpan <= availMax) {
+                    nextSrcStart = baseStart
+                    nextSrcEnd = baseStart + desiredSrcSpan
+                } else if (desiredSrcSpan <= availMax) {
+                    nextSrcStart = (availMax - desiredSrcSpan).coerceAtLeast(0L)
+                    nextSrcEnd = availMax
+                } else {
+                    nextSrcStart = 0L
+                    nextSrcEnd = availMax
+                    val maxTlDur = (availMax / safeSpeed.toDouble()).roundToLong()
+                        .coerceIn(200L, clipDur)
+                    alignedEnd = clipStart + maxTlDur
+                }
+            } else {
+                nextSrcStart = ov.srcStartMs.coerceAtLeast(0L)
+                nextSrcEnd = nextSrcStart + desiredSrcSpan
+            }
+        }
+
+        val newDur = (alignedEnd - alignedStart).coerceAtLeast(200L)
+        val alignSpatial = matchCanvasFrame &&
+            (ov.kind == OverlayKind.PIP_VIDEO || ov.kind == OverlayKind.BITMAP)
+
+        return overlays.map { item ->
+            if (item.id != overlayId) return@map item
+            item.copy(
+                startMs = alignedStart,
+                endMs = alignedEnd,
+                srcStartMs = nextSrcStart,
+                srcEndMs = nextSrcEnd,
+                anchor = TimelineAnchor(clipId = targetClip.id, offsetMs = 0L),
+                x = if (alignSpatial) targetClip.posX.coerceIn(0.05f, 0.95f) else item.x,
+                y = if (alignSpatial) targetClip.posY.coerceIn(0.05f, 0.95f) else item.y,
+                scale = if (alignSpatial) targetClip.scale.coerceIn(0.2f, 4f) else item.scale,
+                rotationDegrees = if (alignSpatial) targetClip.transformRotationDeg else item.rotationDegrees,
+                keyframesX = shiftOrSliceKeyframes(item.keyframesX, 0L, newDur, item.x),
+                keyframesY = shiftOrSliceKeyframes(item.keyframesY, 0L, newDur, item.y),
+                keyframesScale = shiftOrSliceKeyframes(item.keyframesScale, 0L, newDur, item.scale),
+                keyframesRotation = shiftOrSliceKeyframes(item.keyframesRotation, 0L, newDur, item.rotationDegrees),
+                keyframesOpacity = shiftOrSliceKeyframes(item.keyframesOpacity, 0L, newDur, item.opacity),
+            )
+        }.sortedBy { it.startMs }
+    }
+
     fun setSpeedCurve(
         clips: List<VideoClip>,
         segments: List<DubSegment>,

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CallMade
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Diamond
@@ -96,6 +97,7 @@ internal fun OverlayToolsPanel(
     onPromoteOverlayToMainTrack: (String) -> Unit,
     onToggleKeyframeAtPlayhead: (OverlayItem) -> Unit,
     onImportLutClick: () -> Unit,
+    onAutoAlignOverlayToMain: (String) -> Unit = {},
 ) {
     val isDark = NexoTheme.colors.isDark
     val cardBg = if (isDark) Color(0xFF161B26) else Color(0xFFFFFFFF)
@@ -232,7 +234,8 @@ internal fun OverlayToolsPanel(
                     Text(
                         text = String.format(
                             Locale.US,
-                            "%s • %.1fs",
+                            "%s%s • %.1fs",
+                            if (active.anchor != null) "⚓ " else "",
                             stringResource(R.string.overlay_layer_label, active.zIndex + 1),
                             ((active.endMs - active.startMs).coerceAtLeast(0L)) / 1000f,
                         ),
@@ -276,6 +279,14 @@ internal fun OverlayToolsPanel(
                 modifier = Modifier.testTag("overlay_layer_down_btn"),
             )
             if (active.kind == OverlayKind.BITMAP || active.kind == OverlayKind.PIP_VIDEO) {
+                FilterChip(
+                    selected = active.anchor != null,
+                    enabled = enabled,
+                    onClick = { onAutoAlignOverlayToMain(active.id) },
+                    leadingIcon = { Icon(Icons.Default.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    label = { Text(stringResource(R.string.overlay_auto_align), maxLines = 1) },
+                    modifier = Modifier.testTag("overlay_auto_align_btn"),
+                )
                 FilterChip(
                     selected = false,
                     enabled = enabled,

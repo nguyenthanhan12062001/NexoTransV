@@ -776,4 +776,14 @@
     <string name="nexo_export_done_ready_local">Tệp đã sẵn sàng để lưu Thư viện hoặc chia sẻ ngay.</string>
     <string name="nexo_export_done_action_done">Xong · Về Studio</string>
     <string name="nexo_export_back_cd">Đóng màn hình xuất</string>
+
+    <!-- Dedicated Overlay Track, Auto-Align, & Duplicate Choice -->
+    <string name="dubbing_timeline_track_overlay">Lớp phủ</string>
+    <string name="overlay_auto_align">Khớp video gốc</string>
+    <string name="overlay_auto_align_done">Đã tự động căn khớp với clip gốc.</string>
+    <string name="overlay_duplicate_done">Đã nhân bản clip xuống track lớp phủ.</string>
+    <string name="dubbing_duplicate_dialog_title">Nhân bản video</string>
+    <string name="dubbing_duplicate_dialog_desc">Chọn vị trí đặt bản sao của clip này:</string>
+    <string name="dubbing_duplicate_main_track">Nhân bản trên Track chính</string>
+    <string name="dubbing_duplicate_as_overlay">Nhân bản thành Lớp phủ (ở dưới)</string>
 </resources>

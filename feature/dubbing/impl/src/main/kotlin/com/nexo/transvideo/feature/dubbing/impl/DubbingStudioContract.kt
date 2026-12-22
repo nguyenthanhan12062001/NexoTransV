@@ -432,6 +432,11 @@ sealed interface DubbingStudioUiEvent {
     data class SendOverlayBackward(val overlayId: String) : DubbingStudioUiEvent
     data class PromoteOverlayToMainTrack(val overlayId: String) : DubbingStudioUiEvent
     data object DemoteClipToOverlay : DubbingStudioUiEvent
+    data object DuplicateSelectedClipAsOverlay : DubbingStudioUiEvent
+    data class AutoAlignOverlayToMain(
+        val overlayId: String,
+        val matchCanvasFrame: Boolean = true,
+    ) : DubbingStudioUiEvent
     data object OpenExportScreen : DubbingStudioUiEvent
     data object CloseExportScreen : DubbingStudioUiEvent
 }
