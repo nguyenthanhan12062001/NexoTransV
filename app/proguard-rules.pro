@@ -68,3 +68,10 @@
 -dontwarn org.bouncycastle.jsse.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# Room / WorkManager (room-runtime 2.6.1 pulled by work-runtime 2.10.1 omits constructor keep under R8 Full Mode;
+# prevents NoSuchMethodException: androidx.work.impl.WorkDatabase_Impl.<init> [] at startup)
+-keep class * extends androidx.room.RoomDatabase {
+    void <init>();
+}
+
