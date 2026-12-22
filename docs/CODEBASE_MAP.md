@@ -1,6 +1,6 @@
 # NexoTransV Codebase Map
 
-> Updated for `v2.5.0` (`versionCode = 44`) / `beta-v2.5.0-beta.2` (`versionCode = 45`) to reflect SD778G VieNeu-TTS v3 Turbo optimizations, native FP16 `audioEmb` cache, Qualcomm QNN EP (`onnxruntime-android-qnn:1.22.0`) with context-cached MOSS fallback, and variant-aware model resolution.
+> Updated for `v2.5.1` (`versionCode = 46`) / `beta-v2.5.1-beta.1` (`versionCode = 47`) to reflect VieNeu-TTS v3 Turbo INT8 & Fused 1-frame Q8 packs and AGP 9.1.1 R8 Full Mode release keep rules (`WorkDatabase_Impl.<init>()` & OkHttp TLS providers).
 
 ---
 
@@ -20,8 +20,8 @@
   - `onnxruntime` `v1.17.1` static lib (`arm64-v8a` / `x86_64`) for Direct-ORT Silero VAD, PaddleOCR PP-OCRv4, and VieNeu-TTS v3 Turbo / MOSS 48kHz codec decoder.
   - `llama.cpp` (rev `19cce6919992fdffd92e0ac152caaf1e2b8f254e`) with optional `GGML_VULKAN` (requires host `glslc`, Vulkan-Headers `v1.4.363`, SPIRV-Headers `vulkan-sdk-1.4.341.0`) and `GGML_CPU_KLEIDIAI` on `arm64-v8a`.
 - **App Versioning (`/version.json`):**
-  - `stable`: `2.5.0` (`versionCode = 44`, tag `v2.5.0`, draft)
-  - `beta`: `2.5.0-beta.2` (`versionCode = 45`, `baseStableVersionCode = 44`, tag `beta-v2.5.0-beta.2`, draft)
+  - `stable`: `2.5.1` (`versionCode = 46`, tag `v2.5.1`, draft)
+  - `beta`: `2.5.1-beta.1` (`versionCode = 47`, `baseStableVersionCode = 46`, tag `beta-v2.5.1-beta.1`, draft)
 - **Deferred Roadmap & Release Notes (`/chuyphathanh.md`, migrated from deleted `/beta.md`):** Bundled APK asset notes, SDK ≥ 26 advanced layer note, deferred Phase 7 AI smart tools, secondary keyless fallback (`Pollinations / openai-fast`), advanced reasoning/ModelsDev metadata, SSE streaming translation, and CI/NDK verification checklist.
 - **Testing (JVM-only in container):** JUnit `4.13.2`, `kotlinx-coroutines-test` `1.10.2`, Robolectric `4.16.1` (`@Config(sdk = [36])`), Compose UI Test.
 

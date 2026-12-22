@@ -3,25 +3,47 @@
   "activeChannel": "stable",
   "minSupportedVersionCode": 1,
   "stable": {
-    "versionName": "2.5.0",
-    "versionCode": 44,
+    "versionName": "2.5.1",
+    "versionCode": 46,
     "status": "draft",
     "releasedAt": "2026-12-21",
-    "tag": "v2.5.0",
+    "tag": "v2.5.1",
     "commitSha": "",
-    "releaseNotes": "v2.5.0: Snapdragon 778G (Motorola Edge 2021) VieNeu-TTS v3 Turbo optimization suite — split AR/MOSS SessionOptions, zero-copy OnnxTensor KV handoff, primitive zero-alloc sampling/history, thermal hysteresis + Gold/LITTLE core pinning, C++ FP16 audioEmb cache, -mcpu=cortex-a78 -flto=thin, R8 arm64-v8a release config, ADPF hint session, batch IPC pipelining, .ort_opt_cache, disk voice-prefix cache, and Qualcomm QNN EP integration (onnxruntime-android-qnn:1.22.0) with context-cached MOSS fallback and variant resolution."
+    "releaseNotes": "v2.5.1: Official VieNeu-TTS v3 Turbo INT8 and community Fused 1-frame Q8 model support, plus AGP 9.1.1 R8 Full Mode fixes for OkHttp optional TLS providers and WorkManager RoomDatabase_Impl constructor preservation at launch."
   },
   "beta": {
-    "versionName": "2.5.0-beta.2",
-    "versionCode": 45,
-    "baseStableVersionCode": 44,
+    "versionName": "2.5.1-beta.1",
+    "versionCode": 47,
+    "baseStableVersionCode": 46,
     "status": "draft",
     "releasedAt": "2026-12-21",
-    "tag": "beta-v2.5.0-beta.2",
+    "tag": "beta-v2.5.1-beta.1",
     "commitSha": "",
-    "releaseNotes": "Beta v2.5.0-beta.2 built on v2.5.0: SD778G VieNeu-TTS v3 Turbo optimizations, native FP16 audioEmb cache, and Qualcomm QNN EP integration with automatic CPU/XNNPACK fallback."
+    "releaseNotes": "Beta v2.5.1-beta.1 built on v2.5.1: VieNeu-TTS v3 Turbo INT8 & Fused Q8 model support and R8 Full Mode launch stability fixes."
   },
   "changelog": [
+    {
+      "channel": "stable",
+      "versionName": "2.5.1",
+      "versionCode": 46,
+      "date": "2026-12-21",
+      "tag": "v2.5.1",
+      "notes": [
+        "Fixed Release immediate launch crash (NoSuchMethodException: androidx.work.impl.WorkDatabase_Impl.<init> []) by keeping zero-arg constructors on RoomDatabase subclasses (-keep class * extends androidx.room.RoomDatabase { void <init>(); }) in app/proguard-rules.pro under AGP 9.1.1 R8 Full Mode.",
+        "Fixed R8 missing-classes Release build failure by adding -dontwarn rules for optional OkHttp TLS platform providers (BouncyCastle JSSE, Conscrypt, OpenJSSE).",
+        "Added official VieNeu-TTS v3 Turbo INT8 (tts-vieneu-turbo-onnx-int8) and community Fused 1-frame Q8 (tts-vieneu-turbo-fused-q8, VieNeuTurboFusedOnnxEngine, selective xvec_* NPZ loading) packs & variant resolution."
+      ]
+    },
+    {
+      "channel": "beta",
+      "versionName": "2.5.1-beta.1",
+      "versionCode": 47,
+      "date": "2026-12-21",
+      "tag": "beta-v2.5.1-beta.1",
+      "notes": [
+        "Aligned beta channel (2.5.1-beta.1) on top of v2.5.1 R8 Full Mode RoomDatabase_Impl launch fix, OkHttp R8 rules, and VieNeu-TTS v3 Turbo INT8 & Fused Q8 packs."
+      ]
+    },
     {
       "channel": "stable",
       "versionName": "2.5.0",
